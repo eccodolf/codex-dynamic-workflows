@@ -9,8 +9,9 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test --test-timeout=40000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=80"
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
+    "build:tsc": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test --test-timeout=40000 --experimental-test-coverage --test-coverage-branches=80 --test-coverage-lines=95"
   },
   "engines": {
     "node": ">=20"
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/cross-spawn": "^6.0.6",
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0"
   }
 }

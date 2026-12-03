@@ -43,10 +43,18 @@ const SNIPPET_FORBIDDEN = new Set([
   "phase", "agent", "hole", "report", "channel", "future", "artifact", "run", "args",
 ]);
 
-const TS_LIB_DIR = path.join(
-  path.dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))),
-  "lib",
-);
+/** Where the TypeScript lib/*.d.ts files live: bundled next to the build, or a dev checkout. */
+function findTsLibDir(): string {
+  const bundled = path.join(path.dirname(fileURLToPath(import.meta.url)), "tslib");
+  if (fs.existsSync(path.join(bundled, "lib.es2023.d.ts"))) return bundled;
+  try {
+    return path.join(path.dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "lib");
+  } catch {
+    // bundled builds have no node_modules: the check above already caught the bundled case
+    return bundled;
+  }
+}
+const TS_LIB_DIR = findTsLibDir();
 
 const WRAP_PREFIX = "async function __wf_main() {\n";
 const WRAP_SUFFIX = "\n}\n";
