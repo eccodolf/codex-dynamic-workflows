@@ -61,6 +61,27 @@ node install.mjs          # registers the MCP server in ~/.codex/config.toml
 Restart Codex afterwards. The plugin also ships `plugin.json` + `mcp.json`
 (Agent Plugins format) for marketplace/desktop distribution.
 
+### Tool approvals (verified against a live session)
+
+Codex gates MCP tool calls behind its own approval. Interactively that is one prompt too
+many — the workflow surface already has its user-confirmation step (`workflow_start`) —
+and in non-interactive `codex exec` an unapproved call is **blocked outright**
+(`MCP tool call requires approval, but approval policy is never`). Two ways out, both
+verified with a live two-tool session (`workflow_create` → `workflow_wait`):
+
+- one-off: run `codex exec --approve-for-me …` (cannot be combined with `--sandbox`);
+- durable: auto-approve this server's tools in `~/.codex/config.toml`:
+
+```toml
+# marketplace install:
+[plugins."codex-dynamic-workflows@eccodolf".mcp_servers.dynamic-workflows]
+default_tools_approval_mode = "approve"
+
+# standalone install (install.mjs writes this for you):
+[mcp_servers.dynamic-workflows]
+default_tools_approval_mode = "approve"
+```
+
 Requirements: Node ≥ 20, a signed-in `codex` CLI on PATH (set `CODEX_BIN` to point at a
 specific binary). Subagent sessions run with `--sandbox workspace-write` by default;
 override per run via `workflow_create`'s `sandbox` field.

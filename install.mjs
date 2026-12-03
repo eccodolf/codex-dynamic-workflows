@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 /**
- * Install codex-dynamic-workflows into Codex CLI.
+ * Install codex-dynamic-workflows into Codex CLI (standalone path; the marketplace
+ * path is `codex plugin add`, which needs no installer).
  *
- * 1. Registers the MCP server in ~/.codex/config.toml (works in every Codex CLI).
- * 2. Copies the authoring skill into ~/.codex/skills/dynamic-workflows/.
+ * 1. Registers the MCP server in ~/.codex/config.toml.
+ * 2. Auto-approves the server's tool calls (workflow tools are gated by the plugin's
+ *    own user-confirmation step, so Codex's per-call approval is redundant noise —
+ *    without it, non-interactive `codex exec` blocks workflow_create outright).
+ * 3. Copies the authoring skill into ~/.codex/skills/dynamic-workflows/.
  *
- * Idempotent: re-running replaces the skill and skips an existing config entry.
+ * Idempotent: re-running replaces the skill and skips existing config entries.
  * Uninstall: node install.mjs --remove
  */
 import * as fs from "node:fs";
@@ -20,19 +24,26 @@ const skillsDir = path.join(codexDir, "skills", "dynamic-workflows");
 const serverEntry = path.join(root, "dist", "index.js");
 const markerBegin = "# BEGIN codex-dynamic-workflows";
 const markerEnd = "# END codex-dynamic-workflows";
+const approvalBegin = "# BEGIN codex-dynamic-workflows approval";
+const approvalEnd = "# END codex-dynamic-workflows approval";
 
 function die(msg) {
   console.error(`install: ${msg}`);
   process.exit(1);
 }
 
+function removeBlock(text, begin, end) {
+  const re = new RegExp(`\\n?${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n?`, "g");
+  return text.replace(re, "\n");
+}
+
 function remove() {
   if (fs.existsSync(configPath)) {
     const text = fs.readFileSync(configPath, "utf8");
-    const re = new RegExp(`\\n?${escapeRe(markerBegin)}[\\s\\S]*?${escapeRe(markerEnd)}\\n?`, "g");
-    if (re.test(text)) {
-      fs.writeFileSync(configPath, text.replace(re, "\n"), "utf8");
-      console.log(`removed MCP config block from ${configPath}`);
+    const cleaned = removeBlock(removeBlock(text, markerBegin, markerEnd), approvalBegin, approvalEnd);
+    if (cleaned !== text) {
+      fs.writeFileSync(configPath, cleaned, "utf8");
+      console.log(`removed MCP config blocks from ${configPath}`);
     }
   }
   fs.rmSync(skillsDir, { recursive: true, force: true });
@@ -72,6 +83,21 @@ function install() {
     config = config.trimEnd() + "\n" + block;
     fs.writeFileSync(configPath, config, "utf8");
     console.log(`registered MCP server in ${configPath}`);
+  }
+  if (config.includes(approvalBegin)) {
+    console.log(`config.toml already auto-approves the workflow tools`);
+  } else {
+    const approval = [
+      "",
+      approvalBegin,
+      '[mcp_servers.dynamic-workflows]',
+      "default_tools_approval_mode = \"approve\"",
+      approvalEnd,
+      "",
+    ].join("\n");
+    config = (fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : config).trimEnd() + "\n" + approval;
+    fs.writeFileSync(configPath, config, "utf8");
+    console.log(`auto-approved the workflow tools in ${configPath}`);
   }
 
   fs.rmSync(skillsDir, { recursive: true, force: true });
