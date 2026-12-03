@@ -11,8 +11,9 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const bump = process.argv[2] ?? "patch";
 if (!["patch", "minor", "major"].includes(bump)) {
   console.error(`usage: node scripts/release.mjs [patch|minor|major]`);
@@ -20,12 +21,14 @@ if (!["patch", "minor", "major"].includes(bump)) {
 }
 
 function run(cmd, args, opts = {}) {
-  execFileSync(cmd, args, { cwd: root, stdio: "inherit", ...opts });
+  // npm is npm.cmd on Windows: go through a shell for it
+  execFileSync(cmd, args, { cwd: root, stdio: "inherit", shell: cmd === "npm", ...opts });
 }
 
 const pkgPath = path.join(root, "package.json");
 const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
 const [major, minor, patch] = pkg.version.split(".").map(Number);
+const previous = pkg.version;
 const next = bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 
 pkg.version = next;
@@ -34,7 +37,7 @@ const pluginPath = path.join(root, "plugin.json");
 const plugin = JSON.parse(fs.readFileSync(pluginPath, "utf8"));
 plugin.version = next;
 fs.writeFileSync(pluginPath, JSON.stringify(plugin, null, 2) + "\n", "utf8");
-console.log(`version ${pkg.version} → ${next}`);
+console.log(`version ${previous} → ${next}`);
 
 run("npm", ["test"]);
 

@@ -1,9 +1,16 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-dynamic-workflows",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Dynamic workflows for Codex: orchestrated multi-subagent pipelines written as scripts, with background runs, journals, resume/amend, holes and escalations.",
-  "author": { "name": "eccodolf" },
+  "author": {
+    "name": "eccodolf"
+  },
   "license": "MIT",
-  "keywords": ["workflow", "orchestration", "subagents", "mcp"]
+  "keywords": [
+    "workflow",
+    "orchestration",
+    "subagents",
+    "mcp"
+  ]
 }
