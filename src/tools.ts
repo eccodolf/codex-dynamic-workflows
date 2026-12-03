@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as vm from "node:vm";
-import { Engine, WfRun } from "./engine.js";
+import { Engine, WfRun, realmContext } from "./engine.js";
 import { Store, type SavedArgDecl } from "./store.js";
 import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource } from "./transform.js";
@@ -427,22 +427,16 @@ async function evalSnippet(ctx: ToolContext, args: Record<string, unknown>): Pro
     return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
   }
   const logs: string[] = [];
-  const sandbox: Record<string, unknown> = {
+  const bridge: Record<string, unknown> = {
     log: (...values: unknown[]) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-    world: {
-      run: (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) =>
-        world.runCommand(`${engine.workspace}${o.cwd ? "/" + o.cwd : ""}`, cmd, cargs, o),
-    },
-    files: {
-      glob: (pattern: string) => world.globFiles(engine.workspace, pattern),
-      read: (file: string, o?: { maxBytes?: number }) => world.readFileCapped(engine.workspace, file, o?.maxBytes),
-      grep: (pattern: string, glob: string, o?: { maxResults?: number }) => world.grepFiles(engine.workspace, pattern, glob, o?.maxResults),
-    },
-    git: { changedFiles: (base?: string) => world.gitChangedFiles(engine.workspace, base) },
-    Date: undefined,
-    Math: Object.freeze({ ...Math, random: undefined }),
+    worldRun: (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) =>
+      world.runCommand(`${engine.workspace}${o.cwd ? "/" + o.cwd : ""}`, cmd, cargs, o),
+    filesGlob: (pattern: string) => world.globFiles(engine.workspace, pattern),
+    filesRead: (file: string, o?: { maxBytes?: number }) => world.readFileCapped(engine.workspace, file, o?.maxBytes),
+    filesGrep: (pattern: string, glob: string, o?: { maxResults?: number }) => world.grepFiles(engine.workspace, pattern, glob, o?.maxResults),
+    gitChanged: (base?: string) => world.gitChangedFiles(engine.workspace, base),
   };
-  const context = vm.createContext(sandbox);
+  const context = realmContext(bridge);
   const execJs = buildExecSource(code);
   const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context) as Promise<unknown>;
   main.catch(() => undefined);

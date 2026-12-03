@@ -21,6 +21,7 @@ export type JournalEntry =
   | { k: "hole_filled"; id: string; name: string }
   | { k: "question"; id: string; agent: string; question: string; evidence?: string; key?: string }
   | { k: "question_answer"; id: string; answer: string }
+  | { k: "warning"; message: string }
   | { k: "status"; status: string; detail?: string };
 
 const CACHE_KINDS = new Set(["ask", "run", "glob", "read", "grep", "git"]);

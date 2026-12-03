@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import spawn from "cross-spawn";
 import { minimatch } from "minimatch";
+import { killProcessTree } from "./util.js";
 /** World errors are values the script can branch on only when the world failed to answer. */
 export class WorldError extends Error {
     code;
@@ -28,7 +29,7 @@ export function runCommand(cwd, cmd, args, opts = {}) {
         let overCap = false;
         const timer = setTimeout(() => {
             if (!settled) {
-                child.kill("SIGKILL");
+                killProcessTree(child);
                 finish(new WorldError("Timeout", `world.run("${cmd}", …) exceeded its ${timeoutMs}ms timeout`));
             }
         }, timeoutMs);

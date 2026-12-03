@@ -6,8 +6,84 @@ import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource, spliceHoleFills } from "./transform.js";
 import { Journal } from "./journal.js";
 import * as world from "./world.js";
-import { codexAsk, parseEscalation } from "./subagent.js";
-import { Deferred, Pool, extractJson, newId, sha256, shortHash, truncate } from "./util.js";
+import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
+import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate } from "./util.js";
+/**
+ * Runs once inside the freshly created vm context. Everything the workflow script can
+ * touch afterwards is realm-native: facade functions are defined here (their
+ * .constructor is this realm's Function), and every value coming back from the host
+ * bridge is JSON-cloned into the realm, so no host promise, error or object reference
+ * ever reaches script code. Determinism is enforced here too: no Date, a throwing
+ * Math.random. As defense in depth, the Function.prototype.constructor chain is cut.
+ */
+const REALM_BOOTSTRAP = String.raw `
+(() => {
+  const wf = globalThis.__wf;
+  delete globalThis.__wf;
+  const P = Promise;
+  const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const wrap = (hostPromise) => {
+    const out = P.resolve(hostPromise).then(
+      (v) => clone(v),
+      (e) => {
+        throw new Error(String((e && e.message) || e));
+      },
+    );
+    // an abandoned facade call is the engine's UnawaitedWork to report, never an
+    // unhandled realm rejection that could be misattributed to another live run
+    out.catch(() => undefined);
+    return out;
+  };
+  const pass = (v) => v; // realm values cross to the host by property reads, which are safe
+
+  globalThis.phase = (name) => wf.phase(name);
+  globalThis.log = (...values) => wf.log(...values);
+  globalThis.report = (item, tag) => wf.report(pass(item), tag);
+  globalThis.agent = (name, opts) => {
+    const handle = wf.agent(name, pass(opts));
+    return { ask: (prompt, typeName) => wrap(handle.ask(prompt, typeName)) };
+  };
+  globalThis.hole = (name, prompt, body) =>
+    body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
+  globalThis.future = (body) => P.resolve().then(body);
+  globalThis.channel = (name) => {
+    const ch = wf.channel(name);
+    return {
+      send: (item) => ch.send(pass(item)),
+      close: () => ch.close(),
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          const r = await ch.next();
+          return { value: clone(r.value), done: r.done };
+        },
+      }),
+    };
+  };
+  globalThis.artifact = {
+    file: (id, p, o) => wrap(wf.artifactFile(id, p, pass(o))),
+    markdown: (id, content, o) => wrap(wf.artifactMarkdown(id, content, pass(o))),
+    chart: (id, spec, o) => wrap(wf.artifactChart(id, pass(spec), pass(o))),
+  };
+  globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
+  globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
+  globalThis.world = { run: (cmd, args, o) => wrap(wf.worldRun(cmd, pass(args), pass(o))) };
+  globalThis.files = {
+    glob: (pattern) => wrap(wf.filesGlob(pattern)),
+    read: (file, o) => wrap(wf.filesRead(file, pass(o))),
+    grep: (pattern, glob, o) => wrap(wf.filesGrep(pattern, glob, pass(o))),
+  };
+  globalThis.git = { changedFiles: (base) => wrap(wf.gitChanged(base)) };
+
+  // determinism: no clock, no randomness
+  globalThis.Date = undefined;
+  Math.random = () => { throw new Error("Math.random is not allowed: a replayed run must be deterministic"); };
+
+  // defense in depth: cut the .constructor.constructor escape chain in this realm
+  try {
+    Object.defineProperty(Function.prototype, "constructor", { value: undefined, configurable: false, writable: false });
+  } catch (e) { /* engines that keep it non-configurable simply keep the chain, which the realm isolation already covers */ }
+})();
+`;
 const activeExecutions = new Set();
 function attributeUnhandledRejection(reason) {
     // A raw promise the script created and never awaited: fail the run that owns it.
@@ -44,8 +120,11 @@ export class WfRun {
     children = new Set();
     channels = new Set();
     questionSeq = 0;
-    /** The vm context realm's Symbol.asyncIterator, captured when the execution context is built. */
-    ctxAsyncIterator;
+    /** Phase marker seen last; asks and world.runs are attributed to it as an approximate timeline. */
+    currentPhase = "";
+    /** Bumped per execution: an op left over from a stopped execution never journals. */
+    execGeneration = 0;
+    phaseStats = new Map();
     /** Resolved by finish(); lets startExecution give up on a main promise that can never settle. */
     abandonedSignal = new Deferred();
     // live view, rebuilt from the journal when loading a run from disk
@@ -54,6 +133,7 @@ export class WfRun {
     logTail = [];
     reports = [];
     artifacts = [];
+    warnings = new Set();
     replayedAsks = 0;
     result;
     error;
@@ -82,6 +162,7 @@ export class WfRun {
         this.executing = true;
         this.stopped = false;
         this.settled = false;
+        this.execGeneration++;
         this.abandonedSignal = new Deferred();
         this.mainPending = false;
         this.pendingOps.clear();
@@ -89,6 +170,8 @@ export class WfRun {
         this.questionsPending.clear();
         this.channels.clear();
         this.agentNames.clear();
+        this.currentPhase = "";
+        this.phaseStats = new Map();
         this.anonCounter = 0;
         this.phaseSeq = 0;
         this.replayedAsks = 0;
@@ -103,9 +186,7 @@ export class WfRun {
             return;
         }
         const execJs = buildExecSource(source);
-        const sandbox = this.buildSandbox();
-        const context = vm.createContext(sandbox);
-        this.ctxAsyncIterator = vm.runInContext("Symbol.asyncIterator", context);
+        const context = this.buildSandbox();
         try {
             const script = new vm.Script(execJs, { filename: this.meta.scriptPath });
             const main = script.runInContext(context);
@@ -168,6 +249,10 @@ export class WfRun {
     finish(status) {
         this.executing = false;
         this.settled = true;
+        // nothing from this execution may settle into the journal anymore — an orphaned
+        // codex process can still resolve its ask after a stop, and the resumed execution
+        // must re-dispatch it instead of replaying a late write
+        this.execGeneration++;
         this.killChildren();
         activeExecutions.delete(this);
         this.meta.status = status;
@@ -271,12 +356,20 @@ export class WfRun {
         this.notify();
     }
     // ------------------------------------------------------------------ sandbox
-    buildSandbox() {
-        const sandbox = {
+    /**
+     * The bridge is the ONLY host object placed in the sandbox; a bootstrap script runs
+     * inside the vm realm, defines the whole facade as realm-native functions, clones every
+     * value crossing back into the realm (so no host promise/object is ever reachable from
+     * script code — that is what closed the `.constructor.constructor` escape), and drops
+     * the bridge from the global.
+     */
+    buildBridge() {
+        return {
             phase: (name) => {
                 this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
                 if (this.phaseNames.size < 200)
                     this.phaseNames.add(name);
+                this.currentPhase = name;
                 this.live(`phase: ${name}`);
             },
             log: (...values) => {
@@ -295,31 +388,22 @@ export class WfRun {
                 this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
             },
             agent: (name, opts) => this.makeAgent(name, opts),
-            hole: (name, prompt, body) => this.makeHole(name, prompt, body),
+            hole: (name, prompt) => this.makeHole(name, prompt, undefined),
             channel: (name) => this.makeChannel(name),
-            future: (fn) => Promise.resolve().then(fn),
-            artifact: {
-                file: (id, p, o) => this.artifactFile(id, p, o),
-                markdown: (id, content, o) => this.artifactMarkdown(id, content, o),
-            },
-            run: { id: this.id, resumedFrom: this.meta.supersedes },
-            args: this.meta.args,
-            world: {
-                run: (cmd, args, o) => this.worldRun(cmd, args ?? [], o),
-            },
-            files: {
-                glob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => world.globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result: result })),
-                read: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => world.readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result: result })),
-                grep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => world.grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result: result })),
-            },
-            git: {
-                changedFiles: (base) => this.cachedRead(`g|git|${base ?? ""}`, `git.changedFiles`, () => world.gitChangedFiles(this.meta.workspace, base), (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result: result })),
-            },
+            artifactFile: (id, p, o) => this.artifactFile(id, p, o),
+            artifactMarkdown: (id, content, o) => this.artifactMarkdown(id, content, o),
+            artifactChart: (id, spec, o) => this.artifactChart(id, spec, o),
+            runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
+            argsValue: () => this.meta.args,
+            worldRun: (cmd, args, o) => this.worldRun(cmd, (args ?? []), o),
+            filesGlob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => world.globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result: result })),
+            filesRead: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => world.readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result: result })),
+            filesGrep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => world.grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result: result })),
+            gitChanged: (base) => this.cachedRead(`g|git|${base ?? ""}`, `git.changedFiles`, () => world.gitChangedFiles(this.meta.workspace, base), (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result: result })),
         };
-        // determinism: no clock, no randomness, no direct filesystem
-        sandbox.Date = undefined;
-        sandbox.Math = Object.freeze({ ...Math, random: undefined });
-        return sandbox;
+    }
+    buildSandbox() {
+        return realmContext(this.buildBridge());
     }
     makeAgent(name, opts) {
         let agentName;
@@ -348,6 +432,8 @@ export class WfRun {
                         sessionId = cached.sessionId;
                     return Promise.resolve(cached.result);
                 }
+                this.attributeToPhase("asks");
+                const generation = this.execGeneration;
                 return this.facadeOp(`ask ${agentName}#${seq}`, (resolve, reject) => {
                     void this.askPool
                         .run(async () => {
@@ -376,6 +462,9 @@ export class WfRun {
                             }
                             if (!escalated && typeName && this.compile?.typeText[typeName]) {
                                 let parsed = extractJson(text);
+                                if (parsed !== undefined && !matchesShape(parsed, this.compile.typeShape[typeName])) {
+                                    parsed = undefined;
+                                }
                                 if (parsed === undefined) {
                                     const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, opts, sessionId);
                                     text = retry.text;
@@ -383,7 +472,11 @@ export class WfRun {
                                     parsed = extractJson(text);
                                 }
                                 if (parsed === undefined) {
-                                    reject(new Error(`subagent "${agentName}" (ask #${seq}) never produced JSON for type ${typeName}; last reply: ${truncate(text, 800)}`));
+                                    reject(new Error(`subagent "${agentName}" (ask #${seq}) never produced JSON matching type ${typeName} (required fields: ${(this.compile.typeShape[typeName]?.required ?? []).join(", ") || "—"}); last reply: ${truncate(text, 800)}`));
+                                    return;
+                                }
+                                if (generation !== this.execGeneration) {
+                                    resolve(parsed);
                                     return;
                                 }
                                 this.journal.append({
@@ -401,6 +494,10 @@ export class WfRun {
                                 });
                                 this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                                 resolve(parsed);
+                                return;
+                            }
+                            if (generation !== this.execGeneration) {
+                                resolve(text);
                                 return;
                             }
                             this.journal.append({
@@ -429,19 +526,51 @@ export class WfRun {
         };
     }
     async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
-        const res = await codexAsk({
-            cwd: this.meta.workspace,
-            prompt,
-            system: opts?.system,
-            model: opts?.model ?? this.meta.model,
-            sandbox: this.meta.sandbox,
-            typeText: typeName ? this.compile?.typeText[typeName] : undefined,
-            resumeSessionId: sessionId,
-        }, (child) => {
-            this.children.add(child);
-            child.on("close", () => this.children.delete(child));
-        });
-        return res;
+        const attempt = async () => {
+            const res = await codexAsk({
+                cwd: this.meta.workspace,
+                prompt,
+                system: opts?.system,
+                model: opts?.model ?? this.meta.model,
+                sandbox: this.meta.sandbox,
+                typeText: typeName ? this.compile?.typeText[typeName] : undefined,
+                resumeSessionId: sessionId,
+            }, (child) => {
+                this.children.add(child);
+                child.on("close", () => this.children.delete(child));
+            });
+            for (const w of res.warnings)
+                this.recordWarning(w);
+            return res;
+        };
+        try {
+            return await attempt();
+        }
+        catch (err) {
+            // a stalled turn gets exactly one retry before the run hears about it
+            if (isAskTimeout(err)) {
+                this.live(`ask ${agent} stalled; retrying once`);
+                return await attempt();
+            }
+            throw err;
+        }
+    }
+    /** Advisory problems codex reported in its event stream (config noise and the like). */
+    recordWarning(message) {
+        if (this.warnings.has(message))
+            return;
+        this.warnings.add(message);
+        this.journal.append({ k: "warning", message });
+        this.live(`warning: ${truncate(message, 300)}`);
+        this.notify();
+    }
+    /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
+    attributeToPhase(kind) {
+        if (!this.currentPhase)
+            return;
+        const stats = this.phaseStats.get(this.currentPhase) ?? { asks: 0, worldRuns: 0 };
+        stats[kind]++;
+        this.phaseStats.set(this.currentPhase, stats);
     }
     parkQuestion(key, agent, esc) {
         const id = `dwfq-${newId("q")}`;
@@ -526,9 +655,6 @@ export class WfRun {
                     w.resolve({ value: undefined, done: true });
                 channel.waiters = [];
             },
-        };
-        this.channels.add(channel);
-        const iterator = {
             next: () => {
                 if (channel.queue.length > 0) {
                     return Promise.resolve({ value: channel.queue.shift(), done: false });
@@ -541,15 +667,8 @@ export class WfRun {
                 return deferred.promise;
             },
         };
-        // the script's `for await` looks the method up with the context realm's symbol
-        const asyncIterator = (this.ctxAsyncIterator ?? Symbol.asyncIterator);
-        return new Proxy(channel, {
-            get(target, prop, receiver) {
-                if (prop === asyncIterator)
-                    return () => iterator;
-                return Reflect.get(target, prop, receiver);
-            },
-        });
+        this.channels.add(channel);
+        return channel;
     }
     worldRun(cmd, args, o) {
         const key = `w|${cmd}|${sha256(JSON.stringify(args))}|${o?.cwd ?? "."}`;
@@ -560,10 +679,16 @@ export class WfRun {
                 return Promise.reject(new world.WorldError(r.__error.code, r.__error.message));
             return Promise.resolve(cached.result);
         }
+        this.attributeToPhase("worldRuns");
+        const generation = this.execGeneration;
         return this.facadeOp(`world.run ${cmd}`, (resolve, reject) => {
             world
                 .runCommand(path.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o)
                 .then((result) => {
+                if (generation !== this.execGeneration) {
+                    resolve(result);
+                    return;
+                }
                 this.journal.append({ k: "run", key, cmd, args, result });
                 this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} → exit ${result.exitCode}`);
                 resolve(result);
@@ -592,15 +717,17 @@ export class WfRun {
             }
             return Promise.resolve(cached.result);
         }
+        const generation = this.execGeneration;
         return this.facadeOp(label, (resolve, reject) => {
             try {
                 const result = compute();
-                this.journal.append(toEntry(result));
+                if (generation === this.execGeneration)
+                    this.journal.append(toEntry(result));
                 resolve(result);
             }
             catch (err) {
                 const we = err;
-                if (we && typeof we === "object" && "code" in we) {
+                if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
                     this.journal.append(toEntry({ __error: { code: we.code, message: we.message } }));
                 }
                 reject(err);
@@ -686,6 +813,37 @@ export class WfRun {
             }
         });
     }
+    artifactChart(id, spec, o) {
+        return this.facadeOp(`artifact.chart ${id}`, (resolve, reject) => {
+            try {
+                if (!spec || !Array.isArray(spec.points)) {
+                    reject(new Error(`artifact.chart("${id}") needs points: [{ label, value }]`));
+                    return;
+                }
+                const max = spec.points.reduce((m, p) => Math.max(m, Number(p.value) || 0), 0) || 1;
+                const bars = spec.points.map((p) => {
+                    const bar = "#".repeat(Math.max(0, Math.round((Number(p.value) / max) * 30)));
+                    return `| ${p.label} | ${p.value} | \`${bar}\` |`;
+                });
+                const content = [
+                    `# ${o?.title ?? spec.title ?? id}`,
+                    "",
+                    `| label | value | |`,
+                    `| --- | ---: | --- |`,
+                    ...bars,
+                ].join("\n");
+                const version = 1 + this.artifacts.filter((a) => a.id === id).length;
+                const file = path.join(this.dir, "artifacts", version > 1 ? `${id}.v${version}.md` : `${id}.md`);
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                fs.writeFileSync(file, content, "utf8");
+                this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: o?.title ?? spec.title, description: o?.description, primary: o?.primary, version });
+                resolve();
+            }
+            catch (err) {
+                reject(errLike(err));
+            }
+        });
+    }
     recordArtifact(entry) {
         const prev = this.artifacts.filter((a) => a.id === entry.id);
         this.journal.append(entry);
@@ -699,12 +857,7 @@ export class WfRun {
     }
     killChildren() {
         for (const child of this.children) {
-            try {
-                child.kill("SIGKILL");
-            }
-            catch {
-                // already gone
-            }
+            killProcessTree(child);
         }
         this.children.clear();
     }
@@ -746,12 +899,26 @@ export class WfRun {
             else if (e.k === "phase") {
                 this.phaseNames.add(e.name);
             }
+            else if (e.k === "warning") {
+                this.warnings.add(e.message);
+            }
         }
     }
     snapshot() {
         const askEntries = this.journal.all().filter((e) => e.k === "ask");
         const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
         const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
+        // per-subagent cost breakdown, in dispatch order
+        const agents = new Map();
+        for (const e of askEntries) {
+            if (e.k !== "ask")
+                continue;
+            const a = agents.get(e.agent) ?? { name: e.agent, asks: 0, tokens: 0, cachedTokens: 0 };
+            a.asks++;
+            a.tokens += e.tokens ?? 0;
+            a.cachedTokens += e.cachedTokens ?? 0;
+            agents.set(e.agent, a);
+        }
         return {
             id: this.id,
             name: this.meta.name,
@@ -760,12 +927,15 @@ export class WfRun {
             createdAt: this.meta.createdAt,
             scriptPath: this.meta.scriptPath,
             phases: [...this.phaseNames],
+            phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
+            agents: [...agents.values()],
             replayedAsks: this.replayedAsks,
             holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
             questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1000) : undefined })),
             log: this.logTail.slice(-30),
             reports: this.reports.slice(-20),
             artifacts: this.artifacts,
+            warnings: [...this.warnings],
             result: this.result,
             error: this.error,
             tokens,
@@ -793,6 +963,29 @@ function errLike(err) {
         return err;
     }
     return new Error(stringify(err));
+}
+/** Build a hardened vm context around any bridge (used by runs and by eval snippets). */
+export function realmContext(bridge) {
+    const context = vm.createContext({ __wf: bridge });
+    vm.runInContext(REALM_BOOTSTRAP, context, { filename: "wf-bootstrap.js" });
+    return context;
+}
+/** Runtime check of a typed ask result against the declared interface's fields. */
+export function matchesShape(value, shape) {
+    if (!shape)
+        return true; // primitives and type aliases: nothing structural to check
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+        return false;
+    const obj = value;
+    for (const field of shape.required) {
+        if (obj[field] === undefined)
+            return false;
+    }
+    for (const key of Object.keys(obj)) {
+        if (!shape.required.includes(key) && !shape.optional.includes(key))
+            return false;
+    }
+    return true;
 }
 export function serializeError(err) {
     // duck-typing: an Error thrown inside the vm is not instanceof the host Error

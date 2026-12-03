@@ -220810,7 +220810,7 @@ var require_cross_spawn = __commonJS({
       enoent.hookChildProcess(spawned, parsed);
       return spawned;
     }
-    function spawnSync(command, args, options) {
+    function spawnSync2(command, args, options) {
       const parsed = parse3(command, args, options);
       const result = cp.spawnSync(parsed.command, parsed.args, parsed.options);
       result.error = result.error || enoent.verifyENOENTSync(result.status, parsed);
@@ -220818,7 +220818,7 @@ var require_cross_spawn = __commonJS({
     }
     module.exports = spawn3;
     module.exports.spawn = spawn3;
-    module.exports.sync = spawnSync;
+    module.exports.sync = spawnSync2;
     module.exports._parse = parse3;
     module.exports._enoent = enoent;
   }
@@ -230669,6 +230669,8 @@ declare function future<T>(body: () => Promise<T> | T): Promise<T>;
 declare const artifact: {
   file(id: string, path: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
   markdown(id: string, content: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
+  /** One row per point; rendered as a markdown table with ASCII bars. */
+  chart(id: string, spec: { title?: string; points: { label: string; value: number }[] }, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
 };
 declare const run: { id: string; resumedFrom?: string };
 declare const args: Record<string, unknown>;
@@ -230747,9 +230749,10 @@ function compileWorkflow(scriptPath, source, mode) {
   const commands = [];
   const holes = [];
   const typeDecls = /* @__PURE__ */ new Map();
+  const typeShapes = /* @__PURE__ */ new Map();
   const typeUses = /* @__PURE__ */ new Set();
   const sf = import_typescript.default.createSourceFile(scriptPath, source, import_typescript.default.ScriptTarget.ES2022, true, import_typescript.default.ScriptKind.TS);
-  const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls);
+  const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls, typeShapes);
   const visit = (node2) => {
     if (import_typescript.default.isImportDeclaration(node2) || import_typescript.default.isExportDeclaration(node2)) {
       diag(node2, "a workflow script cannot import or export; the facade (agent, world, files, \u2026) is ambient");
@@ -230885,6 +230888,12 @@ function compileWorkflow(scriptPath, source, mode) {
   for (const used of typeUses) {
     typeText[used] = renderType(used, typeDecls, typeCheckerNames);
   }
+  const typeShape = {};
+  for (const used of typeUses) {
+    const shape = typeShapes.get(used);
+    if (shape)
+      typeShape[used] = shape;
+  }
   const errors = diagnostics.filter((d) => d.category === "error");
   return {
     ok: errors.length === 0,
@@ -230893,19 +230902,28 @@ function compileWorkflow(scriptPath, source, mode) {
     agentNames: [...new Set(agentNames)],
     commands: [...new Set(commands)],
     holes,
-    typeText
+    typeText,
+    typeShape
   };
   function diag(n, message) {
     const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
     diagnostics.push({ file: scriptPath, line: lc.line + 1, col: lc.character + 1, message, category: "error" });
   }
 }
-function collectTypeDeclarations(sf, source, out) {
+function collectTypeDeclarations(sf, source, out, shapes) {
   const names = /* @__PURE__ */ new Set();
   const visit = (node2) => {
     if (import_typescript.default.isInterfaceDeclaration(node2) && node2.name.text) {
       out.set(node2.name.text, source.slice(node2.getStart(sf), node2.end));
       names.add(node2.name.text);
+      const required2 = [];
+      const optional2 = [];
+      for (const member of node2.members) {
+        if (import_typescript.default.isPropertySignature(member) && import_typescript.default.isIdentifier(member.name)) {
+          (member.questionToken ? optional2 : required2).push(member.name.text);
+        }
+      }
+      shapes.set(node2.name.text, { required: required2, optional: optional2 });
     } else if (import_typescript.default.isTypeAliasDeclaration(node2) && node2.name.text) {
       out.set(node2.name.text, source.slice(node2.getStart(sf), node2.end));
       names.add(node2.name.text);
@@ -233099,6 +233117,142 @@ minimatch.Minimatch = Minimatch;
 minimatch.escape = escape2;
 minimatch.unescape = unescape;
 
+// dist/util.js
+import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+function sha256(text) {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+function shortHash(text, len = 8) {
+  return sha256(text).slice(0, len);
+}
+function newId(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+}
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+function extractJson(text) {
+  const trimmed = text.trim();
+  const direct = tryParse(trimmed);
+  if (direct !== void 0)
+    return direct;
+  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed);
+  if (fence?.[1]) {
+    const inner = tryParse(fence[1].trim());
+    if (inner !== void 0)
+      return inner;
+  }
+  for (const open2 of ["{", "["]) {
+    const start = trimmed.indexOf(open2);
+    if (start === -1)
+      continue;
+    let depth = 0;
+    let inStr = false;
+    let esc2 = false;
+    for (let i = start; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (esc2) {
+        esc2 = false;
+        continue;
+      }
+      if (ch === "\\") {
+        if (inStr)
+          esc2 = true;
+        continue;
+      }
+      if (ch === '"')
+        inStr = !inStr;
+      if (inStr)
+        continue;
+      if (ch === open2)
+        depth++;
+      else if (ch === (open2 === "{" ? "}" : "]")) {
+        depth--;
+        if (depth === 0) {
+          const candidate = trimmed.slice(start, i + 1);
+          const parsed = tryParse(candidate);
+          if (parsed !== void 0)
+            return parsed;
+          break;
+        }
+      }
+    }
+  }
+  return void 0;
+}
+function tryParse(s) {
+  if (!s)
+    return void 0;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return void 0;
+  }
+}
+var Pool = class {
+  limit;
+  active = 0;
+  queue = [];
+  constructor(limit) {
+    this.limit = limit;
+  }
+  async run(task) {
+    if (this.active >= this.limit) {
+      await new Promise((resolve4) => this.queue.push(resolve4));
+    }
+    this.active++;
+    try {
+      return await task();
+    } finally {
+      this.active--;
+      const next = this.queue.shift();
+      if (next)
+        next();
+    }
+  }
+};
+var Deferred = class {
+  promise;
+  resolve;
+  reject;
+  settled = false;
+  constructor() {
+    this.promise = new Promise((resolve4, reject) => {
+      this.resolve = (v) => {
+        this.settled = true;
+        resolve4(v);
+      };
+      this.reject = (r) => {
+        this.settled = true;
+        reject(r);
+      };
+    });
+    this.promise.catch(() => {
+    });
+  }
+};
+function truncate(s, max) {
+  if (s.length <= max)
+    return s;
+  return `${s.slice(0, max)}\u2026[+${s.length - max} chars]`;
+}
+function killProcessTree(child) {
+  if (typeof child.pid === "number" && child.pid > 0 && process.platform === "win32") {
+    try {
+      const res = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      if (res.status === 0)
+        return;
+    } catch {
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {
+  }
+}
+
 // dist/world.js
 var WorldError = class extends Error {
   code;
@@ -233125,7 +233279,7 @@ function runCommand(cwd, cmd, args, opts = {}) {
     let overCap = false;
     const timer = setTimeout(() => {
       if (!settled) {
-        child.kill("SIGKILL");
+        killProcessTree(child);
         finish(new WorldError("Timeout", `world.run("${cmd}", \u2026) exceeded its ${timeoutMs}ms timeout`));
       }
     }, timeoutMs);
@@ -233288,6 +233442,7 @@ var import_cross_spawn2 = __toESM(require_cross_spawn(), 1);
 import * as fs4 from "node:fs";
 import * as os from "node:os";
 import * as path5 from "node:path";
+var DEFAULT_ASK_TIMEOUT_MS = 30 * 6e4;
 function parseEscalation(text) {
   const trimmed = text.trim();
   const stripped = trimmed.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "").trim();
@@ -233358,7 +233513,32 @@ function extractUsage(eventsText) {
 function codexBinary() {
   return process.env.CODEX_BIN || "codex";
 }
-function codexAsk(req, childOut) {
+var AskTimeoutError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "AskTimeoutError";
+  }
+};
+function isAskTimeout(err) {
+  return err instanceof Error && err.name === "AskTimeoutError";
+}
+function collectWarnings(chunk, into) {
+  for (const line of chunk.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{"))
+      continue;
+    try {
+      const event = JSON.parse(trimmed);
+      if (event.type === "item.completed" && event.item?.type === "error" && event.item.message) {
+        const message = event.item.message.slice(0, 300);
+        if (!into.includes(message))
+          into.push(message);
+      }
+    } catch {
+    }
+  }
+}
+function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
   return new Promise((resolve4, reject) => {
     const outFile = path5.join(fs4.mkdtempSync(path5.join(os.tmpdir(), "wf-ask-")), "last.txt");
     const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
@@ -233368,17 +233548,24 @@ function codexAsk(req, childOut) {
     let events = "";
     let stderrText = "";
     let settled = false;
+    const warnings = [];
+    const timer = setTimeout(() => {
+      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
+    }, timeoutMs);
     const fail = (err) => {
       if (settled)
         return;
       settled = true;
+      killProcessTree(child);
       cleanup();
+      clearTimeout(timer);
       reject(err);
     };
     const done = () => {
       if (settled)
         return;
       settled = true;
+      clearTimeout(timer);
       let text = "";
       try {
         text = fs4.readFileSync(outFile, "utf8");
@@ -233396,7 +233583,8 @@ function codexAsk(req, childOut) {
         text,
         sessionId: extractSessionId(events),
         tokens: usage?.tokens,
-        cachedTokens: usage?.cached
+        cachedTokens: usage?.cached,
+        warnings
       });
     };
     const cleanup = () => {
@@ -233406,7 +233594,9 @@ function codexAsk(req, childOut) {
       }
     };
     child.stdout?.on("data", (b) => {
-      events += b.toString("utf8");
+      const chunk = b.toString("utf8");
+      events += chunk;
+      collectWarnings(chunk, warnings);
     });
     child.stderr?.on("data", (b) => {
       stderrText += b.toString("utf8");
@@ -233421,128 +233611,75 @@ function codexAsk(req, childOut) {
   });
 }
 
-// dist/util.js
-import { createHash } from "node:crypto";
-import { randomBytes } from "node:crypto";
-function sha256(text) {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
-function shortHash(text, len = 8) {
-  return sha256(text).slice(0, len);
-}
-function newId(prefix) {
-  return `${prefix}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
-}
-function clamp(n, min, max) {
-  return Math.min(max, Math.max(min, n));
-}
-function extractJson(text) {
-  const trimmed = text.trim();
-  const direct = tryParse(trimmed);
-  if (direct !== void 0)
-    return direct;
-  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed);
-  if (fence?.[1]) {
-    const inner = tryParse(fence[1].trim());
-    if (inner !== void 0)
-      return inner;
-  }
-  for (const open2 of ["{", "["]) {
-    const start = trimmed.indexOf(open2);
-    if (start === -1)
-      continue;
-    let depth = 0;
-    let inStr = false;
-    let esc2 = false;
-    for (let i = start; i < trimmed.length; i++) {
-      const ch = trimmed[i];
-      if (esc2) {
-        esc2 = false;
-        continue;
-      }
-      if (ch === "\\") {
-        if (inStr)
-          esc2 = true;
-        continue;
-      }
-      if (ch === '"')
-        inStr = !inStr;
-      if (inStr)
-        continue;
-      if (ch === open2)
-        depth++;
-      else if (ch === (open2 === "{" ? "}" : "]")) {
-        depth--;
-        if (depth === 0) {
-          const candidate = trimmed.slice(start, i + 1);
-          const parsed = tryParse(candidate);
-          if (parsed !== void 0)
-            return parsed;
-          break;
-        }
-      }
-    }
-  }
-  return void 0;
-}
-function tryParse(s) {
-  if (!s)
-    return void 0;
-  try {
-    return JSON.parse(s);
-  } catch {
-    return void 0;
-  }
-}
-var Pool = class {
-  limit;
-  active = 0;
-  queue = [];
-  constructor(limit) {
-    this.limit = limit;
-  }
-  async run(task) {
-    if (this.active >= this.limit) {
-      await new Promise((resolve4) => this.queue.push(resolve4));
-    }
-    this.active++;
-    try {
-      return await task();
-    } finally {
-      this.active--;
-      const next = this.queue.shift();
-      if (next)
-        next();
-    }
-  }
-};
-var Deferred = class {
-  promise;
-  resolve;
-  reject;
-  settled = false;
-  constructor() {
-    this.promise = new Promise((resolve4, reject) => {
-      this.resolve = (v) => {
-        this.settled = true;
-        resolve4(v);
-      };
-      this.reject = (r) => {
-        this.settled = true;
-        reject(r);
-      };
-    });
-    this.promise.catch(() => {
-    });
-  }
-};
-function truncate(s, max) {
-  if (s.length <= max)
-    return s;
-  return `${s.slice(0, max)}\u2026[+${s.length - max} chars]`;
-}
-
 // dist/engine.js
+var REALM_BOOTSTRAP = String.raw`
+(() => {
+  const wf = globalThis.__wf;
+  delete globalThis.__wf;
+  const P = Promise;
+  const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const wrap = (hostPromise) => {
+    const out = P.resolve(hostPromise).then(
+      (v) => clone(v),
+      (e) => {
+        throw new Error(String((e && e.message) || e));
+      },
+    );
+    // an abandoned facade call is the engine's UnawaitedWork to report, never an
+    // unhandled realm rejection that could be misattributed to another live run
+    out.catch(() => undefined);
+    return out;
+  };
+  const pass = (v) => v; // realm values cross to the host by property reads, which are safe
+
+  globalThis.phase = (name) => wf.phase(name);
+  globalThis.log = (...values) => wf.log(...values);
+  globalThis.report = (item, tag) => wf.report(pass(item), tag);
+  globalThis.agent = (name, opts) => {
+    const handle = wf.agent(name, pass(opts));
+    return { ask: (prompt, typeName) => wrap(handle.ask(prompt, typeName)) };
+  };
+  globalThis.hole = (name, prompt, body) =>
+    body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
+  globalThis.future = (body) => P.resolve().then(body);
+  globalThis.channel = (name) => {
+    const ch = wf.channel(name);
+    return {
+      send: (item) => ch.send(pass(item)),
+      close: () => ch.close(),
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          const r = await ch.next();
+          return { value: clone(r.value), done: r.done };
+        },
+      }),
+    };
+  };
+  globalThis.artifact = {
+    file: (id, p, o) => wrap(wf.artifactFile(id, p, pass(o))),
+    markdown: (id, content, o) => wrap(wf.artifactMarkdown(id, content, pass(o))),
+    chart: (id, spec, o) => wrap(wf.artifactChart(id, pass(spec), pass(o))),
+  };
+  globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
+  globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
+  globalThis.world = { run: (cmd, args, o) => wrap(wf.worldRun(cmd, pass(args), pass(o))) };
+  globalThis.files = {
+    glob: (pattern) => wrap(wf.filesGlob(pattern)),
+    read: (file, o) => wrap(wf.filesRead(file, pass(o))),
+    grep: (pattern, glob, o) => wrap(wf.filesGrep(pattern, glob, pass(o))),
+  };
+  globalThis.git = { changedFiles: (base) => wrap(wf.gitChanged(base)) };
+
+  // determinism: no clock, no randomness
+  globalThis.Date = undefined;
+  Math.random = () => { throw new Error("Math.random is not allowed: a replayed run must be deterministic"); };
+
+  // defense in depth: cut the .constructor.constructor escape chain in this realm
+  try {
+    Object.defineProperty(Function.prototype, "constructor", { value: undefined, configurable: false, writable: false });
+  } catch (e) { /* engines that keep it non-configurable simply keep the chain, which the realm isolation already covers */ }
+})();
+`;
 var activeExecutions = /* @__PURE__ */ new Set();
 function attributeUnhandledRejection(reason) {
   for (const run of activeExecutions) {
@@ -233574,8 +233711,11 @@ var WfRun = class _WfRun {
   children = /* @__PURE__ */ new Set();
   channels = /* @__PURE__ */ new Set();
   questionSeq = 0;
-  /** The vm context realm's Symbol.asyncIterator, captured when the execution context is built. */
-  ctxAsyncIterator;
+  /** Phase marker seen last; asks and world.runs are attributed to it as an approximate timeline. */
+  currentPhase = "";
+  /** Bumped per execution: an op left over from a stopped execution never journals. */
+  execGeneration = 0;
+  phaseStats = /* @__PURE__ */ new Map();
   /** Resolved by finish(); lets startExecution give up on a main promise that can never settle. */
   abandonedSignal = new Deferred();
   // live view, rebuilt from the journal when loading a run from disk
@@ -233584,6 +233724,7 @@ var WfRun = class _WfRun {
   logTail = [];
   reports = [];
   artifacts = [];
+  warnings = /* @__PURE__ */ new Set();
   replayedAsks = 0;
   result;
   error;
@@ -233612,6 +233753,7 @@ var WfRun = class _WfRun {
     this.executing = true;
     this.stopped = false;
     this.settled = false;
+    this.execGeneration++;
     this.abandonedSignal = new Deferred();
     this.mainPending = false;
     this.pendingOps.clear();
@@ -233619,6 +233761,8 @@ var WfRun = class _WfRun {
     this.questionsPending.clear();
     this.channels.clear();
     this.agentNames.clear();
+    this.currentPhase = "";
+    this.phaseStats = /* @__PURE__ */ new Map();
     this.anonCounter = 0;
     this.phaseSeq = 0;
     this.replayedAsks = 0;
@@ -233634,9 +233778,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       return;
     }
     const execJs = buildExecSource(source);
-    const sandbox = this.buildSandbox();
-    const context = vm.createContext(sandbox);
-    this.ctxAsyncIterator = vm.runInContext("Symbol.asyncIterator", context);
+    const context = this.buildSandbox();
     try {
       const script = new vm.Script(execJs, { filename: this.meta.scriptPath });
       const main2 = script.runInContext(context);
@@ -233698,6 +233840,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
   finish(status) {
     this.executing = false;
     this.settled = true;
+    this.execGeneration++;
     this.killChildren();
     activeExecutions.delete(this);
     this.meta.status = status;
@@ -233792,12 +233935,20 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     this.notify();
   }
   // ------------------------------------------------------------------ sandbox
-  buildSandbox() {
-    const sandbox = {
+  /**
+   * The bridge is the ONLY host object placed in the sandbox; a bootstrap script runs
+   * inside the vm realm, defines the whole facade as realm-native functions, clones every
+   * value crossing back into the realm (so no host promise/object is ever reachable from
+   * script code — that is what closed the `.constructor.constructor` escape), and drops
+   * the bridge from the global.
+   */
+  buildBridge() {
+    return {
       phase: (name) => {
         this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
         if (this.phaseNames.size < 200)
           this.phaseNames.add(name);
+        this.currentPhase = name;
         this.live(`phase: ${name}`);
       },
       log: (...values) => {
@@ -233816,30 +233967,22 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
       },
       agent: (name, opts) => this.makeAgent(name, opts),
-      hole: (name, prompt, body) => this.makeHole(name, prompt, body),
+      hole: (name, prompt) => this.makeHole(name, prompt, void 0),
       channel: (name) => this.makeChannel(name),
-      future: (fn) => Promise.resolve().then(fn),
-      artifact: {
-        file: (id, p, o) => this.artifactFile(id, p, o),
-        markdown: (id, content, o) => this.artifactMarkdown(id, content, o)
-      },
-      run: { id: this.id, resumedFrom: this.meta.supersedes },
-      args: this.meta.args,
-      world: {
-        run: (cmd, args, o) => this.worldRun(cmd, args ?? [], o)
-      },
-      files: {
-        glob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result })),
-        read: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result })),
-        grep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result }))
-      },
-      git: {
-        changedFiles: (base) => this.cachedRead(`g|git|${base ?? ""}`, `git.changedFiles`, () => gitChangedFiles(this.meta.workspace, base), (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result }))
-      }
+      artifactFile: (id, p, o) => this.artifactFile(id, p, o),
+      artifactMarkdown: (id, content, o) => this.artifactMarkdown(id, content, o),
+      artifactChart: (id, spec, o) => this.artifactChart(id, spec, o),
+      runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
+      argsValue: () => this.meta.args,
+      worldRun: (cmd, args, o) => this.worldRun(cmd, args ?? [], o),
+      filesGlob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result })),
+      filesRead: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result })),
+      filesGrep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result })),
+      gitChanged: (base) => this.cachedRead(`g|git|${base ?? ""}`, `git.changedFiles`, () => gitChangedFiles(this.meta.workspace, base), (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result }))
     };
-    sandbox.Date = void 0;
-    sandbox.Math = Object.freeze({ ...Math, random: void 0 });
-    return sandbox;
+  }
+  buildSandbox() {
+    return realmContext(this.buildBridge());
   }
   makeAgent(name, opts) {
     let agentName;
@@ -233867,6 +234010,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             sessionId = cached2.sessionId;
           return Promise.resolve(cached2.result);
         }
+        this.attributeToPhase("asks");
+        const generation = this.execGeneration;
         return this.facadeOp(`ask ${agentName}#${seq}`, (resolve4, reject) => {
           void this.askPool.run(async () => {
             try {
@@ -233891,6 +234036,9 @@ ${formatDiagnostics(compiled.diagnostics)}` });
               }
               if (!escalated && typeName && this.compile?.typeText[typeName]) {
                 let parsed = extractJson(text);
+                if (parsed !== void 0 && !matchesShape(parsed, this.compile.typeShape[typeName])) {
+                  parsed = void 0;
+                }
                 if (parsed === void 0) {
                   const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}
 
@@ -233900,7 +234048,11 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                   parsed = extractJson(text);
                 }
                 if (parsed === void 0) {
-                  reject(new Error(`subagent "${agentName}" (ask #${seq}) never produced JSON for type ${typeName}; last reply: ${truncate(text, 800)}`));
+                  reject(new Error(`subagent "${agentName}" (ask #${seq}) never produced JSON matching type ${typeName} (required fields: ${(this.compile.typeShape[typeName]?.required ?? []).join(", ") || "\u2014"}); last reply: ${truncate(text, 800)}`));
+                  return;
+                }
+                if (generation !== this.execGeneration) {
+                  resolve4(parsed);
                   return;
                 }
                 this.journal.append({
@@ -233918,6 +234070,10 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                 });
                 this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                 resolve4(parsed);
+                return;
+              }
+              if (generation !== this.execGeneration) {
+                resolve4(text);
                 return;
               }
               this.journal.append({
@@ -233944,19 +234100,49 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     };
   }
   async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
-    const res = await codexAsk({
-      cwd: this.meta.workspace,
-      prompt,
-      system: opts?.system,
-      model: opts?.model ?? this.meta.model,
-      sandbox: this.meta.sandbox,
-      typeText: typeName ? this.compile?.typeText[typeName] : void 0,
-      resumeSessionId: sessionId
-    }, (child) => {
-      this.children.add(child);
-      child.on("close", () => this.children.delete(child));
-    });
-    return res;
+    const attempt = async () => {
+      const res = await codexAsk({
+        cwd: this.meta.workspace,
+        prompt,
+        system: opts?.system,
+        model: opts?.model ?? this.meta.model,
+        sandbox: this.meta.sandbox,
+        typeText: typeName ? this.compile?.typeText[typeName] : void 0,
+        resumeSessionId: sessionId
+      }, (child) => {
+        this.children.add(child);
+        child.on("close", () => this.children.delete(child));
+      });
+      for (const w of res.warnings)
+        this.recordWarning(w);
+      return res;
+    };
+    try {
+      return await attempt();
+    } catch (err) {
+      if (isAskTimeout(err)) {
+        this.live(`ask ${agent} stalled; retrying once`);
+        return await attempt();
+      }
+      throw err;
+    }
+  }
+  /** Advisory problems codex reported in its event stream (config noise and the like). */
+  recordWarning(message) {
+    if (this.warnings.has(message))
+      return;
+    this.warnings.add(message);
+    this.journal.append({ k: "warning", message });
+    this.live(`warning: ${truncate(message, 300)}`);
+    this.notify();
+  }
+  /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
+  attributeToPhase(kind) {
+    if (!this.currentPhase)
+      return;
+    const stats = this.phaseStats.get(this.currentPhase) ?? { asks: 0, worldRuns: 0 };
+    stats[kind]++;
+    this.phaseStats.set(this.currentPhase, stats);
   }
   parkQuestion(key, agent, esc2) {
     const id = `dwfq-${newId("q")}`;
@@ -234038,10 +234224,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         for (const w of channel.waiters)
           w.resolve({ value: void 0, done: true });
         channel.waiters = [];
-      }
-    };
-    this.channels.add(channel);
-    const iterator = {
+      },
       next: () => {
         if (channel.queue.length > 0) {
           return Promise.resolve({ value: channel.queue.shift(), done: false });
@@ -234054,14 +234237,8 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         return deferred.promise;
       }
     };
-    const asyncIterator = this.ctxAsyncIterator ?? Symbol.asyncIterator;
-    return new Proxy(channel, {
-      get(target, prop, receiver) {
-        if (prop === asyncIterator)
-          return () => iterator;
-        return Reflect.get(target, prop, receiver);
-      }
-    });
+    this.channels.add(channel);
+    return channel;
   }
   worldRun(cmd, args, o) {
     const key = `w|${cmd}|${sha256(JSON.stringify(args))}|${o?.cwd ?? "."}`;
@@ -234072,8 +234249,14 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         return Promise.reject(new WorldError(r.__error.code, r.__error.message));
       return Promise.resolve(cached2.result);
     }
+    this.attributeToPhase("worldRuns");
+    const generation = this.execGeneration;
     return this.facadeOp(`world.run ${cmd}`, (resolve4, reject) => {
       runCommand(path6.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o).then((result) => {
+        if (generation !== this.execGeneration) {
+          resolve4(result);
+          return;
+        }
         this.journal.append({ k: "run", key, cmd, args, result });
         this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
         resolve4(result);
@@ -234101,14 +234284,16 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       }
       return Promise.resolve(cached2.result);
     }
+    const generation = this.execGeneration;
     return this.facadeOp(label, (resolve4, reject) => {
       try {
         const result = compute();
-        this.journal.append(toEntry(result));
+        if (generation === this.execGeneration)
+          this.journal.append(toEntry(result));
         resolve4(result);
       } catch (err) {
         const we = err;
-        if (we && typeof we === "object" && "code" in we) {
+        if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
           this.journal.append(toEntry({ __error: { code: we.code, message: we.message } }));
         }
         reject(err);
@@ -234189,6 +234374,36 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       }
     });
   }
+  artifactChart(id, spec, o) {
+    return this.facadeOp(`artifact.chart ${id}`, (resolve4, reject) => {
+      try {
+        if (!spec || !Array.isArray(spec.points)) {
+          reject(new Error(`artifact.chart("${id}") needs points: [{ label, value }]`));
+          return;
+        }
+        const max = spec.points.reduce((m, p) => Math.max(m, Number(p.value) || 0), 0) || 1;
+        const bars = spec.points.map((p) => {
+          const bar = "#".repeat(Math.max(0, Math.round(Number(p.value) / max * 30)));
+          return `| ${p.label} | ${p.value} | \`${bar}\` |`;
+        });
+        const content = [
+          `# ${o?.title ?? spec.title ?? id}`,
+          "",
+          `| label | value | |`,
+          `| --- | ---: | --- |`,
+          ...bars
+        ].join("\n");
+        const version2 = 1 + this.artifacts.filter((a) => a.id === id).length;
+        const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
+        fs5.mkdirSync(path6.dirname(file), { recursive: true });
+        fs5.writeFileSync(file, content, "utf8");
+        this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: o?.title ?? spec.title, description: o?.description, primary: o?.primary, version: version2 });
+        resolve4();
+      } catch (err) {
+        reject(errLike(err));
+      }
+    });
+  }
   recordArtifact(entry) {
     const prev = this.artifacts.filter((a) => a.id === entry.id);
     this.journal.append(entry);
@@ -234202,10 +234417,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
   }
   killChildren() {
     for (const child of this.children) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-      }
+      killProcessTree(child);
     }
     this.children.clear();
   }
@@ -234242,6 +234454,8 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         this.artifacts.push({ id: e.id, kind: e.kind, path: e.path, title: e.title, description: e.description, primary: e.primary, version: e.version });
       } else if (e.k === "phase") {
         this.phaseNames.add(e.name);
+      } else if (e.k === "warning") {
+        this.warnings.add(e.message);
       }
     }
   }
@@ -234249,6 +234463,16 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     const askEntries = this.journal.all().filter((e) => e.k === "ask");
     const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
     const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
+    const agents = /* @__PURE__ */ new Map();
+    for (const e of askEntries) {
+      if (e.k !== "ask")
+        continue;
+      const a = agents.get(e.agent) ?? { name: e.agent, asks: 0, tokens: 0, cachedTokens: 0 };
+      a.asks++;
+      a.tokens += e.tokens ?? 0;
+      a.cachedTokens += e.cachedTokens ?? 0;
+      agents.set(e.agent, a);
+    }
     return {
       id: this.id,
       name: this.meta.name,
@@ -234257,12 +234481,15 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       createdAt: this.meta.createdAt,
       scriptPath: this.meta.scriptPath,
       phases: [...this.phaseNames],
+      phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 } })),
+      agents: [...agents.values()],
       replayedAsks: this.replayedAsks,
       holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2e3) })),
       questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1e3) : void 0 })),
       log: this.logTail.slice(-30),
       reports: this.reports.slice(-20),
       artifacts: this.artifacts,
+      warnings: [...this.warnings],
       result: this.result,
       error: this.error,
       tokens,
@@ -234290,6 +234517,27 @@ function errLike(err) {
     return err;
   }
   return new Error(stringify(err));
+}
+function realmContext(bridge) {
+  const context = vm.createContext({ __wf: bridge });
+  vm.runInContext(REALM_BOOTSTRAP, context, { filename: "wf-bootstrap.js" });
+  return context;
+}
+function matchesShape(value, shape) {
+  if (!shape)
+    return true;
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return false;
+  const obj = value;
+  for (const field of shape.required) {
+    if (obj[field] === void 0)
+      return false;
+  }
+  for (const key of Object.keys(obj)) {
+    if (!shape.required.includes(key) && !shape.optional.includes(key))
+      return false;
+  }
+  return true;
 }
 function serializeError(err) {
   if (err && typeof err === "object" && typeof err.message === "string") {
@@ -234900,21 +235148,15 @@ async function evalSnippet(ctx2, args) {
     return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
   }
   const logs = [];
-  const sandbox = {
+  const bridge = {
     log: (...values) => logs.push(values.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ")),
-    world: {
-      run: (cmd, cargs = [], o = {}) => runCommand(`${engine.workspace}${o.cwd ? "/" + o.cwd : ""}`, cmd, cargs, o)
-    },
-    files: {
-      glob: (pattern) => globFiles(engine.workspace, pattern),
-      read: (file, o) => readFileCapped(engine.workspace, file, o?.maxBytes),
-      grep: (pattern, glob, o) => grepFiles(engine.workspace, pattern, glob, o?.maxResults)
-    },
-    git: { changedFiles: (base) => gitChangedFiles(engine.workspace, base) },
-    Date: void 0,
-    Math: Object.freeze({ ...Math, random: void 0 })
+    worldRun: (cmd, cargs = [], o = {}) => runCommand(`${engine.workspace}${o.cwd ? "/" + o.cwd : ""}`, cmd, cargs, o),
+    filesGlob: (pattern) => globFiles(engine.workspace, pattern),
+    filesRead: (file, o) => readFileCapped(engine.workspace, file, o?.maxBytes),
+    filesGrep: (pattern, glob, o) => grepFiles(engine.workspace, pattern, glob, o?.maxResults),
+    gitChanged: (base) => gitChangedFiles(engine.workspace, base)
   };
-  const context = vm2.createContext(sandbox);
+  const context = realmContext(bridge);
   const execJs = buildExecSource(code);
   const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context);
   main2.catch(() => void 0);

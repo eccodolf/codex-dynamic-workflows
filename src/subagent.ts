@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import spawn from "cross-spawn";
 import type { ChildProcess } from "node:child_process";
+import { killProcessTree } from "./util.js";
 
 export interface AskRequest {
   cwd: string;
@@ -22,7 +23,12 @@ export interface AskResult {
   sessionId?: string;
   tokens?: number;
   cachedTokens?: number;
+  /** error events codex emitted (config problems etc.) — surfaced to the user, never fatal */
+  warnings: string[];
 }
+
+/** A generous default: a real subagent turn can run long; only a true stall should trip it. */
+export const DEFAULT_ASK_TIMEOUT_MS = 30 * 60_000;
 
 export interface Escalation {
   question: string;
@@ -107,7 +113,43 @@ export function codexBinary(): string {
   return process.env.CODEX_BIN || "codex";
 }
 
-export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => void): Promise<AskResult> {
+/** An ask that never produced a final message in time — the engine retries it once. */
+export class AskTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AskTimeoutError";
+  }
+}
+
+export function isAskTimeout(err: unknown): err is AskTimeoutError {
+  return err instanceof Error && (err as Error).name === "AskTimeoutError";
+}
+
+/**
+ * Codex emits config problems as completed error items in the event stream while the
+ * turn otherwise succeeds; they are invisible unless someone reads the stream.
+ */
+export function collectWarnings(chunk: string, into: string[]): void {
+  for (const line of chunk.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const event = JSON.parse(trimmed) as { type?: string; item?: { type?: string; message?: string } };
+      if (event.type === "item.completed" && event.item?.type === "error" && event.item.message) {
+        const message = event.item.message.slice(0, 300);
+        if (!into.includes(message)) into.push(message);
+      }
+    } catch {
+      // partial JSON across chunk boundaries: the next chunk completes it
+    }
+  }
+}
+
+export function codexAsk(
+  req: AskRequest,
+  childOut?: (child: ChildProcess) => void,
+  timeoutMs: number = DEFAULT_ASK_TIMEOUT_MS,
+): Promise<AskResult> {
   return new Promise((resolve, reject) => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
     // `exec resume` accepts neither -C nor --sandbox: the session keeps its own policy,
@@ -129,16 +171,24 @@ export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => vo
     let events = "";
     let stderrText = "";
     let settled = false;
+    const warnings: string[] = [];
+
+    const timer = setTimeout(() => {
+      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
+    }, timeoutMs);
 
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
+      killProcessTree(child);
       cleanup();
+      clearTimeout(timer);
       reject(err);
     };
     const done = (): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       let text = "";
       try {
         text = fs.readFileSync(outFile, "utf8");
@@ -157,6 +207,7 @@ export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => vo
         sessionId: extractSessionId(events),
         tokens: usage?.tokens,
         cachedTokens: usage?.cached,
+        warnings,
       });
     };
     const cleanup = (): void => {
@@ -168,7 +219,9 @@ export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => vo
     };
 
     child.stdout?.on("data", (b: Buffer) => {
-      events += b.toString("utf8");
+      const chunk = b.toString("utf8");
+      events += chunk;
+      collectWarnings(chunk, warnings);
     });
     child.stderr?.on("data", (b: Buffer) => {
       stderrText += b.toString("utf8");

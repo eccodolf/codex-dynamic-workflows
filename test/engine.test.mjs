@@ -63,7 +63,7 @@ return v;
 `);
   const snap = run.snapshot();
   assert.equal(snap.status, "completed");
-  assert.deepEqual(snap.result, { approved: true, feedback: "looks fine" });
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.result)), { approved: true, feedback: "looks fine" });
   // two stub calls: the bad reply and the corrective turn
   const mine = readStubCalls(ws).filter((c) => c.prompt.includes("BADJSON") || c.prompt.includes("Reply again"));
   assert.equal(mine.length, 2);

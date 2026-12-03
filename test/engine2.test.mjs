@@ -207,6 +207,99 @@ return await hole<string>("the tail", "…");
   assert.match(loaded.snapshot().result, /^tail:/);
 });
 
+test("sandbox escape attempts stay inside the realm", async () => {
+  const run = await runScript(`
+// a result value must be realm-native: its constructor chain either throws (we cut
+// Function.prototype.constructor) or evaluates in the sandbox realm, where the host
+// process and require do not exist
+const v = await agent("esc-target").ask("escape probe");
+let realmOnly = false;
+try {
+  const F = v.constructor.constructor;
+  realmOnly = F("return typeof pro" + "cess")() === "undefined" && F("return typeof req" + "uire")() === "undefined";
+} catch {
+  realmOnly = true;
+}
+return { realmOnly };
+`, { name: "escape" });
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.result)), { realmOnly: true });
+});
+
+test("typed ask results are validated against the declared interface", async () => {
+  // the stub returns {approved, feedback}; ask for a different shape and the corrective
+  // retry runs — and the final error names the required fields when both fail... here the
+  // retry returns the same shape, so a wrong-declaration ask must error with the fields listed
+  const run = await runScript(`
+interface Wrong { totallyDifferentField: string }
+const v = await agent("shape-miss").ask<Wrong>("NEVERJSON shape probe");
+return v;
+`, { name: "shape" });
+  assert.equal(run.meta.status, "errored");
+  assert.match(JSON.stringify(run.snapshot().error), /never produced JSON matching type Wrong/);
+  assert.match(JSON.stringify(run.snapshot().error), /totallyDifferentField/);
+});
+
+test("artifact.chart publishes a rendered table and lands in the snapshot", async () => {
+  const run = await runScript(`
+await artifact.chart("perf", { title: "Latency by round", points: [{ label: "r1", value: 30 }, { label: "r2", value: 90 }] }, { primary: true });
+return "charted";
+`, { name: "chart" });
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  const chart = snap.artifacts.find((a) => a.id === "perf");
+  assert.equal(chart.kind, "chart");
+  assert.equal(chart.primary, true);
+  const content = fs.readFileSync(chart.path, "utf8");
+  assert.match(content, /Latency by round/);
+  assert.match(content, /\| r2 \| 90 /);
+  assert.ok(content.includes("##############################")); // 30/90 scaled to max
+  // a spec whose points are not an array rejects catchably at runtime
+  // (a spec missing points outright is rejected by the typechecker instead)
+  const run2 = await runScript(`
+let caught = false;
+try { await artifact.chart("bad", { points: "nope" as never }); } catch { caught = true; }
+return caught;
+`, { name: "chart-bad" });
+  assert.equal(run2.snapshot().result, true);
+});
+
+test("the snapshot carries a phase timeline and a per-agent cost breakdown", async () => {
+  const run = await runScript(`
+phase("First stage");
+const a = await agent("alpha").ask("alpha work");
+phase("Second stage");
+const b = await agent("beta").ask("beta work");
+await world.run("node", ["-v"]);
+return "done";
+`, { name: "timeline" });
+  const snap = run.snapshot();
+  const timeline = snap.phasesTimeline;
+  assert.deepEqual(timeline.map((p) => p.name), ["First stage", "Second stage"]);
+  assert.equal(timeline[0].asks, 1);
+  assert.equal(timeline[1].asks, 1);
+  assert.equal(timeline[1].worldRuns, 1);
+  const agents = snap.agents;
+  assert.deepEqual(agents.map((a) => a.name), ["alpha", "beta"]);
+  assert.equal(agents[0].asks, 1);
+  assert.equal(agents[0].tokens, 1234);
+  assert.equal(agents[0].cachedTokens, 500);
+});
+
+test("codex event-stream warnings are recorded and surface in the snapshot", async () => {
+  const run = await runScript(`
+const v = await agent("warned").ask("CONFIGWARN probe");
+return v;
+`, { name: "warn" });
+  // the stub does not emit warnings; simulate what a real stream would carry
+  run.recordWarning("Codex is ignoring 1 unrecognized configuration setting. Check for typos.");
+  run.recordWarning("Codex is ignoring 1 unrecognized configuration setting. Check for typos.");
+  assert.equal(run.snapshot().warnings.length, 1);
+  assert.match(run.snapshot().warnings[0], /unrecognized configuration setting/);
+  assert.match(fs.readFileSync(path.join(run.dir, "live.log"), "utf8"), /warning: .*unrecognized/);
+});
+
 test("an unanswered escalation survives a process restart: re-parked, not re-dispatched", async () => {
   const run = engine.createRun({
     name: "restart-esc",

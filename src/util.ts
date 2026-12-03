@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
 
 export function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -117,4 +118,24 @@ export class Deferred<T> {
 export function truncate(s: string, max: number): string {
   if (s.length <= max) return s;
   return `${s.slice(0, max)}…[+${s.length - max} chars]`;
+}
+
+/**
+ * Kill a process and everything it spawned. A bare child.kill() on Windows only
+ * terminates the .cmd wrapper — node grandchildren keep running (and spending tokens).
+ */
+export function killProcessTree(child: { pid?: number; kill: (signal?: NodeJS.Signals | number) => unknown }): void {
+  if (typeof child.pid === "number" && child.pid > 0 && process.platform === "win32") {
+    try {
+      const res = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      if (res.status === 0) return;
+    } catch {
+      // fall through to a direct kill
+    }
+  }
+  try {
+    child.kill("SIGKILL" as never);
+  } catch {
+    // already gone
+  }
 }

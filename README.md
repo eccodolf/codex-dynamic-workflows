@@ -31,7 +31,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | Capability | How |
 | --- | --- |
 | **Subagents as real sessions** | every `agent()` is a `codex exec` session; asks on the same subagent resume that session, so context accumulates |
-| **Typed results** | `ask<T>()` — the declared interface (with its JSDoc) becomes the subagent's JSON contract; one corrective retry, then a hard error |
+| **Typed results, validated** | `ask<T>()` — the declared interface (with its JSDoc) becomes the subagent's JSON contract; the reply is checked against the declared fields, with one corrective retry, then a hard error naming the missing fields |
 | **Background runs** | `workflow_create` → confirm with the user → `workflow_start`; the run executes in the engine, Codex loops `workflow_wait` |
 | **Journals & replay** | every settled step lands in `.codex-workflow/runs/<id>/journal.jsonl`; resume/amend replay finished work at zero token cost — an interrupted run (engine process restarted) resumes, and an escalation that was waiting is re-parked under its original id without a new dispatch |
 | **Human-visible progress** | `<run>/live.log` — every phase, log line, settled ask with token cost, and status transition, timestamped: `tail -f` it while the run works |
@@ -43,6 +43,9 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Determinism** | no clock, no randomness, no direct filesystem in scripts — everything replays |
 | **Saved workflows** | `workflow_save` / `workflow_list_saved`, project scope shadows global |
 | **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |
+| **Hardened sandbox** | the script runs in a sealed vm realm: the facade is realm-native, every value crossing back is cloned, and no host promise, error or object reference is reachable from script code (the `.constructor.constructor` chain is cut and guarded by tests) |
+| **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
+| **Cost visibility** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts |
 
 ## Install
 
@@ -90,11 +93,14 @@ src/
 ## Development
 
 ```bash
-npm test        # build + full suite: unit, engine, tools, and a JSON-RPC server E2E
+npm test                  # build + full suite: unit, engine, tools, and a JSON-RPC server E2E
+node scripts/release.mjs  # bump version, rebuild, test, commit, push (cache is version-keyed)
 ```
 
 The tests run against a deterministic `codex exec` stub (no tokens spent), assert
 replay/cache behavior by counting stub invocations, and enforce ≥95% line coverage.
+CI runs the suite and a bundle smoke test (the committed `dist/` must boot from a clean
+checkout with no `node_modules`) on ubuntu and windows.
 
 ## Status & scope
 

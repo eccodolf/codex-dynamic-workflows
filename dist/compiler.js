@@ -53,10 +53,11 @@ export function compileWorkflow(scriptPath, source, mode) {
     const commands = [];
     const holes = [];
     const typeDecls = new Map();
+    const typeShapes = new Map();
     const typeUses = new Set();
     // ---- parse (unwrapped, so positions match the file on disk) ----
     const sf = ts.createSourceFile(scriptPath, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
-    const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls);
+    const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls, typeShapes);
     const visit = (node) => {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
             diag(node, "a workflow script cannot import or export; the facade (agent, world, files, …) is ambient");
@@ -216,6 +217,12 @@ export function compileWorkflow(scriptPath, source, mode) {
     for (const used of typeUses) {
         typeText[used] = renderType(used, typeDecls, typeCheckerNames);
     }
+    const typeShape = {};
+    for (const used of typeUses) {
+        const shape = typeShapes.get(used);
+        if (shape)
+            typeShape[used] = shape;
+    }
     const errors = diagnostics.filter((d) => d.category === "error");
     return {
         ok: errors.length === 0,
@@ -225,6 +232,7 @@ export function compileWorkflow(scriptPath, source, mode) {
         commands: [...new Set(commands)],
         holes,
         typeText,
+        typeShape,
     };
     function diag(n, message) {
         const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
@@ -232,12 +240,20 @@ export function compileWorkflow(scriptPath, source, mode) {
     }
 }
 /** Collect interface/type-alias declarations keyed by name, with leading JSDoc via getFullText. */
-function collectTypeDeclarations(sf, source, out) {
+function collectTypeDeclarations(sf, source, out, shapes) {
     const names = new Set();
     const visit = (node) => {
         if (ts.isInterfaceDeclaration(node) && node.name.text) {
             out.set(node.name.text, source.slice(node.getStart(sf), node.end));
             names.add(node.name.text);
+            const required = [];
+            const optional = [];
+            for (const member of node.members) {
+                if (ts.isPropertySignature(member) && ts.isIdentifier(member.name)) {
+                    (member.questionToken ? optional : required).push(member.name.text);
+                }
+            }
+            shapes.set(node.name.text, { required, optional });
         }
         else if (ts.isTypeAliasDeclaration(node) && node.name.text) {
             out.set(node.name.text, source.slice(node.getStart(sf), node.end));

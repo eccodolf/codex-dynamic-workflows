@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { buildPrompt, parseEscalation, extractSessionId, extractUsage, codexAsk, codexBinary } from "../dist/subagent.js";
+import { buildPrompt, parseEscalation, extractSessionId, extractUsage, codexAsk, codexBinary, collectWarnings, isAskTimeout } from "../dist/subagent.js";
 import { setupStub, makeWorkspace, stubLogPath } from "./helpers.mjs";
 
 let ws;
@@ -96,5 +96,20 @@ test("codexAsk rejects when no final message is produced", async () => {
   await assert.rejects(
     codexAsk({ cwd: ws, prompt: "NOREPLY please", sandbox: "read-only" }),
     /no final message/,
+  );
+});
+
+test("collectWarnings pulls config error items out of the event stream", () => {
+  const into = [];
+  collectWarnings('{"type":"item.completed","item":{"type":"error","message":"Codex is ignoring 1 unrecognized configuration setting."}}\n', into);
+  collectWarnings('{"type":"item.completed","item":{"type":"error","message":"Codex is ignoring 1 unrecognized configuration setting."}}\n', into);
+  collectWarnings('{"type":"item.completed","item":{"type":"agent_message","text":"hi"}}\n', into);
+  assert.deepEqual(into, ["Codex is ignoring 1 unrecognized configuration setting."]);
+});
+
+test("a stalled ask times out and is classified for the engine's retry", async () => {
+  await assert.rejects(
+    codexAsk({ cwd: ws, prompt: "SLOW stall", sandbox: "read-only" }, undefined, 200),
+    (err) => isAskTimeout(err),
   );
 });

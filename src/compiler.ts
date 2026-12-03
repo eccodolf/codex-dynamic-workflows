@@ -29,6 +29,8 @@ export interface CompileResult {
   holes: HoleSite[];
   /** Rendered source text for every named type, including transitive references. */
   typeText: Record<string, string>;
+  /** Field shape of interface types, for runtime validation of typed ask results. */
+  typeShape: Record<string, { required: string[]; optional: string[] }>;
 }
 
 /** Identifiers with no place in a replayable run. */
@@ -82,12 +84,13 @@ export function compileWorkflow(
   const commands: string[] = [];
   const holes: HoleSite[] = [];
   const typeDecls = new Map<string, string>();
+  const typeShapes = new Map<string, { required: string[]; optional: string[] }>();
   const typeUses = new Set<string>();
 
   // ---- parse (unwrapped, so positions match the file on disk) ----
   const sf = ts.createSourceFile(scriptPath, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
 
-  const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls);
+  const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls, typeShapes);
 
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -249,6 +252,11 @@ export function compileWorkflow(
   for (const used of typeUses) {
     typeText[used] = renderType(used, typeDecls, typeCheckerNames);
   }
+  const typeShape: Record<string, { required: string[]; optional: string[] }> = {};
+  for (const used of typeUses) {
+    const shape = typeShapes.get(used);
+    if (shape) typeShape[used] = shape;
+  }
 
   const errors = diagnostics.filter((d) => d.category === "error");
   return {
@@ -259,6 +267,7 @@ export function compileWorkflow(
     commands: [...new Set(commands)],
     holes,
     typeText,
+    typeShape,
   };
 
   function diag(n: ts.Node, message: string): void {
@@ -268,12 +277,25 @@ export function compileWorkflow(
 }
 
 /** Collect interface/type-alias declarations keyed by name, with leading JSDoc via getFullText. */
-function collectTypeDeclarations(sf: ts.SourceFile, source: string, out: Map<string, string>): Set<string> {
+function collectTypeDeclarations(
+  sf: ts.SourceFile,
+  source: string,
+  out: Map<string, string>,
+  shapes: Map<string, { required: string[]; optional: string[] }>,
+): Set<string> {
   const names = new Set<string>();
   const visit = (node: ts.Node): void => {
     if (ts.isInterfaceDeclaration(node) && node.name.text) {
       out.set(node.name.text, source.slice(node.getStart(sf), node.end));
       names.add(node.name.text);
+      const required: string[] = [];
+      const optional: string[] = [];
+      for (const member of node.members) {
+        if (ts.isPropertySignature(member) && ts.isIdentifier(member.name)) {
+          (member.questionToken ? optional : required).push(member.name.text);
+        }
+      }
+      shapes.set(node.name.text, { required, optional });
     } else if (ts.isTypeAliasDeclaration(node) && node.name.text) {
       out.set(node.name.text, source.slice(node.getStart(sf), node.end));
       names.add(node.name.text);

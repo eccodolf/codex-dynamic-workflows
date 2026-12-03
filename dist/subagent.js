@@ -2,6 +2,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import spawn from "cross-spawn";
+import { killProcessTree } from "./util.js";
+/** A generous default: a real subagent turn can run long; only a true stall should trip it. */
+export const DEFAULT_ASK_TIMEOUT_MS = 30 * 60_000;
 export function parseEscalation(text) {
     const trimmed = text.trim();
     // Only a reply that is exactly the escalation object counts — prose mentioning it does not.
@@ -77,7 +80,39 @@ export function extractUsage(eventsText) {
 export function codexBinary() {
     return process.env.CODEX_BIN || "codex";
 }
-export function codexAsk(req, childOut) {
+/** An ask that never produced a final message in time — the engine retries it once. */
+export class AskTimeoutError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "AskTimeoutError";
+    }
+}
+export function isAskTimeout(err) {
+    return err instanceof Error && err.name === "AskTimeoutError";
+}
+/**
+ * Codex emits config problems as completed error items in the event stream while the
+ * turn otherwise succeeds; they are invisible unless someone reads the stream.
+ */
+export function collectWarnings(chunk, into) {
+    for (const line of chunk.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("{"))
+            continue;
+        try {
+            const event = JSON.parse(trimmed);
+            if (event.type === "item.completed" && event.item?.type === "error" && event.item.message) {
+                const message = event.item.message.slice(0, 300);
+                if (!into.includes(message))
+                    into.push(message);
+            }
+        }
+        catch {
+            // partial JSON across chunk boundaries: the next chunk completes it
+        }
+    }
+}
+export function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
     return new Promise((resolve, reject) => {
         const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
         // `exec resume` accepts neither -C nor --sandbox: the session keeps its own policy,
@@ -91,17 +126,24 @@ export function codexAsk(req, childOut) {
         let events = "";
         let stderrText = "";
         let settled = false;
+        const warnings = [];
+        const timer = setTimeout(() => {
+            fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
+        }, timeoutMs);
         const fail = (err) => {
             if (settled)
                 return;
             settled = true;
+            killProcessTree(child);
             cleanup();
+            clearTimeout(timer);
             reject(err);
         };
         const done = () => {
             if (settled)
                 return;
             settled = true;
+            clearTimeout(timer);
             let text = "";
             try {
                 text = fs.readFileSync(outFile, "utf8");
@@ -121,6 +163,7 @@ export function codexAsk(req, childOut) {
                 sessionId: extractSessionId(events),
                 tokens: usage?.tokens,
                 cachedTokens: usage?.cached,
+                warnings,
             });
         };
         const cleanup = () => {
@@ -132,7 +175,9 @@ export function codexAsk(req, childOut) {
             }
         };
         child.stdout?.on("data", (b) => {
-            events += b.toString("utf8");
+            const chunk = b.toString("utf8");
+            events += chunk;
+            collectWarnings(chunk, warnings);
         });
         child.stderr?.on("data", (b) => {
             stderrText += b.toString("utf8");

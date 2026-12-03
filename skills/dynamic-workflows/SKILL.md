@@ -153,6 +153,9 @@ A channel nobody closes fails the run as `ChannelDeadlock`.
   alone, or a `world.run` when a command can decide. The finder never confirms its own
   finding. A finding that fails confirmation is kept and labelled `unconfirmed`, never
   silently dropped.
+- **Publish a dashboard when there is a number to watch** with
+  `artifact.chart("perf", { title, points: [{ label, value }] })` — it renders a table
+  with bars as a card. Declare it once, then `report(item, "perf")` as rounds land.
 - **`report(...)` as you go.** Reported items are delivered with the completion of the run
   even when it later errors — an array accumulated for the `return` is what a failure on
   the last task loses.
@@ -228,5 +231,13 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 - `workflow_eval_snippet` is the test bench: `files.*`, `git.*`, `world.run` and `log`
   only, no agents. Check what a glob returns or how a command's output parses before it
   goes into the script.
+- Typed replies are validated against the declared interface's fields (missing required
+  fields trigger the corrective retry, then a hard error naming them) — so declare
+  exactly the fields your control flow branches on, and no more.
+- A stalled subagent turn (30 minutes, no final message) is killed and retried once on
+  its own; you only see it if the retry stalls too.
+- The snapshot carries a per-agent cost breakdown (`agents`, with cached-token share)
+  and a per-phase timeline (`phasesTimeline`) — quote them when the user asks what a run
+  cost or where the time went.
 - Save a workflow the user wants to keep with `workflow_save` (ask first — it writes into
   their repository); run it later by name via `workflow_create` with `saved`.
