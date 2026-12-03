@@ -104,8 +104,14 @@ checkout with no `node_modules`) on ubuntu and windows.
 
 ## Status & scope
 
-v0.1 — the full authoring/execution surface described above, with 124 tests and ~97%
-line coverage. Known simplifications vs. the ZCode original: no live dashboards
-(`artifact.chart`), no per-agent model routing tables, escalation questions re-dispatch
-rather than re-park if the engine process restarts mid-question, and phase → step-card
-graphs are surfaced as flat phase lists.
+v0.2 — the full authoring/execution surface described above: 134 tests, ~97% line
+coverage, CI on ubuntu and windows, verified end-to-end against a signed-in codex CLI
+(typed asks, session resume with ~79% cached tokens, deterministic gates). Escalations
+survive engine restarts (re-parked under their original id), the sandbox is realm-sealed
+and escape-tested, stalled asks are tree-killed and retried, and snapshots carry per-phase
+timelines, per-agent token breakdowns and codex config warnings.
+
+Known simplifications vs. the ZCode original: `artifact.chart` renders a static table
+with ASCII bars (no live-updating dashboards), no per-agent model routing tables or
+pre-run cost estimates, and the phase timeline is a linear list with per-phase counters
+rather than a dependency graph.
