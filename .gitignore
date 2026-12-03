@@ -1,5 +1,7 @@
 node_modules/
-dist/
 .smoke/
 *.log
 .codex-workflow/
+
+# dist is committed: a marketplace checkout does not run a build step,
+# and the plugin's stdio server must exist as built files
