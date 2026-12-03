@@ -234069,6 +234069,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                   escalated
                 });
                 this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+                this.enforceBudget();
                 resolve4(parsed);
                 return;
               }
@@ -234090,6 +234091,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                 escalated
               });
               this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+              this.enforceBudget();
               resolve4(text);
             } catch (err) {
               reject(errLike(err));
@@ -234135,6 +234137,21 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.journal.append({ k: "warning", message });
     this.live(`warning: ${truncate(message, 300)}`);
     this.notify();
+  }
+  /** Total tokens spent on asks so far (input+output, cached counted at full price). */
+  spentTokens() {
+    return this.journal.all().reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
+  }
+  /** Stop the run when the declared token budget is exhausted; an amend that raises the cap resumes it. */
+  enforceBudget() {
+    const cap = this.meta.maxTokens;
+    if (cap === void 0 || !this.executing)
+      return;
+    const spent = this.spentTokens();
+    if (spent <= cap)
+      return;
+    this.live(`budget exceeded: ${spent} tokens spent of the ${cap} cap \u2014 stopping the run`);
+    this.stop(`budget_exceeded (${spent}/${cap} tokens)`);
   }
   /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
   attributeToPhase(kind) {
@@ -234494,6 +234511,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       error: this.error,
       tokens,
       cachedTokens,
+      budget: this.meta.maxTokens === void 0 ? void 0 : { cap: this.meta.maxTokens, spent: this.spentTokens() },
       liveLog: path6.join(this.dir, "live.log"),
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy
@@ -234582,6 +234600,7 @@ var Engine = class {
       workspace: this.workspace,
       scriptPath,
       maxConcurrency: opts.maxConcurrency ?? 4,
+      maxTokens: opts.maxTokens,
       model: opts.model,
       sandbox: opts.sandbox ?? "workspace-write",
       args: opts.args ?? {}
@@ -234607,6 +234626,7 @@ var Engine = class {
       workspace: this.workspace,
       scriptPath,
       maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
+      maxTokens: opts.maxTokens ?? old.meta.maxTokens,
       model: opts.model ?? old.meta.model,
       sandbox: opts.sandbox ?? old.meta.sandbox,
       args: old.meta.args,
@@ -234783,6 +234803,7 @@ var TOOLS = [
         },
         args: { type: "object", description: "Values for arguments a `path` script reads off `args`.", additionalProperties: true },
         max_concurrency: int2("Upper bound on subagents working at once. Only when the user asks to limit parallelism."),
+        max_tokens: int2("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
         model: str("Model for the subagents, the name the user used. Only when the user asks."),
         sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
         auto_confirm: { type: "boolean", description: "Start immediately without the confirmation step \u2014 only when the user has already approved this exact script in chat." }
@@ -234831,6 +234852,7 @@ var TOOLS = [
         path: str("The revised script's file, usually the run's own script file edited in place. This OR script, never both."),
         name: str("Display label for the new run."),
         max_concurrency: int2("New concurrency limit; omit to keep."),
+        max_tokens: int2("New total token budget; omit to keep, null to remove the cap."),
         model: str("New subagent model; omit to keep."),
         sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "New sandbox; omit to keep." }
       },
@@ -235032,6 +235054,7 @@ async function workflowCreate(ctx2, args) {
     name: name ?? "workflow",
     script,
     maxConcurrency: args.max_concurrency !== void 0 ? clamp(Number(args.max_concurrency), 1, 64) : void 0,
+    maxTokens: args.max_tokens !== void 0 ? Math.max(1, Number(args.max_tokens)) : void 0,
     model: args.model !== void 0 ? String(args.model) : void 0,
     sandbox: args.sandbox,
     args: runArgs,
@@ -235083,6 +235106,7 @@ async function workflowAmend(ctx2, args) {
     script,
     name: args.name !== void 0 ? String(args.name) : void 0,
     maxConcurrency: args.max_concurrency !== void 0 ? clamp(Number(args.max_concurrency), 1, 64) : void 0,
+    maxTokens: args.max_tokens === null ? void 0 : args.max_tokens !== void 0 ? Math.max(1, Number(args.max_tokens)) : void 0,
     model: args.model !== void 0 ? String(args.model) : void 0,
     sandbox: args.sandbox
   });

@@ -287,6 +287,36 @@ return "done";
   assert.equal(agents[0].cachedTokens, 500);
 });
 
+test("a token budget cap stops the run and an amend that raises it continues", async () => {
+  const script = `
+await agent("b1").ask("first budget ask");
+await agent("b2").ask("second budget ask");
+return "both done";
+`;
+  // the stub reports 1234 tokens per ask: a 1500 cap trips after the second one
+  const run = await runScript(script, { name: "capped", maxTokens: 1500 });
+  assert.equal(run.meta.status, "stopped");
+  assert.match(run.meta.stopReason, /budget_exceeded \(2468\/1500/);
+  const snap = run.snapshot();
+  assert.deepEqual(snap.budget, { cap: 1500, spent: 2468 });
+  assert.match(fs.readFileSync(path.join(run.dir, "live.log"), "utf8"), /budget exceeded/);
+  // raising the cap via amend imports the journal: both settled asks replay free
+  const revised = engine.amendRun(run, { maxTokens: 10000 });
+  await waitFor(() => ["completed", "stopped"].includes(revised.meta.status));
+  assert.equal(revised.meta.status, "completed");
+  assert.equal(revised.snapshot().result, "both done");
+  assert.ok(revised.snapshot().replayedAsks >= 1);
+});
+
+test("an uncapped run never stops on budget", async () => {
+  const run = await runScript(`
+await agent("u1").ask("uncapped ask");
+return "fine";
+`, { name: "uncapped" });
+  assert.equal(run.meta.status, "completed");
+  assert.equal(run.snapshot().budget, undefined);
+});
+
 test("codex event-stream warnings are recorded and surface in the snapshot", async () => {
   const run = await runScript(`
 const v = await agent("warned").ask("CONFIGWARN probe");

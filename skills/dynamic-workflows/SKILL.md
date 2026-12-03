@@ -239,5 +239,9 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 - The snapshot carries a per-agent cost breakdown (`agents`, with cached-token share)
   and a per-phase timeline (`phasesTimeline`) — quote them when the user asks what a run
   cost or where the time went.
+- The user can cap a run's total spend with `max_tokens` on `workflow_create`. When the
+  cap is exceeded the run stops as `budget_exceeded` (reported items survive); continue
+  by amending with a higher `max_tokens` — settled work replays free. Suggest the cap
+  when the user mentions a budget.
 - Save a workflow the user wants to keep with `workflow_save` (ask first — it writes into
   their repository); run it later by name via `workflow_create` with `saved`.

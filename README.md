@@ -45,7 +45,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |
 | **Hardened sandbox** | the script runs in a sealed vm realm: the facade is realm-native, every value crossing back is cloned, and no host promise, error or object reference is reachable from script code (the `.constructor.constructor` chain is cut and guarded by tests) |
 | **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
-| **Cost visibility** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts |
+| **Cost visibility & caps** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts; `max_tokens` caps a run's total spend — over budget it stops as `budget_exceeded`, and an amend with a higher cap continues from the journal |
 
 ## Install
 

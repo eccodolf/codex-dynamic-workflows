@@ -27,6 +27,8 @@ export interface RunMeta {
   workspace: string;
   scriptPath: string;
   maxConcurrency: number;
+  /** Total token budget (input+output across asks). Over budget the run stops, resumable by amending the cap. */
+  maxTokens?: number;
   model?: string;
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   args: Record<string, unknown>;
@@ -583,6 +585,7 @@ export class WfRun {
                     escalated,
                   });
                   this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+                  this.enforceBudget();
                   resolve(parsed);
                   return;
                 }
@@ -601,6 +604,7 @@ export class WfRun {
                   escalated,
                 });
                 this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+                this.enforceBudget();
                 resolve(text);
               } catch (err) {
                 reject(errLike(err));
@@ -657,6 +661,21 @@ export class WfRun {
     this.journal.append({ k: "warning", message });
     this.live(`warning: ${truncate(message, 300)}`);
     this.notify();
+  }
+
+  /** Total tokens spent on asks so far (input+output, cached counted at full price). */
+  spentTokens(): number {
+    return this.journal.all().reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
+  }
+
+  /** Stop the run when the declared token budget is exhausted; an amend that raises the cap resumes it. */
+  private enforceBudget(): void {
+    const cap = this.meta.maxTokens;
+    if (cap === undefined || !this.executing) return;
+    const spent = this.spentTokens();
+    if (spent <= cap) return;
+    this.live(`budget exceeded: ${spent} tokens spent of the ${cap} cap — stopping the run`);
+    this.stop(`budget_exceeded (${spent}/${cap} tokens)`);
   }
 
   /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
@@ -1043,6 +1062,7 @@ export class WfRun {
       error: this.error,
       tokens,
       cachedTokens,
+      budget: this.meta.maxTokens === undefined ? undefined : { cap: this.meta.maxTokens, spent: this.spentTokens() },
       liveLog: path.join(this.dir, "live.log"),
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy,
@@ -1128,6 +1148,7 @@ export class Engine {
     name: string;
     script: string;
     maxConcurrency?: number;
+    maxTokens?: number;
     model?: string;
     sandbox?: "read-only" | "workspace-write" | "danger-full-access";
     args?: Record<string, unknown>;
@@ -1146,6 +1167,7 @@ export class Engine {
       workspace: this.workspace,
       scriptPath,
       maxConcurrency: opts.maxConcurrency ?? 4,
+      maxTokens: opts.maxTokens,
       model: opts.model,
       sandbox: opts.sandbox ?? "workspace-write",
       args: opts.args ?? {},
@@ -1158,7 +1180,7 @@ export class Engine {
 
   amendRun(
     old: WfRun,
-    opts: { script?: string; name?: string; maxConcurrency?: number; model?: string; sandbox?: "read-only" | "workspace-write" | "danger-full-access" },
+    opts: { script?: string; name?: string; maxConcurrency?: number; maxTokens?: number; model?: string; sandbox?: "read-only" | "workspace-write" | "danger-full-access" },
   ): WfRun {
     const id = newId("wf");
     const dir = path.join(this.runsDir(), id);
@@ -1174,6 +1196,7 @@ export class Engine {
       workspace: this.workspace,
       scriptPath,
       maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
+      maxTokens: opts.maxTokens ?? old.meta.maxTokens,
       model: opts.model ?? old.meta.model,
       sandbox: opts.sandbox ?? old.meta.sandbox,
       args: old.meta.args,
