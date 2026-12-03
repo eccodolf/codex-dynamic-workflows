@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [20, 24]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -44,4 +44,4 @@ jobs:
           PID=$!
           sleep 8
           kill $PID 2>/dev/null || true
-          grep -c '"name":"workflow_' out.json | grep -q '^13$' && echo "bundle smoke OK" || { cat err.txt; exit 1; }
+          grep -o '"name":"workflow_' out.json | wc -l | grep -q '^13$' && echo "bundle smoke OK" || { cat err.txt; cat out.json; exit 1; }

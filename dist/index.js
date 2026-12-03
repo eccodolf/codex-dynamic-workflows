@@ -234749,7 +234749,7 @@ var Store = class {
     const dir = this.draftsDir();
     fs6.mkdirSync(dir, { recursive: true });
     const safe = name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "workflow";
-    const stamp = Date.now().toString(36);
+    const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const file = path7.join(dir, `${safe}-${stamp}.ts`);
     fs6.writeFileSync(file, script, "utf8");
     return file;

@@ -123,7 +123,8 @@ export class Store {
     const dir = this.draftsDir();
     fs.mkdirSync(dir, { recursive: true });
     const safe = name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "workflow";
-    const stamp = Date.now().toString(36);
+    // a fast machine writes two drafts inside the same millisecond: add randomness
+    const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const file = path.join(dir, `${safe}-${stamp}.ts`);
     fs.writeFileSync(file, script, "utf8");
     return file;
