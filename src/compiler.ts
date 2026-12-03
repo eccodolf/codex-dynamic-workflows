@@ -1,0 +1,354 @@
+import ts from "typescript";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { facadeSource, type FacadeMode } from "./facade.js";
+
+export interface Diagnostic {
+  file: string;
+  line: number;
+  col: number;
+  message: string;
+  category: "error" | "warning";
+}
+
+export interface HoleSite {
+  name: string;
+  line: number;
+}
+
+export interface CompileResult {
+  ok: boolean;
+  diagnostics: Diagnostic[];
+  /** Phase names in source order (duplicates collapse — two markers with one name are one node). */
+  phases: string[];
+  /** Literal agent names (runtime-computed names are checked by the engine instead). */
+  agentNames: string[];
+  /** Literal world.run command names — the allowlist the user confirms. */
+  commands: string[];
+  holes: HoleSite[];
+  /** Rendered source text for every named type, including transitive references. */
+  typeText: Record<string, string>;
+}
+
+/** Identifiers with no place in a replayable run. */
+const FORBIDDEN_GLOBALS = new Set([
+  "Date", "fetch", "fs", "process", "globalThis", "WebSocket", "XMLHttpRequest",
+  "setTimeout", "setInterval", "setImmediate", "queueMicrotask", "require",
+  "Buffer", "__dirname", "__filename", "eval", "Function", "import",
+  "importMeta", "console",
+]);
+
+const SNIPPET_FORBIDDEN = new Set([
+  "phase", "agent", "hole", "report", "channel", "future", "artifact", "run", "args",
+]);
+
+const TS_LIB_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))),
+  "lib",
+);
+
+const WRAP_PREFIX = "async function __wf_main() {\n";
+const WRAP_SUFFIX = "\n}\n";
+
+/** True when the identifier is a property name or a declared name, not a value read. */
+function isNamePosition(node: ts.Identifier): boolean {
+  const p = node.parent;
+  if (!p) return false;
+  if (ts.isPropertyAccessExpression(p) || ts.isPropertySignature(p) || ts.isPropertyDeclaration(p)) return p.name === node;
+  if (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p)) return p.name === node;
+  if (ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isFunctionDeclaration(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p)) return p.name === node;
+  if (ts.isBindingElement(p)) return p.name === node;
+  if (ts.isQualifiedName(p)) return p.right === node;
+  return false;
+}
+
+export function compileWorkflow(
+  scriptPath: string,
+  source: string,
+  mode: FacadeMode,
+): CompileResult {
+  const diagnostics: Diagnostic[] = [];
+  const phases: string[] = [];
+  const agentNames: string[] = [];
+  const commands: string[] = [];
+  const holes: HoleSite[] = [];
+  const typeDecls = new Map<string, string>();
+  const typeUses = new Set<string>();
+
+  // ---- parse (unwrapped, so positions match the file on disk) ----
+  const sf = ts.createSourceFile(scriptPath, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+
+  const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls);
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      diag(node, "a workflow script cannot import or export; the facade (agent, world, files, …) is ambient");
+    }
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      diag(node, "dynamic import is not allowed in a workflow script");
+    }
+    if (ts.isIdentifier(node) && !isNamePosition(node)) {
+      const name = node.text;
+      if (FORBIDDEN_GLOBALS.has(name)) {
+        diag(node, `\`${name}\` is not available in a workflow script: a replayable run cannot read the clock, randomness, or the filesystem directly (use files.* / world.run)`);
+      }
+      if (mode === "snippet" && SNIPPET_FORBIDDEN.has(name)) {
+        diag(node, `\`${name}\` is not available in a snippet: snippets have files.*, git.*, world.run and log only`);
+      }
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "Math" &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "random"
+    ) {
+      diag(node, "Math.random() is not allowed: a replayed run must be deterministic");
+    }
+
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const callee = node.expression.text;
+      if (callee === "phase") {
+        const arg = node.arguments[0];
+        if (arg && ts.isStringLiteral(arg)) phases.push(arg.text);
+        else diag(node, "phase() takes a compile-time string literal name");
+      } else if (callee === "agent") {
+        const arg = node.arguments[0];
+        if (arg && ts.isStringLiteral(arg)) agentNames.push(arg.text);
+      } else if (callee === "hole") {
+        const arg = node.arguments[0];
+        if (arg && ts.isStringLiteral(arg)) holes.push({ name: arg.text, line: sf.getLineAndCharacterOfPosition(arg.getStart(sf)).line + 1 });
+        else diag(node, "the hole name is a phase name: a compile-time string literal, unique among holes and phase markers");
+      } else if (callee === "report") {
+        const tag = node.arguments[1];
+        if (tag && !ts.isStringLiteral(tag)) diag(tag, "a report tag is a compile-time string literal");
+      } else if (callee === "require") {
+        diag(node, "require is not available in a workflow script");
+      }
+    }
+
+    // ask<Finding>(...) — the type argument must name a declared type
+    if (
+      ts.isCallExpression(node) &&
+      node.typeArguments?.length === 1 &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.name) &&
+      node.expression.name.text === "ask"
+    ) {
+      const t = node.typeArguments[0];
+      if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName)) {
+        typeUses.add(t.typeName.text);
+      } else {
+        diag(t, "pass a named interface or type alias to ask<T> — extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
+      }
+    }
+
+    // world.run("cmd", ...) — the command must be a literal so the user can approve the command set
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "world" &&
+      ts.isIdentifier(node.expression.name) &&
+      node.expression.name.text === "run"
+    ) {
+      const cmd = node.arguments[0];
+      if (cmd && ts.isStringLiteral(cmd)) commands.push(cmd.text);
+      else diag(node, "the world.run command must be a compile-time string literal: the user approves the script's command set; interpolate values into the args array");
+    }
+
+    // artifact ids are literals — what a run can publish is fixed at submit
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "artifact"
+    ) {
+      const id = node.arguments[0];
+      if (id && !ts.isStringLiteral(id)) diag(id, "an artifact id is a compile-time string literal");
+    }
+
+    node.forEachChild(visit);
+  };
+  sf.forEachChild(visit);
+
+  // name uniqueness rules
+  const seenAgents = new Set<string>();
+  for (const name of agentNames) {
+    if (seenAgents.has(name)) {
+      diagnostics.push({
+        file: scriptPath, line: 0, col: 0,
+        message: `duplicate subagent name "${name}": two subagents in one run may not share a name (name per item in a fan-out, e.g. agent(\`judge-${"item"}\`))`,
+        category: "error",
+      });
+    }
+    seenAgents.add(name);
+  }
+  const phaseAndHoleNames = [...phases, ...holes.map((h) => h.name)];
+  const seenNames = new Set<string>();
+  for (const name of phaseAndHoleNames) {
+    if (seenNames.has(name)) {
+      diagnostics.push({
+        file: scriptPath, line: 0, col: 0,
+        message: `the name "${name}" is used twice: hole names must be unique among the script's holes and phase markers`,
+        category: "error",
+      });
+    }
+    seenNames.add(name);
+  }
+  for (const used of typeUses) {
+    if (!typeDecls.has(used)) {
+      diagnostics.push({
+        file: scriptPath, line: 0, col: 0,
+        message: `ask<${used}>: type "${used}" is not declared in the script`,
+        category: "error",
+      });
+    }
+  }
+
+  // ---- typecheck (wrapped in an async main so top-level await/return are legal) ----
+  const wrapped = WRAP_PREFIX + source + WRAP_SUFFIX;
+  const libPrefixed = facadeSource(mode);
+  const program = makeProgram(scriptPath, wrapped, libPrefixed);
+  for (const d of [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()]) {
+    const td = d as ts.DiagnosticWithLocation;
+    let line = 1;
+    let col = 1;
+    if (td.file && typeof td.start === "number") {
+      const lc = td.file.getLineAndCharacterOfPosition(td.start);
+      line = lc.line + 1;
+      col = lc.character + 1;
+      // undo the wrapper's one-line shift
+      line -= 1;
+      if (line < 1) {
+        line = 1;
+      }
+    }
+    diagnostics.push({
+      file: td.file?.fileName ?? scriptPath,
+      line,
+      col,
+      message: ts.flattenDiagnosticMessageText(d.messageText, " "),
+      category: d.category === ts.DiagnosticCategory.Error ? "error" : "warning",
+    });
+  }
+
+  // ---- render every used type with its transitive references ----
+  const typeText: Record<string, string> = {};
+  for (const used of typeUses) {
+    typeText[used] = renderType(used, typeDecls, typeCheckerNames);
+  }
+
+  const errors = diagnostics.filter((d) => d.category === "error");
+  return {
+    ok: errors.length === 0,
+    diagnostics,
+    phases: [...new Set(phases)],
+    agentNames: [...new Set(agentNames)],
+    commands: [...new Set(commands)],
+    holes,
+    typeText,
+  };
+
+  function diag(n: ts.Node, message: string): void {
+    const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+    diagnostics.push({ file: scriptPath, line: lc.line + 1, col: lc.character + 1, message, category: "error" });
+  }
+}
+
+/** Collect interface/type-alias declarations keyed by name, with leading JSDoc via getFullText. */
+function collectTypeDeclarations(sf: ts.SourceFile, source: string, out: Map<string, string>): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isInterfaceDeclaration(node) && node.name.text) {
+      out.set(node.name.text, source.slice(node.getStart(sf), node.end));
+      names.add(node.name.text);
+    } else if (ts.isTypeAliasDeclaration(node) && node.name.text) {
+      out.set(node.name.text, source.slice(node.getStart(sf), node.end));
+      names.add(node.name.text);
+    }
+    node.forEachChild(visit);
+  };
+  sf.forEachChild(visit);
+  return names;
+}
+
+/** Render a type plus every other declared type its text mentions, one level of indentation flattened. */
+function renderType(name: string, decls: Map<string, string>, declared: Set<string>, seen = new Set<string>()): string {
+  if (seen.has(name)) return "";
+  seen.add(name);
+  const own = decls.get(name) ?? `type ${name} = unknown;`;
+  const referenced = [...new Set(matchIdentifiers(own))]
+    .filter((id) => declared.has(id) && id !== name && !isJsDocOnly(own, id));
+  const extra = referenced.map((ref) => renderType(ref, decls, declared, seen)).filter(Boolean);
+  return [own, ...extra].join("\n\n");
+}
+
+function matchIdentifiers(text: string): string[] {
+  return [...text.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*/g)].map((m) => m[0]);
+}
+
+function isJsDocOnly(_own: string, _id: string): boolean {
+  // good enough: identifiers inside comments are redeclared names in practice
+  return false;
+}
+
+function makeProgram(scriptPath: string, wrappedSource: string, facade: string): ts.Program {
+  const memory = new Map<string, string>([
+    ["/__wf_script__.ts", wrappedSource],
+    ["/__wf_facade__.d.ts", facade],
+  ]);
+  const options: ts.CompilerOptions = {
+    strict: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Classic,
+    lib: ["lib.es2023.d.ts"],
+    types: [],
+    noEmit: true,
+    noResolve: true,
+    skipLibCheck: true,
+  };
+  const host: ts.CompilerHost = {
+    getSourceFile: (fileName, languageVersionOrOptions) => {
+      const text = host.readFile(fileName);
+      if (text === undefined) return undefined;
+      const version = typeof languageVersionOrOptions === "number" ? languageVersionOrOptions : ts.ScriptTarget.ES2022;
+      return ts.createSourceFile(fileName, text, version, true, ts.ScriptKind.TS);
+    },
+    getDefaultLibFileName: () => "lib.es2023.d.ts",
+    writeFile: () => undefined,
+    getCurrentDirectory: () => "/",
+    getCanonicalFileName: (f) => f,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => "\n",
+    fileExists: (fileName) => memory.has(fileName) || fs.existsSync(path.join(TS_LIB_DIR, path.basename(fileName))),
+    readFile: (fileName) => {
+      const mem = memory.get(fileName);
+      if (mem !== undefined) return mem;
+      try {
+        return fs.readFileSync(path.join(TS_LIB_DIR, path.basename(fileName)), "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+    directoryExists: () => true,
+    getDirectories: () => [],
+    realpath: (p) => p,
+  };
+  return ts.createProgram({
+    options,
+    rootNames: ["/__wf_script__.ts", "/__wf_facade__.d.ts"],
+    host,
+    // report positions against the wrapped source; caller shifts them back
+  });
+  void scriptPath;
+}
+
+export function formatDiagnostics(diags: Diagnostic[]): string {
+  if (diags.length === 0) return "no diagnostics";
+  return diags
+    .map((d) => `${d.file}:${d.line}:${d.col} ${d.category === "error" ? "error" : "warning"}: ${d.message}`)
+    .join("\n");
+}

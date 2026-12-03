@@ -1,0 +1,86 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+/**
+ * Deterministic `codex exec` stub for tests. Behavior is driven by markers in the prompt:
+ *   ESCALATE  -> reply with the escalation JSON
+ *   BADJSON   -> reply with prose once; valid JSON on a corrective "Reply again" turn
+ *   NOREPLY   -> exit without writing the final message
+ *   SLOW      -> sleep 700ms first (for stop-mid-ask tests)
+ * plus the typed-JSON contract: when the ask carries a type instruction, reply with JSON.
+ * Every invocation appends a line to $WF_STUB_LOG so tests can assert replay/cache behavior.
+ */
+const STUB = String.raw`
+import * as fs from "node:fs";
+const args = process.argv.slice(2);
+const oIdx = args.indexOf("-o");
+const outFile = oIdx >= 0 ? args[oIdx + 1] : null;
+let stdin = "";
+try { stdin = fs.readFileSync(0, "utf8"); } catch {}
+const logFile = process.env.WF_STUB_LOG;
+if (logFile) fs.appendFileSync(logFile, JSON.stringify({ resumed: args.includes("resume"), prompt: stdin.slice(-300) }) + "\n");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sid = "s-" + Math.random().toString(36).slice(2, 10);
+process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: sid }) + "\n");
+const task = (stdin.match(/TASK:\n([^\n]*)/) || ["", "(no task)"])[1];
+let reply = "ok: " + task.slice(0, 60);
+if (stdin.includes("Reply with ONLY valid JSON")) {
+  if (stdin.includes("NEVERJSON")) reply = "I will never give you JSON, sorry.";
+  else if (stdin.includes("BADJSON") && !stdin.includes("Reply again")) reply = "Sure — definitely good, trust me.";
+  else reply = JSON.stringify({ approved: true, feedback: "looks fine" });
+}
+if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.stringify({ escalate: true, question: "Threshold 94 or 96?", evidence: "gate capped at 95" });
+process.stdout.write(JSON.stringify({ type: "token_count", total_token_usage: { total_tokens: 1234 } }) + "\n");
+if (stdin.includes("SLOW")) await sleep(700);
+if (outFile && !stdin.includes("NOREPLY")) fs.writeFileSync(outFile, reply, "utf8");
+`;
+
+export function setupStub(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "codex-stub.mjs"), STUB, "utf8");
+  if (process.platform === "win32") {
+    fs.writeFileSync(path.join(dir, "codex-stub.cmd"), '@node "%~dp0codex-stub.mjs" %*\n', "utf8");
+  } else {
+    const sh = path.join(dir, "codex-stub.sh");
+    fs.writeFileSync(sh, '#!/bin/sh\nexec node "$(dirname "$0")/codex-stub.mjs" "$@"\n', "utf8");
+    fs.chmodSync(sh, 0o755);
+  }
+  const bin = process.platform === "win32" ? path.join(dir, "codex-stub.cmd") : path.join(dir, "codex-stub.sh");
+  process.env.CODEX_BIN = bin;
+  return bin;
+}
+
+export function makeWorkspace(prefix) {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`));
+  fs.mkdirSync(path.join(ws, "src"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "src", "a.ts"), "export const a = 1;\n// TODO: fix a\n");
+  fs.writeFileSync(path.join(ws, "src", "b.ts"), "export const b = 2;\n");
+  return ws;
+}
+
+export function stubLogPath(ws) {
+  return path.join(ws, "stub-calls.jsonl");
+}
+
+export function readStubCalls(ws) {
+  const file = stubLogPath(ws);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+}
+
+/** Wait until fn() returns truthy or the timeout elapses. */
+export async function waitFor(fn, { timeoutMs = 8000, intervalMs = 25 } = {}) {
+  const start = Date.now();
+  for (;;) {
+    const value = fn();
+    if (value) return value;
+    if (Date.now() - start > timeoutMs) throw new Error("waitFor: condition never met");
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+/** Wait for a run to reach a terminal-ish status. */
+export async function waitRun(run, statuses = ["completed", "errored", "waiting_holes"], timeoutMs = 10000) {
+  return waitFor(() => statuses.includes(run.meta.status) && !run.isLive() ? run.meta.status : undefined, { timeoutMs });
+}

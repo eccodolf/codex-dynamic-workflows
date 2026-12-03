@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { compileWorkflow, formatDiagnostics } from "../dist/compiler.js";
+
+const compile = (source) => compileWorkflow("wf.ts", source, "run");
+
+const GOOD = `
+interface Inner { /** x */ x: number }
+interface Finding { /** path */ path: string; inner: Inner }
+phase("Review each file");
+const paths = await files.glob("src/**/*.ts");
+const reviews = await Promise.all(
+  paths.map((p) => agent(\`reviewer-\${p}\`).ask<Finding>(\`Review \${p}\`)),
+);
+phase("Check the gate");
+const check = await world.run("npm", ["test"]);
+log("done", check.exitCode);
+return { count: reviews.length };
+`;
+
+test("a valid script compiles and the analysis is collected", () => {
+  const r = compile(GOOD);
+  assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
+  assert.deepEqual(r.phases, ["Review each file", "Check the gate"]);
+  assert.deepEqual(r.commands, ["npm"]);
+  assert.deepEqual(r.agentNames, []);
+  assert.equal(r.holes.length, 0);
+  assert.ok(r.typeText.Finding.includes("path: string"));
+  // transitive type reference is rendered alongside
+  assert.ok(r.typeText.Finding.includes("interface Inner"));
+});
+
+test("duplicate literal agent names are a compile error", () => {
+  const r = compile(`const a = agent("judge"); const b = agent("judge"); await a.ask("hi");`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("duplicate subagent name")));
+  assert.deepEqual(r.agentNames, ["judge"]);
+});
+
+test("world.run with a non-literal command is rejected", () => {
+  const r = compile(`const cmd = "npm"; await world.run(cmd, ["test"]);`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("command must be a compile-time string literal")));
+});
+
+test("phase() with a non-literal name is rejected", () => {
+  const r = compile(`const n = "x"; phase(n); await world.run("ls", []);`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("compile-time string literal")));
+});
+
+test("a hole name colliding with a phase name is rejected", () => {
+  const r = compile(`phase("step"); return await hole("step", "…");`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("used twice")));
+});
+
+test("import statements are rejected", () => {
+  const r = compile(`import fs from "fs";\nawait world.run("ls", []);`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("cannot import or export")));
+});
+
+test("Date and Math.random are rejected for replayability", () => {
+  const d = compile(`const t = Date.now(); await world.run("ls", []);`);
+  assert.ok(d.diagnostics.some((x) => x.message.includes("`Date` is not available")));
+  const m = compile(`const r = Math.random(); await world.run("ls", []);`);
+  assert.ok(m.diagnostics.some((x) => x.message.includes("Math.random")));
+});
+
+test("inline object types in ask<T> must be extracted to declarations", () => {
+  const r = compile(`const v = await agent().ask<{ a: string }>("judge");`);
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("named interface or type alias")));
+});
+
+test("ask<T> with an undeclared type is rejected", () => {
+  const r = compile(`const v = await agent().ask<Missing>("judge");`);
+  assert.ok(r.diagnostics.some((d) => d.message.includes('type "Missing" is not declared')));
+});
+
+test("type errors surface with file positions", () => {
+  const r = compile(`console.log("no console here");\nawait world.run("ls", []);`);
+  assert.equal(r.ok, false);
+  const d = r.diagnostics.find((x) => x.message.includes("console"));
+  assert.ok(d);
+  assert.equal(d.file, "wf.ts");
+  assert.equal(d.line, 1);
+  assert.ok(d.col >= 1);
+});
+
+test("snippet mode forbids the run-only facade", () => {
+  const r = compileWorkflow("snippet.ts", `await agent("a").ask("hi");`, "snippet");
+  assert.equal(r.ok, false);
+  assert.ok(r.diagnostics.some((d) => d.message.includes("not available in a snippet")));
+});
+
+test("a wrong argument shape is a type error", () => {
+  const r = compile(`phase(123);`);
+  assert.equal(r.ok, false);
+});
+
+test("formatDiagnostics renders path:line:col", () => {
+  const r = compile(`phase(123);`);
+  const text = formatDiagnostics(r.diagnostics);
+  assert.match(text, /wf\.ts:\d+:\d+ error:/);
+});
+
+test("unfilled and filled holes are located in the source", () => {
+  const r = compile(`phase("one");\nawait world.run("ls", []);\nreturn await hole("decide", "…");`);
+  assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
+  assert.equal(r.holes[0].name, "decide");
+  assert.equal(r.holes[0].line, 3);
+});

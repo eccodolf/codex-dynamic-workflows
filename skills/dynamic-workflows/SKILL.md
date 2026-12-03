@@ -1,0 +1,226 @@
+---
+name: dynamic-workflows
+description: "Use when writing, debugging, or resubmitting a dynamic-workflow script for the workflow_create tool: choosing subagent topology, typing subagent results, fanning out over files or git, gating loops on world.run commands, testing pieces with workflow_eval_snippet, planner-reviewer loops, confirming findings before reporting them, leaving typed holes to fill mid-run, and handling escalations."
+---
+
+# Writing dynamic workflows
+
+This skill is the authoring contract for `workflow_create`. It covers what a script may
+contain, how subagent topology is chosen, and what each tool takes. `workflow_create`,
+`workflow_amend`, `workflow_fill_hole` and `workflow_save` expect you to have read this
+before writing a script.
+
+A **dynamic workflow** is a TypeScript script that orchestrates multiple Codex subagents
+with plain control flow — loops, conditionals, fan-out — and typed intermediate results.
+Each subagent is a full `codex exec` session with its own context; asks on the same
+subagent resume that session, so a subagent asked again keeps what it learned. The script
+runs in the background, journals every settled step, and can be resumed, amended, and
+grown through holes while it runs.
+
+## 1. When a workflow is the right tool
+
+| The request | The tool |
+| --- | --- |
+| The user names workflow/工作流/воркфлоу as the means | `workflow_create` — mandatory, however small the task |
+| One delegated thing, or a few independent lookups | do it yourself in this session |
+| Anything else | do it yourself |
+
+Only an explicit user request starts a workflow. Once given, it is binding: the only
+remaining question is how big the script is, and the smallest task gets a small workflow.
+
+## 2. The script surface
+
+```ts
+// Types you declare are the contract subagents read. JSDoc on properties is what the
+// subagent actually sees — write it, every time your control flow branches on the answer.
+interface Finding {
+  /** Workspace-relative path with a line, e.g. "src/a.ts:42". */
+  path: string;
+  /** One sentence: what is wrong, not how to fix it. */
+  problem: string;
+  /** How much it matters. Reserve "high" for data loss or a crash. */
+  severity: "low" | "medium" | "high";
+}
+
+phase("Review each changed file");              // named stage — the user reads these
+const paths = await git.changedFiles("origin/main");
+const reviews = await Promise.all(
+  paths.map((p) => agent(`reviewer-${p}`).ask<Finding>(`Review ${p}. Do not edit files.`)),
+);
+
+phase("Check that the tests still pass");       // world.run is the deterministic gate
+const check = await world.run("npm", ["test"]);
+if (check.exitCode !== 0) {
+  const fixer = agent("fixer");
+  await fixer.ask(`The suite failed:\n${check.stderr}\nFix the failures.`);
+}
+log(`reviewed ${reviews.length} files`);        // narration for the human watching
+report({ found: reviews.length });              // delivered even if the run later dies
+await artifact.markdown("report", "# …", { title: "Review report", primary: true });
+return { conclusion: "…", findings: reviews };  // the handoff you retell to the user
+```
+
+Rules the compiler enforces:
+
+- **No clock, no randomness, no direct filesystem.** `Date`, `Math.random`, `fetch`, `fs`,
+  `process` reject at compile time — a replayed run must be deterministic. The world comes
+  in through `files.glob/read/grep`, `git.changedFiles`, and `world.run`.
+- **`world.run` command names are string literals**; values go into the args array. The
+  command set is what the user confirms before the run starts.
+- **Subagent names are unique.** One fixed name inside a fan-out is a duplicate — write
+  `` agent(`reviewer-${p}`) ``. Anonymous `agent()` is always safe.
+- **`ask<T>` takes a named interface or type alias**, never an inline object literal.
+- Phases and holes have literal names, unique among themselves.
+- Caps **reject rather than truncate**: narrow the glob instead of fanning out over a
+  partial view.
+
+## 3. Topology: fresh subagent per item, or one shared?
+
+Every `agent()` call is a new session; sharing means sharing the *variable*:
+
+```ts
+// Independent: each judge sees only its own item. Runs concurrently.
+items.map((i) => agent(`judge-${i.id}`).ask<Verdict>(`Judge ${i.id}`));
+
+// Calibrated: one session sees every item in sequence, so later verdicts stay consistent
+// with earlier ones. Asks queue FIFO — this serializes.
+const judge = agent("judge", { system: "You rank consistently across a whole batch." });
+items.map((i) => judge.ask<Verdict>(`Judge ${i.id}`));
+```
+
+Loops are bounded, with feedback carried forward:
+
+```ts
+let feedback = "none";
+for (let round = 0; round < 5; round++) {
+  const plan = await planner.ask<Plan>(`Plan the fix. Previous critique: ${feedback}`);
+  const review = await reviewer.ask<Review>(`What would break this plan: ${JSON.stringify(plan)}`);
+  if (review.approved) { await world.run("npm", ["test"]); return plan; }
+  feedback = review.feedback;
+}
+```
+
+Reuse the same subagents across rounds — an asked-again subagent keeps its context, so
+round five is cheap. Fresh eyes still matter: put the final draft in front of a reviewer
+that has never seen an earlier round.
+
+## 4. Pipelines: join only where the next step needs every item
+
+`Promise.all` is a barrier. Chain stages per item inside one fan-out and join once:
+
+```ts
+const confirmed = (
+  await Promise.all(
+    paths.map(async (p) => {
+      const review = await agent(`reviewer-${p}`).ask<Review>(`Review ${p}`);
+      return Promise.all(
+        review.findings.map((f, i) =>
+          agent(`confirmer-${p}-${i}`).ask<Confirmation>(`Reproduce from evidence alone: ${JSON.stringify(f)}`)),
+      );
+    }),
+  )
+).flat();
+```
+
+For a pool of workers serving a stage while items are still arriving, use a channel
+between stages, one `future` per stage, close in a `finally`:
+
+```ts
+const facts = channel<Fact>("facts");
+const research = future(async () => {
+  try {
+    await Promise.all(angles.map((a) => agent(`researcher-${a}`).ask<Research>(`Research ${a}.`).then((r) => { for (const f of r.facts) facts.send(f); })));
+  } finally {
+    facts.close(); // the producer side owns the close
+  }
+});
+const verify = future(async () => {
+  const verifier = agent("verifier");
+  for await (const fact of facts) {
+    const verdict = await verifier.ask<Verdict>(`Does this hold? ${JSON.stringify(fact)}`);
+    if (verdict.holds) report(fact);
+  }
+});
+await Promise.all([research, verify]);
+```
+
+A channel nobody closes fails the run as `ChannelDeadlock`.
+
+## 5. Verify, report, deliver
+
+- **Verify in proportion to what a wrong claim costs.** Each finding the user will act on
+  gets an independent confirmer — a second subagent that reproduces it from the evidence
+  alone, or a `world.run` when a command can decide. The finder never confirms its own
+  finding. A finding that fails confirmation is kept and labelled `unconfirmed`, never
+  silently dropped.
+- **`report(...)` as you go.** Reported items are delivered with the completion of the run
+  even when it later errors — an array accumulated for the `return` is what a failure on
+  the last task loses.
+- **Return the report shape:**
+
+```ts
+interface WorkflowReport {
+  /** Two or three sentences answering what the user asked for. */
+  conclusion: string;
+  findings: { path: string; problem: string; evidence: string; status: "verified" | "unconfirmed"; severity: "low" | "medium" | "high" }[];
+  /** What the run checked and how: commands run, files covered. */
+  verified: string[];
+  /** What the run did not look at or could not check, and why. */
+  notCovered: string[];
+}
+```
+
+- **Publish the deliverable** with `artifact.markdown` / `artifact.file` — that is what
+  the user opens; the `return` is what you retell.
+
+## 6. Holes: growing the workflow as the run learns
+
+`hole<T>()` is where knowing stops. Write the part you are sure of, end it in a hole, and
+the findings write the rest:
+
+```ts
+const survey = await agent("scout").ask<Survey>("List the top-level directories.");
+return await hole<Guide>("Step 1: decide the guide's shape", `Survey: ${JSON.stringify(survey.dirs)}`);
+```
+
+The run parks at the hole and tells you. Fill it with **statements** — no `hole()` call,
+no arrow — compiled where the hole stands, seeing every binding declared before it:
+
+```
+workflow_fill_hole { run_id, hole: "Step 1: decide the guide's shape",
+  script: 'phase("Draft chapters in parallel"); const drafts = await Promise.all(…); return await hole<Guide>("Step 2: …", "…");' }
+```
+
+A fill may end in the next tail hole. Spend holes on *shape* (which stages come next),
+never on *answers* (a value the script already knows how to consume is a subagent ask).
+The run replays after a fill: settled steps come from the journal at zero cost.
+
+## 7. Escalations: when a subagent asks you a question
+
+A subagent blocked on something only the run's owner can answer replies with
+`{"escalate": true, "question": "…", "evidence": "…"}`. Only that one ask parks; the rest
+of the run keeps going. Answer with `workflow_answer_question` — your text becomes the
+result of that ask, verbatim, and the subagent continues from there. If the question
+reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
+
+## 8. After you submit
+
+- `workflow_create` compiles first. **Diagnostics mean nothing ran** — they name the draft
+  file; `Edit` that file and resubmit with `path` instead of pasting the script again.
+- The user confirms the run (phases + the command set) before `workflow_start`. Do not
+  start without their approval unless they explicitly pre-approved this exact script
+  (`auto_confirm`).
+- After start, loop `workflow_wait` — it returns on every change (status, new hole, new
+  question) or after its timeout with `timedOut: true`, and carries a full snapshot.
+- Terminal states: `completed` · `errored` (the script failed — fix it and
+  `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
+  replaced it — read the successor).
+- **Amending is the move, not starting over.** `workflow_amend` starts a new run that
+  imports the old one's finished work: anything you did not touch settles from the
+  journal at no cost. The cache hits when subagent names stay the same and ask texts stay
+  byte-identical — so keep tunable constants out of ask text.
+- `workflow_eval_snippet` is the test bench: `files.*`, `git.*`, `world.run` and `log`
+  only, no agents. Check what a glob returns or how a command's output parses before it
+  goes into the script.
+- Save a workflow the user wants to keep with `workflow_save` (ask first — it writes into
+  their repository); run it later by name via `workflow_create` with `saved`.

@@ -1,0 +1,28 @@
+{
+  "name": "codex-dynamic-workflows",
+  "version": "0.1.0",
+  "description": "Dynamic workflow engine for Codex CLI: ZCode-style orchestrated multi-subagent pipelines written as scripts",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "codex-dynamic-workflows": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test --test-timeout=40000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=80"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "cross-spawn": "^7.0.6",
+    "minimatch": "^10.0.1",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^24.0.0"
+  }
+}

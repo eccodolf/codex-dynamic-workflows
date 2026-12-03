@@ -1,0 +1,104 @@
+# codex-dynamic-workflows
+
+Dynamic workflows for the Codex CLI — orchestrated multi-subagent pipelines written as
+TypeScript scripts, in the spirit of ZCode's dynamic workflows.
+
+A **dynamic workflow** is a script that orchestrates multiple Codex subagents with plain
+control flow — loops, conditionals, fan-out, channels — and typed intermediate results:
+
+```ts
+interface Finding {
+  /** Workspace-relative path with a line, e.g. "src/a.ts:42". */
+  path: string;
+  /** One sentence: what is wrong. */
+  problem: string;
+}
+
+phase("Review each changed file");
+const paths = await files.glob("src/**/*.ts");
+const reviews = await Promise.all(
+  paths.map((p) => agent(`reviewer-${p}`).ask<Finding>(`Review ${p}. Do not edit files.`)),
+);
+
+phase("Check that the tests still pass");
+const check = await world.run("npm", ["test"]);
+report({ reviewed: reviews.length, suiteGreen: check.exitCode === 0 });
+return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
+```
+
+## What the plugin gives Codex
+
+| Capability | How |
+| --- | --- |
+| **Subagents as real sessions** | every `agent()` is a `codex exec` session; asks on the same subagent resume that session, so context accumulates |
+| **Typed results** | `ask<T>()` — the declared interface (with its JSDoc) becomes the subagent's JSON contract; one corrective retry, then a hard error |
+| **Background runs** | `workflow_create` → confirm with the user → `workflow_start`; the run executes in the engine, Codex loops `workflow_wait` |
+| **Journals & replay** | every settled step lands in `.codex-workflow/runs/<id>/journal.jsonl`; resume/amend replay finished work at zero token cost |
+| **Amend, don't restart** | `workflow_amend` starts a successor run importing the old run's cache — unchanged asks (same name + byte-identical prompt) settle from the journal |
+| **Holes** | `hole<T>()` parks the run mid-script; `workflow_fill_hole` splices statements in WHERE THE HOLE STANDS and replays |
+| **Escalations** | a blocked subagent replies `{"escalate": true, "question": …}`; only that ask parks; `workflow_answer_question` delivers the answer verbatim |
+| **Deterministic gates** | `world.run(cmd, args)` — exit code is a value; the command set is fixed at compile time and confirmed by the user |
+| **Pipelines** | `Promise.all` fan-out, per-item chaining, `channel<T>()` between stages (with `ChannelDeadlock` detection), bounded loops |
+| **Determinism** | no clock, no randomness, no direct filesystem in scripts — everything replays |
+| **Saved workflows** | `workflow_save` / `workflow_list_saved`, project scope shadows global |
+| **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |
+
+## Install
+
+```bash
+git clone <this repo> && cd codex-dynamic-workflows
+npm install
+npm run build
+node install.mjs          # registers the MCP server in ~/.codex/config.toml
+                          # and installs the authoring skill to ~/.codex/skills/dynamic-workflows
+# node install.mjs --remove   to uninstall
+```
+
+Restart Codex afterwards. The plugin also ships `plugin.json` + `mcp.json`
+(Agent Plugins format) for marketplace/desktop distribution.
+
+Requirements: Node ≥ 20, a signed-in `codex` CLI on PATH (set `CODEX_BIN` to point at a
+specific binary). Subagent sessions run with `--sandbox workspace-write` by default;
+override per run via `workflow_create`'s `sandbox` field.
+
+## The tool surface
+
+`workflow_create` · `workflow_start` · `workflow_status` · `workflow_wait` ·
+`workflow_stop` · `workflow_resume` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
+`workflow_list_saved` · `workflow_list_runs`
+
+The authoring contract Codex reads lives in [`skills/dynamic-workflows/SKILL.md`](skills/dynamic-workflows/SKILL.md).
+
+## Layout
+
+```
+src/
+  facade.ts     the ambient DSL the scripts are typechecked against
+  compiler.ts   AST analysis + strict tsc diagnostics (literal commands, name rules, …)
+  transform.ts  hole splicing, ask<T> rewriting, transpile to sandbox JS
+  engine.ts     run lifecycle, vm sandbox, journal replay, holes, questions, channels
+  subagent.ts   the codex exec bridge (spawn / resume / --output-last-message)
+  world.ts      files.*, git.changedFiles, world.run with caps
+  journal.ts    append-only JSONL journal + cache import
+  store.ts      saved workflows, drafts
+  tools.ts      MCP tool schemas and dispatch
+  index.ts      MCP stdio server
+```
+
+## Development
+
+```bash
+npm test        # build + full suite: unit, engine, tools, and a JSON-RPC server E2E
+```
+
+The tests run against a deterministic `codex exec` stub (no tokens spent), assert
+replay/cache behavior by counting stub invocations, and enforce ≥95% line coverage.
+
+## Status & scope
+
+v0.1 — the full authoring/execution surface described above, with 124 tests and ~97%
+line coverage. Known simplifications vs. the ZCode original: no live dashboards
+(`artifact.chart`), no per-agent model routing tables, escalation questions re-dispatch
+rather than re-park if the engine process restarts mid-question, and phase → step-card
+graphs are surfaced as flat phase lists.

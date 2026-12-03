@@ -1,0 +1,361 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { Engine } from "../dist/engine.js";
+import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
+
+let ws;
+let engine;
+
+before(() => {
+  ws = makeWorkspace("wf-engine");
+  setupStub(path.join(ws, ".stub"));
+  process.env.WF_STUB_LOG = stubLogPath(ws);
+  engine = new Engine(ws);
+});
+
+after(() => {
+  delete process.env.WF_STUB_LOG;
+  try { fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+});
+
+const runScript = async (script, opts = {}) => {
+  const run = engine.createRun({ name: opts.name ?? "t", script, ...opts });
+  await run.startExecution();
+  await waitFor(() => ["completed", "errored", "waiting_holes", "stopped"].includes(run.meta.status) && !run.isLive());
+  return run;
+};
+
+test("a full run: typed ask, gate, phases, logs, reports, result", async () => {
+  const run = await runScript(`
+interface Verdict { approved: boolean; feedback: string }
+phase("Judge the change");
+const judge = agent("judge", { system: "You judge." });
+const v = await judge.ask<Verdict>("Judge this change.");
+phase("Check the gate");
+const check = await world.run("node", ["-v"]);
+log("exit", check.exitCode);
+report({ approved: v.approved });
+return { done: true, feedback: v.feedback };
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  // the result object comes from the vm realm: compare through JSON, as MCP would
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.result)), { done: true, feedback: "looks fine" });
+  assert.deepEqual(snap.phases, ["Judge the change", "Check the gate"]);
+  assert.match(snap.log.at(-1), /exit 0/);
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.reports.at(-1))), { item: { approved: true } });
+  assert.equal(snap.tokens, 1234);
+});
+
+test("untyped asks return the raw text", async () => {
+  const run = await runScript(`const t = await agent().ask("just prose"); return t;`);
+  assert.equal(run.snapshot().status, "completed");
+  assert.match(run.snapshot().result, /^ok: just prose/);
+});
+
+test("a typed ask retries once on a non-JSON reply", async () => {
+  const run = await runScript(`
+interface Verdict { approved: boolean; feedback: string }
+const v = await agent("bad").ask<Verdict>("BADJSON task");
+return v;
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  assert.deepEqual(snap.result, { approved: true, feedback: "looks fine" });
+  // two stub calls: the bad reply and the corrective turn
+  const mine = readStubCalls(ws).filter((c) => c.prompt.includes("BADJSON") || c.prompt.includes("Reply again"));
+  assert.equal(mine.length, 2);
+});
+
+test("a typed ask that never yields JSON errors the run", async () => {
+  const run = await runScript(`
+interface Verdict { approved: boolean }
+const v = await agent("bad2").ask<Verdict>("NEVERJSON task");
+return v;
+`, { name: "never-json" });
+  assert.equal(run.meta.status, "errored");
+  assert.match(JSON.stringify(run.snapshot().error), /never produced JSON/);
+});
+
+test("duplicate computed agent names fail at runtime", async () => {
+  const run = await runScript(`
+const a = agent("dup" + "x");
+await a.ask("first");
+const b = agent("dup" + "x");
+await b.ask("second");
+return "never";
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "errored");
+  assert.match(JSON.stringify(snap.error), /duplicate subagent name/);
+});
+
+test("compile failures error the run without any ask", async () => {
+  const callsBefore = readStubCalls(ws).length;
+  const run = await runScript(`const t = Date.now(); return t;`);
+  assert.equal(run.meta.status, "errored");
+  assert.match(JSON.stringify(run.snapshot().error), /no longer compiles|Date/);
+  assert.equal(readStubCalls(ws).length, callsBefore, "no subagent ran for a script that does not compile");
+});
+
+test("escalation parks only the ask and the answer arrives verbatim", async () => {
+  const run = engine.createRun({
+    name: "esc",
+    script: `
+phase("Hit the gate");
+const ans = await agent("worker").ask("ESCALATE the threshold question");
+log("got", ans);
+return ans;
+`,
+  });
+  void run.startExecution();
+  // the question must be pending while the run keeps its running status
+  await waitFor(() => run.questionsPending.size === 1);
+  const q = [...run.questionsPending.values()][0];
+  assert.match(q.id, /^dwfq-/);
+  assert.equal(q.question, "Threshold 94 or 96?");
+  assert.equal(q.agent, "worker");
+  run.answerQuestion(q.id, "Use 94.");
+  await waitFor(() => run.meta.status === "completed" && !run.isLive());
+  assert.equal(run.snapshot().result, "Use 94.");
+});
+
+test("holes park the run and a fill replays from the journal", async () => {
+  const run = await runScript(`
+phase("Gather");
+const info = await agent("scout").ask("scout the area");
+return await hole<string>("decide next", ` + "`scout said ${info}`" + `);
+`);
+  assert.equal(run.meta.status, "waiting_holes");
+  const snap = run.snapshot();
+  assert.equal(snap.holes.length, 1);
+  assert.equal(snap.holes[0].name, "decide next");
+  const asksBefore = readStubCalls(ws).length;
+  const fill = run.fillHole("decide next", `return "filled with: " + info.slice(0, 10);`);
+  assert.deepEqual(fill, { ok: true, restarted: true });
+  await waitFor(() => run.meta.status === "completed");
+  assert.match(run.snapshot().result, /^filled with: /);
+  // the scout ask replayed from the journal: no new stub calls
+  assert.equal(readStubCalls(ws).length, asksBefore);
+  assert.ok(run.snapshot().replayedAsks >= 1);
+});
+
+test("a hole fill with bad diagnostics does not splice", async () => {
+  const run = await runScript(`
+const one = await agent("a1").ask("step one");
+return await hole<string>("broken fill", "…");
+`);
+  assert.equal(run.meta.status, "waiting_holes");
+  const bad = run.fillHole("broken fill", `return thisDoesNotExist;`);
+  assert.equal(bad.ok, false);
+  assert.match(bad.diagnostics, /thisDoesNotExist/);
+  assert.equal(run.meta.status, "waiting_holes");
+  // the good fill still works afterwards
+  run.fillHole("broken fill", `return "ok";`);
+  await waitFor(() => run.meta.status === "completed");
+});
+
+test("amend imports finished work; unchanged asks replay, changed ones re-run", async () => {
+  const run = await runScript(`
+const a = await agent("alpha").ask("unchanged ask");
+const b = await agent("beta").ask("original beta ask");
+return [a, b];
+`);
+  assert.equal(run.meta.status, "completed");
+  const callsAfterFirst = readStubCalls(ws).length;
+  const revised = engine.amendRun(run, {
+    script: `
+const a = await agent("alpha").ask("unchanged ask");
+const b = await agent("beta").ask("REVISED beta ask");
+return [a, b];
+`,
+  });
+  await waitFor(() => revised.meta.status === "completed");
+  assert.equal(run.meta.status, "superseded");
+  assert.equal(run.meta.supersededBy, revised.id);
+  assert.equal(revised.meta.supersedes, run.id);
+  // exactly one new stub call: alpha replayed, beta re-dispatched
+  assert.equal(readStubCalls(ws).length, callsAfterFirst + 1);
+  assert.ok(revised.snapshot().replayedAsks >= 1);
+  const calls = readStubCalls(ws);
+  assert.match(calls.at(-1).prompt, /REVISED beta ask/);
+});
+
+test("channels pipeline between stages", async () => {
+  const run = await runScript(`
+interface Fact { text: string }
+const facts = channel<Fact>("facts");
+const seen: Fact[] = [];
+const produce = future(async () => {
+  try {
+    for (let i = 0; i < 3; i++) {
+      const f = await agent(\`researcher-\${i}\`).ask<Fact>("fact " + i);
+      facts.send(f);
+    }
+  } finally {
+    facts.close();
+  }
+});
+const consume = future(async () => {
+  for await (const f of facts) {
+    seen.push(f);
+  }
+});
+await Promise.all([produce, consume]);
+return { count: seen.length };
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  assert.equal(snap.result.count, 3);
+});
+
+test("an unclosed channel fails the run as ChannelDeadlock", async () => {
+  const run = await runScript(`
+const ch = channel<number>("never-closed");
+ch.send(1);
+const got: number[] = [];
+const consume = future(async () => {
+  for await (const n of ch) { got.push(n); }
+});
+await consume;
+return got;
+`);
+  assert.equal(run.meta.status, "errored");
+  assert.equal(run.snapshot().error.name, "ChannelDeadlock");
+});
+
+test("a floating ask fails the run as UnawaitedWork", async () => {
+  const run = await runScript(`
+const p = agent("ghost").ask("nobody awaits me");
+return "done anyway";
+`);
+  assert.equal(run.meta.status, "errored");
+  assert.equal(run.snapshot().error.name, "UnawaitedWork");
+});
+
+test("stop mid-ask then resume replays the settled prefix", async () => {
+  const run = engine.createRun({
+    name: "stopme",
+    script: `
+await agent("s1").ask("stop-first");
+await agent("s2").ask("stop-second SLOW");
+return "done";
+`,
+  });
+  void run.startExecution();
+  await waitFor(() => readStubCalls(ws).some((c) => c.prompt.includes("stop-second")));
+  run.stop("test");
+  await waitFor(() => run.meta.status === "stopped");
+  assert.equal(run.meta.stopReason, "test");
+  const callsAtStop = readStubCalls(ws).length;
+  run.resume();
+  await waitFor(() => run.meta.status === "completed");
+  // first ask replayed from the journal; the killed second ask re-dispatched once
+  assert.equal(readStubCalls(ws).length, callsAtStop + 1);
+  assert.ok(run.snapshot().replayedAsks >= 1);
+  assert.equal(run.snapshot().result, "done");
+});
+
+test("world.run results replay from the journal across an amend", async () => {
+  const marker = path.join(ws, "gate-marker.txt");
+  fs.rmSync(marker, { force: true });
+  const gate = `world.run("node", ["-e", "require('fs').appendFileSync('${marker.replace(/\\/g, "/")}', 'x')"])`;
+  const run = await runScript(`
+await ${gate};
+await agent("only").ask("one ask");
+return "ran";
+`, { name: "gated" });
+  assert.equal(run.meta.status, "completed");
+  assert.equal(fs.readFileSync(marker, "utf8"), "x");
+  const revised = engine.amendRun(run, {
+    script: `
+await ${gate};
+await agent("only").ask("one ask");
+log("extra stage");
+return "ran twice";
+`,
+  });
+  await waitFor(() => revised.meta.status === "completed");
+  // the gate replayed: still exactly one append
+  assert.equal(fs.readFileSync(marker, "utf8"), "x");
+});
+
+test("artifact.markdown versions republishes and lands in the snapshot", async () => {
+  const run = await runScript(`
+await artifact.markdown("report", "# v1");
+await artifact.markdown("report", "# v2", { title: "Report", primary: true });
+return "artifacts done";
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  assert.equal(snap.artifacts.length, 1);
+  assert.equal(snap.artifacts[0].version, 2);
+  assert.equal(snap.artifacts[0].primary, true);
+  const files = fs.readdirSync(path.join(run.dir, "artifacts"));
+  assert.ok(files.includes("report.md") && files.includes("report.v2.md"));
+});
+
+test("artifact.file publishes an existing file and rejects a missing one catchably", async () => {
+  const run = await runScript(`
+await artifact.file("src", "src/a.ts", { title: "The source" });
+let escaped = false;
+try {
+  await artifact.file("out", "../outside.txt");
+} catch {
+  escaped = true;
+}
+let missing = false;
+try {
+  await artifact.file("gone", "no-such-file.txt");
+} catch {
+  missing = true;
+}
+return { escaped, missing };
+`);
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed");
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.result)), { escaped: true, missing: true });
+  assert.equal(snap.artifacts.filter((a) => a.id === "src").length, 1);
+});
+
+test("a run reloads from disk with its journal view", async () => {
+  const run = await runScript(`
+log("persistent line");
+await agent("disk").ask("from disk");
+return await hole<string>("tail hole", "…");
+`);
+  assert.equal(run.meta.status, "waiting_holes");
+  const engine2 = new Engine(ws);
+  const loaded = engine2.getRun(run.id);
+  const snap = loaded.snapshot();
+  assert.equal(snap.status, "waiting_holes");
+  assert.equal(snap.holes[0].name, "tail hole");
+  assert.ok(snap.log.some((l) => l.includes("persistent line")));
+});
+
+test("waitChange resolves on timeout when nothing changes", async () => {
+  const run = await runScript(`return 1;`);
+  const start = Date.now();
+  await run.waitChange(120);
+  assert.ok(Date.now() - start >= 100);
+});
+
+test("listRuns orders newest first and includes statuses", async () => {
+  const runs = engine.listRuns();
+  assert.ok(runs.length >= 5);
+  for (let i = 1; i < runs.length; i++) {
+    assert.ok(runs[i - 1].meta.createdAt >= runs[i].meta.createdAt);
+  }
+  assert.ok(runs.every((r) => typeof r.meta.status === "string"));
+});
+
+test("resume refuses a completed run", async () => {
+  const run = await runScript(`return 1;`);
+  assert.throws(() => run.resume(), /only a stopped run resumes/);
+});
+
+test("getRun rejects unknown ids", () => {
+  assert.throws(() => engine.getRun("wf-nope"), /no workflow run/);
+});
