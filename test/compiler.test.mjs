@@ -71,7 +71,12 @@ test("Date and Math.random are rejected for replayability", () => {
 test("inline object types in ask<T> must be extracted to declarations", () => {
   const r = compile(`const v = await agent().ask<{ a: string }>("judge");`);
   assert.equal(r.ok, false);
-  assert.ok(r.diagnostics.some((d) => d.message.includes("named interface or type alias")));
+  assert.ok(r.diagnostics.some((d) => d.message.includes("named interface, type alias, or primitive")));
+});
+
+test("primitive type arguments to ask<T> are allowed", () => {
+  const r = compile(`const v = await agent("p1").ask<string>("summarize");\nreturn v;`);
+  assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
 });
 
 test("ask<T> with an undeclared type is rejected", () => {

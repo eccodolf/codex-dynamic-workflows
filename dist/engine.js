@@ -93,6 +93,7 @@ export class WfRun {
         this.phaseSeq = 0;
         this.replayedAsks = 0;
         activeExecutions.add(this);
+        this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
         this.setStatus("running");
         const source = fs.readFileSync(this.meta.scriptPath, "utf8");
         const compiled = compileWorkflow(this.meta.scriptPath, source, "run");
@@ -176,6 +177,11 @@ export class WfRun {
             status,
             detail: status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
         });
+        this.live(status === "completed"
+            ? `status: completed — ${truncate(stringify(this.result), 300)}`
+            : status === "errored"
+                ? `status: errored — ${truncate(stringify(this.error), 300)}`
+                : `status: ${status}${this.meta.stopReason ? ` (${this.meta.stopReason})` : ""}`);
         this.abandonedSignal.resolve();
         this.notify();
     }
@@ -210,8 +216,11 @@ export class WfRun {
         }
     }
     resume() {
-        if (this.meta.status !== "stopped") {
-            throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
+        if (this.executing)
+            throw new Error(`run ${this.id} is executing in this process`);
+        // "running" here means the process that owned it exited (interrupted): that is resumable
+        if (this.meta.status !== "stopped" && this.meta.status !== "running") {
+            throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
         }
         this.stopped = false;
         this.meta.stopReason = undefined;
@@ -232,6 +241,7 @@ export class WfRun {
         }
         fs.writeFileSync(this.meta.scriptPath, splicedSource, "utf8");
         this.journal.append({ k: "hole_filled", id: `hole#${shortHash(holeName)}`, name: holeName });
+        this.live(`hole "${holeName}" filled; replaying from the journal`);
         this.holesPending.clear();
         if (this.meta.status === "stopped")
             return { ok: true, restarted: false };
@@ -248,6 +258,7 @@ export class WfRun {
         }
         this.questionsPending.delete(questionId);
         this.journal.append({ k: "question_answer", id: questionId, answer });
+        this.live(`answer to ${questionId}: ${truncate(answer, 300)}`);
         q.deferred.resolve(answer);
         this.notify();
     }
@@ -266,6 +277,7 @@ export class WfRun {
                 this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
                 if (this.phaseNames.size < 200)
                     this.phaseNames.add(name);
+                this.live(`phase: ${name}`);
             },
             log: (...values) => {
                 const line = values.map((v) => (typeof v === "string" ? v : stringify(v))).join(" ");
@@ -273,12 +285,14 @@ export class WfRun {
                 this.logTail.push(line);
                 if (this.logTail.length > 400)
                     this.logTail.splice(0, this.logTail.length - 400);
+                this.live(line);
             },
             report: (item, tag) => {
                 this.journal.append({ k: "report", item, tag });
                 this.reports.push({ item, tag });
                 if (this.reports.length > 2000)
                     this.reports.splice(0, this.reports.length - 2000);
+                this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
             },
             agent: (name, opts) => this.makeAgent(name, opts),
             hole: (name, prompt, body) => this.makeHole(name, prompt, body),
@@ -338,16 +352,29 @@ export class WfRun {
                     void this.askPool
                         .run(async () => {
                         try {
-                            const first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
-                            let text = first.text;
-                            sessionId = first.sessionId ?? sessionId;
+                            // an unanswered escalation from a previous execution of this script
+                            // re-parks instead of re-dispatching: the subagent already asked once
+                            const reopened = this.unansweredQuestionFor(key);
+                            let first;
                             let escalated;
-                            const esc = parseEscalation(text);
-                            if (esc) {
-                                escalated = { ...esc, answer: await this.parkQuestion(agentName, esc) };
-                                text = escalated.answer;
+                            let text;
+                            if (reopened) {
+                                const answer = await this.reparkQuestion(reopened);
+                                escalated = { question: reopened.question, evidence: reopened.evidence, answer };
+                                first = { text: answer };
+                                text = answer;
                             }
-                            else if (typeName && this.compile?.typeText[typeName]) {
+                            else {
+                                first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
+                                text = first.text;
+                                sessionId = first.sessionId ?? sessionId;
+                                const esc = parseEscalation(text);
+                                if (esc) {
+                                    escalated = { ...esc, answer: await this.parkQuestion(key, agentName, esc) };
+                                    text = escalated.answer;
+                                }
+                            }
+                            if (!escalated && typeName && this.compile?.typeText[typeName]) {
                                 let parsed = extractJson(text);
                                 if (parsed === undefined) {
                                     const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, opts, sessionId);
@@ -369,8 +396,10 @@ export class WfRun {
                                     result: parsed,
                                     sessionId,
                                     tokens: first.tokens,
+                                    cachedTokens: first.cachedTokens,
                                     escalated,
                                 });
+                                this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                                 resolve(parsed);
                                 return;
                             }
@@ -384,8 +413,10 @@ export class WfRun {
                                 result: text,
                                 sessionId,
                                 tokens: first.tokens,
+                                cachedTokens: first.cachedTokens,
                                 escalated,
                             });
+                            this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                             resolve(text);
                         }
                         catch (err) {
@@ -412,14 +443,45 @@ export class WfRun {
         });
         return res;
     }
-    parkQuestion(agent, esc) {
+    parkQuestion(key, agent, esc) {
         const id = `dwfq-${newId("q")}`;
         this.questionSeq++;
         const deferred = new Deferred();
-        this.questionsPending.set(id, { id, agent, question: esc.question, evidence: esc.evidence, deferred });
-        this.journal.append({ k: "question", id, agent, question: esc.question, evidence: esc.evidence });
+        this.questionsPending.set(id, { id, agent, question: esc.question, evidence: esc.evidence, key, deferred });
+        this.journal.append({ k: "question", id, agent, question: esc.question, evidence: esc.evidence, key });
+        this.live(`question ${id} from ${agent}: ${truncate(esc.question, 300)}`);
         this.notify();
         return deferred.promise;
+    }
+    /** An escalation this ask parked earlier that was never answered (a process restart in between). */
+    unansweredQuestionFor(key) {
+        const answered = new Set();
+        let found;
+        for (const e of this.journal.all()) {
+            if (e.k === "question_answer")
+                answered.add(e.id);
+            else if (e.k === "question" && e.key === key)
+                found = { id: e.id, agent: e.agent, question: e.question, evidence: e.evidence, key: e.key };
+        }
+        return found && !answered.has(found.id) ? found : undefined;
+    }
+    /** Re-register an unanswered journaled question under its original id and wait again. */
+    reparkQuestion(q) {
+        const deferred = new Deferred();
+        this.questionsPending.set(q.id, { ...q, deferred });
+        this.live(`question ${q.id} re-parked after restart: ${truncate(q.question, 300)}`);
+        this.notify();
+        return deferred.promise;
+    }
+    /** One human-readable line in <run>/live.log — the tail -f channel for a running workflow. */
+    live(line) {
+        try {
+            const stamp = new Date().toISOString().slice(11, 19);
+            fs.appendFileSync(path.join(this.dir, "live.log"), `[${stamp}] ${line}\n`, "utf8");
+        }
+        catch {
+            // the live log is best-effort; a run never fails because narration could not be written
+        }
     }
     makeHole(name, prompt, body) {
         if (body) {
@@ -430,6 +492,7 @@ export class WfRun {
         const seenFilled = this.journal.all().some((e) => e.k === "hole_filled" && e.id === id);
         if (!seenOpen || seenFilled) {
             this.journal.append({ k: "hole_open", id, name, prompt });
+            this.live(`waiting at hole "${name}": ${truncate(prompt, 300)}`);
         }
         if (!this.holesPending.has(id)) {
             this.holesPending.set(id, { id, name, prompt });
@@ -502,6 +565,7 @@ export class WfRun {
                 .runCommand(path.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o)
                 .then((result) => {
                 this.journal.append({ k: "run", key, cmd, args, result });
+                this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} → exit ${result.exitCode}`);
                 resolve(result);
             })
                 .catch((err) => {
@@ -648,6 +712,7 @@ export class WfRun {
         this.meta.status = status;
         this.saveMeta();
         this.journal.append({ k: "status", status });
+        this.live(`status: ${status}`);
         this.notify();
     }
     saveMeta() {
@@ -686,6 +751,7 @@ export class WfRun {
     snapshot() {
         const askEntries = this.journal.all().filter((e) => e.k === "ask");
         const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
+        const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
         return {
             id: this.id,
             name: this.meta.name,
@@ -703,6 +769,8 @@ export class WfRun {
             result: this.result,
             error: this.error,
             tokens,
+            cachedTokens,
+            liveLog: path.join(this.dir, "live.log"),
             supersedes: this.meta.supersedes,
             supersededBy: this.meta.supersededBy,
         };

@@ -69,7 +69,7 @@ Rules the compiler enforces:
   command set is what the user confirms before the run starts.
 - **Subagent names are unique.** One fixed name inside a fan-out is a duplicate — write
   `` agent(`reviewer-${p}`) ``. Anonymous `agent()` is always safe.
-- **`ask<T>` takes a named interface or type alias**, never an inline object literal.
+- **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.
 - Phases and holes have literal names, unique among themselves.
 - Caps **reject rather than truncate**: narrow the glob instead of fanning out over a
   partial view.
@@ -212,6 +212,12 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
   (`auto_confirm`).
 - After start, loop `workflow_wait` — it returns on every change (status, new hole, new
   question) or after its timeout with `timedOut: true`, and carries a full snapshot.
+  The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
+  (with its token cost) and status lands there, timestamped. Tell the user they can
+  `tail -f` it to watch the run with their own eyes.
+- If the engine process restarts (Codex was closed), a run left `running` is interrupted:
+  `workflow_resume` replays it from the journal. An escalation that was waiting when the
+  process died is re-parked under its original id — it does not cost another ask.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).

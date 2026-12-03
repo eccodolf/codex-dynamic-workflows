@@ -19,10 +19,11 @@ const outFile = oIdx >= 0 ? args[oIdx + 1] : null;
 let stdin = "";
 try { stdin = fs.readFileSync(0, "utf8"); } catch {}
 const logFile = process.env.WF_STUB_LOG;
-if (logFile) fs.appendFileSync(logFile, JSON.stringify({ resumed: args.includes("resume"), prompt: stdin.slice(-300) }) + "\n");
+if (logFile) fs.appendFileSync(logFile, JSON.stringify({ resumed: args.includes("resume"), args, cwd: process.cwd(), prompt: stdin.slice(-300) }) + "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sid = "s-" + Math.random().toString(36).slice(2, 10);
 process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: sid }) + "\n");
+const emitUsage = () => process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1000, cached_input_tokens: 500, output_tokens: 234, reasoning_output_tokens: 0 } }) + "\n");
 const task = (stdin.match(/TASK:\n([^\n]*)/) || ["", "(no task)"])[1];
 let reply = "ok: " + task.slice(0, 60);
 if (stdin.includes("Reply with ONLY valid JSON")) {
@@ -31,8 +32,8 @@ if (stdin.includes("Reply with ONLY valid JSON")) {
   else reply = JSON.stringify({ approved: true, feedback: "looks fine" });
 }
 if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.stringify({ escalate: true, question: "Threshold 94 or 96?", evidence: "gate capped at 95" });
-process.stdout.write(JSON.stringify({ type: "token_count", total_token_usage: { total_tokens: 1234 } }) + "\n");
 if (stdin.includes("SLOW")) await sleep(700);
+emitUsage();
 if (outFile && !stdin.includes("NOREPLY")) fs.writeFileSync(outFile, reply, "utf8");
 `;
 

@@ -7,7 +7,7 @@ import * as path from "node:path";
  * runs, logs, reports, artifacts, holes and questions.
  */
 export type JournalEntry =
-  | { k: "ask"; key: string; agent: string; seq: number; prompt: string; typeName?: string; result: unknown; sessionId?: string; tokens?: number; escalated?: { question: string; evidence?: string; answer: string } }
+  | { k: "ask"; key: string; agent: string; seq: number; prompt: string; typeName?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } }
   | { k: "run"; key: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
   | { k: "glob"; key: string; pattern: string; result: string[] }
   | { k: "read"; key: string; file: string; result: string }
@@ -19,7 +19,7 @@ export type JournalEntry =
   | { k: "artifact"; id: string; kind: "file" | "markdown"; path?: string; title?: string; description?: string; primary?: boolean; version: number }
   | { k: "hole_open"; id: string; name: string; prompt: string }
   | { k: "hole_filled"; id: string; name: string }
-  | { k: "question"; id: string; agent: string; question: string; evidence?: string }
+  | { k: "question"; id: string; agent: string; question: string; evidence?: string; key?: string }
   | { k: "question_answer"; id: string; answer: string }
   | { k: "status"; status: string; detail?: string };
 
@@ -58,7 +58,9 @@ export class Journal {
       if (!trimmed) continue;
       try {
         const entry = JSON.parse(trimmed) as JournalEntry;
-        if (CACHE_KINDS.has(entry.k) && "key" in entry) map.set(entry.key, entry);
+        if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== undefined) {
+          map.set(entry.key, entry as CacheEntry);
+        }
       } catch {
         // torn tail: ignore
       }
@@ -90,8 +92,8 @@ export class Journal {
 
   private appendRaw(entry: JournalEntry): void {
     this.entries.push(entry);
-    if (CACHE_KINDS.has(entry.k) && "key" in entry) {
-      this.cacheMap.set(entry.key, entry as Extract<JournalEntry, { key: string }>);
+    if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== undefined) {
+      this.cacheMap.set(entry.key, entry as CacheEntry);
     }
   }
 }

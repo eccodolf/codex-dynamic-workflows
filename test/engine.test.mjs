@@ -353,7 +353,7 @@ test("listRuns orders newest first and includes statuses", async () => {
 
 test("resume refuses a completed run", async () => {
   const run = await runScript(`return 1;`);
-  assert.throws(() => run.resume(), /only a stopped run resumes/);
+  assert.throws(() => run.resume(), /only a stopped or interrupted run resumes/);
 });
 
 test("getRun rejects unknown ids", () => {

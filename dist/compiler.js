@@ -120,8 +120,11 @@ export function compileWorkflow(scriptPath, source, mode) {
             if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName)) {
                 typeUses.add(t.typeName.text);
             }
+            else if (t.kind === ts.SyntaxKind.StringKeyword || t.kind === ts.SyntaxKind.NumberKeyword || t.kind === ts.SyntaxKind.BooleanKeyword || t.kind === ts.SyntaxKind.UnknownKeyword) {
+                // primitives carry no contract to declare; the reply is parsed as the raw text
+            }
             else {
-                diag(t, "pass a named interface or type alias to ask<T> — extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
+                diag(t, "pass a named interface, type alias, or primitive to ask<T> — extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
             }
         }
         // world.run("cmd", ...) — the command must be a literal so the user can approve the command set

@@ -52,6 +52,9 @@ export function buildExecSource(effectiveSource) {
                 let typeName = "";
                 if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName))
                     typeName = t.typeName.text;
+                else if ([ts.SyntaxKind.StringKeyword, ts.SyntaxKind.NumberKeyword, ts.SyntaxKind.BooleanKeyword, ts.SyntaxKind.UnknownKeyword].includes(t.kind)) {
+                    typeName = t.getText(sf);
+                }
                 return ts.factory.updateCallExpression(node, node.expression, undefined, [...node.arguments, ts.factory.createStringLiteral(typeName)]);
             }
             return ts.visitEachChild(node, visit, context);

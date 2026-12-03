@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { setupStub, makeWorkspace, stubLogPath, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
 
 let ws;
 let engine;
@@ -205,4 +205,54 @@ return await hole<string>("the tail", "…");
   assert.deepEqual(res, { ok: true, restarted: true });
   await waitFor(() => loaded.meta.status === "completed");
   assert.match(loaded.snapshot().result, /^tail:/);
+});
+
+test("an unanswered escalation survives a process restart: re-parked, not re-dispatched", async () => {
+  const run = engine.createRun({
+    name: "restart-esc",
+    script: `
+const a = await agent("rst").ask("ESCALATE survive the restart");
+return a;
+`,
+  });
+  void run.startExecution();
+  await waitFor(() => run.questionsPending.size === 1);
+  const qid = [...run.questionsPending.keys()][0];
+  const callsAtCrash = readStubCalls(ws).length;
+  // the owning process "dies": a fresh Engine loads the run from disk, status still running
+  const engine2 = new Engine(ws);
+  const loaded = engine2.getRun(run.id);
+  assert.equal(loaded.meta.status, "running");
+  loaded.resume();
+  await waitFor(() => loaded.questionsPending.size === 1);
+  // same question id, and the subagent was NOT asked again
+  assert.deepEqual([...loaded.questionsPending.keys()], [qid]);
+  assert.equal(readStubCalls(ws).length, callsAtCrash);
+  const liveText = fs.readFileSync(path.join(loaded.dir, "live.log"), "utf8");
+  assert.match(liveText, /re-parked after restart/);
+  loaded.answerQuestion(qid, "Use 94.");
+  await waitFor(() => loaded.meta.status === "completed");
+  assert.equal(loaded.snapshot().result, "Use 94.");
+  // the escalated ask settled with the answer in the journal, so still no extra dispatch
+  assert.equal(readStubCalls(ws).length, callsAtCrash);
+});
+
+test("live.log tells the run's story for a human tailing it", async () => {
+  const run = await runScript(`
+phase("Do the work");
+log("narrating for humans");
+const v = await world.run("node", ["-v"]);
+report({ done: v.exitCode === 0 });
+return "ok";
+`, { name: "lively" });
+  const snap = run.snapshot();
+  assert.ok(snap.liveLog.endsWith(path.join("live.log")), "snapshot names the live log path");
+  const text = fs.readFileSync(path.join(run.dir, "live.log"), "utf8");
+  assert.match(text, /--- run "lively" .* started ---/);
+  assert.match(text, /phase: Do the work/);
+  assert.match(text, /narrating for humans/);
+  assert.match(text, /world\.run node -v → exit 0/);
+  assert.match(text, /status: completed/);
+  // every line is timestamped for tail -f
+  for (const line of text.trim().split("\n")) assert.match(line, /^\[\d{2}:\d{2}:\d{2}\] /);
 });

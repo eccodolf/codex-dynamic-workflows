@@ -230799,8 +230799,9 @@ function compileWorkflow(scriptPath, source, mode) {
       const t = node2.typeArguments[0];
       if (import_typescript.default.isTypeReferenceNode(t) && import_typescript.default.isIdentifier(t.typeName)) {
         typeUses.add(t.typeName.text);
+      } else if (t.kind === import_typescript.default.SyntaxKind.StringKeyword || t.kind === import_typescript.default.SyntaxKind.NumberKeyword || t.kind === import_typescript.default.SyntaxKind.BooleanKeyword || t.kind === import_typescript.default.SyntaxKind.UnknownKeyword) {
       } else {
-        diag(t, "pass a named interface or type alias to ask<T> \u2014 extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
+        diag(t, "pass a named interface, type alias, or primitive to ask<T> \u2014 extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
       }
     }
     if (import_typescript.default.isCallExpression(node2) && import_typescript.default.isPropertyAccessExpression(node2.expression) && import_typescript.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && import_typescript.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "run") {
@@ -231024,6 +231025,9 @@ function buildExecSource(effectiveSource) {
         let typeName = "";
         if (import_typescript2.default.isTypeReferenceNode(t) && import_typescript2.default.isIdentifier(t.typeName))
           typeName = t.typeName.text;
+        else if ([import_typescript2.default.SyntaxKind.StringKeyword, import_typescript2.default.SyntaxKind.NumberKeyword, import_typescript2.default.SyntaxKind.BooleanKeyword, import_typescript2.default.SyntaxKind.UnknownKeyword].includes(t.kind)) {
+          typeName = t.getText(sf);
+        }
         return import_typescript2.default.factory.updateCallExpression(node2, node2.expression, void 0, [...node2.arguments, import_typescript2.default.factory.createStringLiteral(typeName)]);
       }
       return import_typescript2.default.visitEachChild(node2, visit, context);
@@ -231086,8 +231090,9 @@ var Journal = class {
         continue;
       try {
         const entry = JSON.parse(trimmed);
-        if (CACHE_KINDS.has(entry.k) && "key" in entry)
+        if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== void 0) {
           map.set(entry.key, entry);
+        }
       } catch {
       }
     }
@@ -231113,7 +231118,7 @@ var Journal = class {
   }
   appendRaw(entry) {
     this.entries.push(entry);
-    if (CACHE_KINDS.has(entry.k) && "key" in entry) {
+    if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== void 0) {
       this.cacheMap.set(entry.key, entry);
     }
   }
@@ -233333,14 +233338,22 @@ function extractSessionId(eventsText) {
   }
   return void 0;
 }
-function extractTokens(eventsText) {
-  let total = 0;
+function extractUsage(eventsText) {
+  let tokens = 0;
+  let cached2 = 0;
   let found = false;
-  for (const m of eventsText.matchAll(/"total_tokens"\s*:\s*(\d+)/g)) {
-    total = Math.max(total, Number(m[1]));
-    found = true;
+  for (const m of eventsText.matchAll(/"usage"\s*:\s*\{[^}]*\}/g)) {
+    const usage = m[0];
+    const input = /"input_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    const output = /"output_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    const cachedIn = /"cached_input_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    if (input !== void 0 || output !== void 0) {
+      tokens = Math.max(tokens, Number(input ?? 0) + Number(output ?? 0));
+      cached2 = Math.max(cached2, Number(cachedIn ?? 0));
+      found = true;
+    }
   }
-  return found ? total : void 0;
+  return found ? { tokens, cached: cached2 } : void 0;
 }
 function codexBinary() {
   return process.env.CODEX_BIN || "codex";
@@ -233348,11 +233361,9 @@ function codexBinary() {
 function codexAsk(req, childOut) {
   return new Promise((resolve4, reject) => {
     const outFile = path5.join(fs4.mkdtempSync(path5.join(os.tmpdir(), "wf-ask-")), "last.txt");
-    const baseArgs = ["exec"];
-    if (req.resumeSessionId)
-      baseArgs.push("resume", req.resumeSessionId);
-    baseArgs.push("--json", "--skip-git-repo-check", "-C", req.cwd, "--sandbox", req.sandbox, ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
-    const child = (0, import_cross_spawn2.default)(codexBinary(), baseArgs, { shell: false, windowsHide: true });
+    const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
+    baseArgs.push("--json", "--skip-git-repo-check", ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
+    const child = (0, import_cross_spawn2.default)(codexBinary(), baseArgs, { cwd: req.cwd, shell: false, windowsHide: true });
     childOut?.(child);
     let events = "";
     let stderrText = "";
@@ -233380,7 +233391,13 @@ function codexAsk(req, childOut) {
         reject(new Error(`codex exec produced no final message (stderr: ${stderrText.slice(0, 500) || "none"})`));
         return;
       }
-      resolve4({ text, sessionId: extractSessionId(events), tokens: extractTokens(events) });
+      const usage = extractUsage(events);
+      resolve4({
+        text,
+        sessionId: extractSessionId(events),
+        tokens: usage?.tokens,
+        cachedTokens: usage?.cached
+      });
     };
     const cleanup = () => {
       try {
@@ -233606,6 +233623,7 @@ var WfRun = class _WfRun {
     this.phaseSeq = 0;
     this.replayedAsks = 0;
     activeExecutions.add(this);
+    this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
     this.setStatus("running");
     const source = fs5.readFileSync(this.meta.scriptPath, "utf8");
     const compiled = compileWorkflow(this.meta.scriptPath, source, "run");
@@ -233689,6 +233707,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       status,
       detail: status === "completed" || status === "waiting_holes" ? void 0 : this.error ? stringify(this.error) : this.meta.stopReason
     });
+    this.live(status === "completed" ? `status: completed \u2014 ${truncate(stringify(this.result), 300)}` : status === "errored" ? `status: errored \u2014 ${truncate(stringify(this.error), 300)}` : `status: ${status}${this.meta.stopReason ? ` (${this.meta.stopReason})` : ""}`);
     this.abandonedSignal.resolve();
     this.notify();
   }
@@ -233720,8 +233739,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     }
   }
   resume() {
-    if (this.meta.status !== "stopped") {
-      throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
+    if (this.executing)
+      throw new Error(`run ${this.id} is executing in this process`);
+    if (this.meta.status !== "stopped" && this.meta.status !== "running") {
+      throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
     }
     this.stopped = false;
     this.meta.stopReason = void 0;
@@ -233742,6 +233763,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     }
     fs5.writeFileSync(this.meta.scriptPath, splicedSource, "utf8");
     this.journal.append({ k: "hole_filled", id: `hole#${shortHash(holeName)}`, name: holeName });
+    this.live(`hole "${holeName}" filled; replaying from the journal`);
     this.holesPending.clear();
     if (this.meta.status === "stopped")
       return { ok: true, restarted: false };
@@ -233757,6 +233779,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     }
     this.questionsPending.delete(questionId);
     this.journal.append({ k: "question_answer", id: questionId, answer });
+    this.live(`answer to ${questionId}: ${truncate(answer, 300)}`);
     q.deferred.resolve(answer);
     this.notify();
   }
@@ -233775,6 +233798,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
         if (this.phaseNames.size < 200)
           this.phaseNames.add(name);
+        this.live(`phase: ${name}`);
       },
       log: (...values) => {
         const line = values.map((v) => typeof v === "string" ? v : stringify(v)).join(" ");
@@ -233782,12 +233806,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.logTail.push(line);
         if (this.logTail.length > 400)
           this.logTail.splice(0, this.logTail.length - 400);
+        this.live(line);
       },
       report: (item, tag) => {
         this.journal.append({ k: "report", item, tag });
         this.reports.push({ item, tag });
         if (this.reports.length > 2e3)
           this.reports.splice(0, this.reports.length - 2e3);
+        this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
       },
       agent: (name, opts) => this.makeAgent(name, opts),
       hole: (name, prompt, body) => this.makeHole(name, prompt, body),
@@ -233844,15 +233870,26 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         return this.facadeOp(`ask ${agentName}#${seq}`, (resolve4, reject) => {
           void this.askPool.run(async () => {
             try {
-              const first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
-              let text = first.text;
-              sessionId = first.sessionId ?? sessionId;
+              const reopened = this.unansweredQuestionFor(key);
+              let first;
               let escalated;
-              const esc2 = parseEscalation(text);
-              if (esc2) {
-                escalated = { ...esc2, answer: await this.parkQuestion(agentName, esc2) };
-                text = escalated.answer;
-              } else if (typeName && this.compile?.typeText[typeName]) {
+              let text;
+              if (reopened) {
+                const answer = await this.reparkQuestion(reopened);
+                escalated = { question: reopened.question, evidence: reopened.evidence, answer };
+                first = { text: answer };
+                text = answer;
+              } else {
+                first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
+                text = first.text;
+                sessionId = first.sessionId ?? sessionId;
+                const esc2 = parseEscalation(text);
+                if (esc2) {
+                  escalated = { ...esc2, answer: await this.parkQuestion(key, agentName, esc2) };
+                  text = escalated.answer;
+                }
+              }
+              if (!escalated && typeName && this.compile?.typeText[typeName]) {
                 let parsed = extractJson(text);
                 if (parsed === void 0) {
                   const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}
@@ -233876,8 +233913,10 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                   result: parsed,
                   sessionId,
                   tokens: first.tokens,
+                  cachedTokens: first.cachedTokens,
                   escalated
                 });
+                this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                 resolve4(parsed);
                 return;
               }
@@ -233891,8 +233930,10 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                 result: text,
                 sessionId,
                 tokens: first.tokens,
+                cachedTokens: first.cachedTokens,
                 escalated
               });
+              this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
               resolve4(text);
             } catch (err) {
               reject(errLike(err));
@@ -233917,14 +233958,44 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     });
     return res;
   }
-  parkQuestion(agent, esc2) {
+  parkQuestion(key, agent, esc2) {
     const id = `dwfq-${newId("q")}`;
     this.questionSeq++;
     const deferred = new Deferred();
-    this.questionsPending.set(id, { id, agent, question: esc2.question, evidence: esc2.evidence, deferred });
-    this.journal.append({ k: "question", id, agent, question: esc2.question, evidence: esc2.evidence });
+    this.questionsPending.set(id, { id, agent, question: esc2.question, evidence: esc2.evidence, key, deferred });
+    this.journal.append({ k: "question", id, agent, question: esc2.question, evidence: esc2.evidence, key });
+    this.live(`question ${id} from ${agent}: ${truncate(esc2.question, 300)}`);
     this.notify();
     return deferred.promise;
+  }
+  /** An escalation this ask parked earlier that was never answered (a process restart in between). */
+  unansweredQuestionFor(key) {
+    const answered = /* @__PURE__ */ new Set();
+    let found;
+    for (const e of this.journal.all()) {
+      if (e.k === "question_answer")
+        answered.add(e.id);
+      else if (e.k === "question" && e.key === key)
+        found = { id: e.id, agent: e.agent, question: e.question, evidence: e.evidence, key: e.key };
+    }
+    return found && !answered.has(found.id) ? found : void 0;
+  }
+  /** Re-register an unanswered journaled question under its original id and wait again. */
+  reparkQuestion(q) {
+    const deferred = new Deferred();
+    this.questionsPending.set(q.id, { ...q, deferred });
+    this.live(`question ${q.id} re-parked after restart: ${truncate(q.question, 300)}`);
+    this.notify();
+    return deferred.promise;
+  }
+  /** One human-readable line in <run>/live.log — the tail -f channel for a running workflow. */
+  live(line) {
+    try {
+      const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
+      fs5.appendFileSync(path6.join(this.dir, "live.log"), `[${stamp}] ${line}
+`, "utf8");
+    } catch {
+    }
   }
   makeHole(name, prompt, body) {
     if (body) {
@@ -233935,6 +234006,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     const seenFilled = this.journal.all().some((e) => e.k === "hole_filled" && e.id === id);
     if (!seenOpen || seenFilled) {
       this.journal.append({ k: "hole_open", id, name, prompt });
+      this.live(`waiting at hole "${name}": ${truncate(prompt, 300)}`);
     }
     if (!this.holesPending.has(id)) {
       this.holesPending.set(id, { id, name, prompt });
@@ -234003,6 +234075,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     return this.facadeOp(`world.run ${cmd}`, (resolve4, reject) => {
       runCommand(path6.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o).then((result) => {
         this.journal.append({ k: "run", key, cmd, args, result });
+        this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
         resolve4(result);
       }).catch((err) => {
         const we = err;
@@ -234140,6 +234213,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.meta.status = status;
     this.saveMeta();
     this.journal.append({ k: "status", status });
+    this.live(`status: ${status}`);
     this.notify();
   }
   saveMeta() {
@@ -234174,6 +234248,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
   snapshot() {
     const askEntries = this.journal.all().filter((e) => e.k === "ask");
     const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
+    const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
     return {
       id: this.id,
       name: this.meta.name,
@@ -234191,6 +234266,8 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       result: this.result,
       error: this.error,
       tokens,
+      cachedTokens,
+      liveLog: path6.join(this.dir, "live.log"),
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy
     };

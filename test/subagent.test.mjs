@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { buildPrompt, parseEscalation, extractSessionId, extractTokens, codexAsk, codexBinary } from "../dist/subagent.js";
+import { buildPrompt, parseEscalation, extractSessionId, extractUsage, codexAsk, codexBinary } from "../dist/subagent.js";
 import { setupStub, makeWorkspace, stubLogPath } from "./helpers.mjs";
 
 let ws;
@@ -49,21 +49,27 @@ test("extractSessionId finds session/thread ids in the event stream", () => {
   assert.equal(extractSessionId("plain text"), undefined);
 });
 
-test("extractTokens takes the largest total seen", () => {
-  assert.equal(extractTokens('{"total_token_usage":{"total_tokens":100}}\n{"total_token_usage":{"total_tokens":250}}'), 250);
-  assert.equal(extractTokens("nothing"), undefined);
+test("extractUsage reads the real turn.completed usage shape", () => {
+  const stream = [
+    '{"type":"turn.started"}',
+    '{"type":"turn.completed","usage":{"input_tokens":64292,"cached_input_tokens":42240,"output_tokens":12,"reasoning_output_tokens":0}}',
+  ].join("\n");
+  assert.deepEqual(extractUsage(stream), { tokens: 64304, cached: 42240 });
+  assert.equal(extractUsage("no usage here"), undefined);
+  assert.deepEqual(extractUsage('{"usage":{"output_tokens":5}}'), { tokens: 5, cached: 0 });
 });
 
 test("codexBinary prefers CODEX_BIN", () => {
   assert.equal(codexBinary(), stubBin);
 });
 
-test("codexAsk returns the final message and session id", async () => {
+test("codexAsk returns the final message, session id and usage", async () => {
   const callsBefore = fs.existsSync(stubLogPath(ws)) ? fs.readFileSync(stubLogPath(ws), "utf8") : "";
   const res = await codexAsk({ cwd: ws, prompt: "hello there", sandbox: "read-only" });
   assert.match(res.text, /ok: hello there/);
   assert.match(res.sessionId, /^s-/);
   assert.equal(res.tokens, 1234);
+  assert.equal(res.cachedTokens, 500);
   const callsAfter = fs.readFileSync(stubLogPath(ws), "utf8");
   assert.ok(callsAfter.length > callsBefore.length, "the stub was invoked");
 });

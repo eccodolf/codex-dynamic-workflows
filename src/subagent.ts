@@ -21,6 +21,7 @@ export interface AskResult {
   text: string;
   sessionId?: string;
   tokens?: number;
+  cachedTokens?: number;
 }
 
 export interface Escalation {
@@ -79,14 +80,27 @@ export function extractSessionId(eventsText: string): string | undefined {
   return undefined;
 }
 
-export function extractTokens(eventsText: string): number | undefined {
-  let total = 0;
+/**
+ * Token usage from the real event stream: turn.completed carries
+ * usage.{input_tokens, cached_input_tokens, output_tokens}. There is no total_tokens
+ * field; the journal records input+output, with cached tracked separately.
+ */
+export function extractUsage(eventsText: string): { tokens: number; cached: number } | undefined {
+  let tokens = 0;
+  let cached = 0;
   let found = false;
-  for (const m of eventsText.matchAll(/"total_tokens"\s*:\s*(\d+)/g)) {
-    total = Math.max(total, Number(m[1]));
-    found = true;
+  for (const m of eventsText.matchAll(/"usage"\s*:\s*\{[^}]*\}/g)) {
+    const usage = m[0];
+    const input = /"input_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    const output = /"output_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    const cachedIn = /"cached_input_tokens"\s*:\s*(\d+)/.exec(usage)?.[1];
+    if (input !== undefined || output !== undefined) {
+      tokens = Math.max(tokens, Number(input ?? 0) + Number(output ?? 0));
+      cached = Math.max(cached, Number(cachedIn ?? 0));
+      found = true;
+    }
   }
-  return found ? total : undefined;
+  return found ? { tokens, cached } : undefined;
 }
 
 export function codexBinary(): string {
@@ -96,21 +110,20 @@ export function codexBinary(): string {
 export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => void): Promise<AskResult> {
   return new Promise((resolve, reject) => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
-    const baseArgs = ["exec"];
-    if (req.resumeSessionId) baseArgs.push("resume", req.resumeSessionId);
+    // `exec resume` accepts neither -C nor --sandbox: the session keeps its own policy,
+    // and the working directory is set through the process cwd for both paths.
+    const baseArgs = req.resumeSessionId
+      ? ["exec", "resume", req.resumeSessionId]
+      : ["exec", "--sandbox", req.sandbox];
     baseArgs.push(
       "--json",
       "--skip-git-repo-check",
-      "-C",
-      req.cwd,
-      "--sandbox",
-      req.sandbox,
       ...(req.model ? ["-m", req.model] : []),
       "-o",
       outFile,
       "-",
     );
-    const child = spawn(codexBinary(), baseArgs, { shell: false, windowsHide: true });
+    const child = spawn(codexBinary(), baseArgs, { cwd: req.cwd, shell: false, windowsHide: true });
     childOut?.(child);
 
     let events = "";
@@ -138,7 +151,13 @@ export function codexAsk(req: AskRequest, childOut?: (child: ChildProcess) => vo
         reject(new Error(`codex exec produced no final message (stderr: ${stderrText.slice(0, 500) || "none"})`));
         return;
       }
-      resolve({ text, sessionId: extractSessionId(events), tokens: extractTokens(events) });
+      const usage = extractUsage(events);
+      resolve({
+        text,
+        sessionId: extractSessionId(events),
+        tokens: usage?.tokens,
+        cachedTokens: usage?.cached,
+      });
     };
     const cleanup = (): void => {
       try {

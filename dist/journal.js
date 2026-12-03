@@ -36,8 +36,9 @@ export class Journal {
                 continue;
             try {
                 const entry = JSON.parse(trimmed);
-                if (CACHE_KINDS.has(entry.k) && "key" in entry)
+                if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== undefined) {
                     map.set(entry.key, entry);
+                }
             }
             catch {
                 // torn tail: ignore
@@ -65,7 +66,7 @@ export class Journal {
     }
     appendRaw(entry) {
         this.entries.push(entry);
-        if (CACHE_KINDS.has(entry.k) && "key" in entry) {
+        if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== undefined) {
             this.cacheMap.set(entry.key, entry);
         }
     }
