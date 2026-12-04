@@ -15,6 +15,7 @@ const USAGE = [
     "  export RUN_ID [--project PATH] [--format json|markdown] [--include-output]",
     "  publish RUN_ID --destination PATH [--project PATH] [--format json|markdown] [--include result|reports] [--attachment ID[:VERSION]] [--confirmation DIGEST]",
     "  prune-logs --project PATH --before DATE [--confirmation DIGEST]",
+    "  remote --help",
     "With no arguments, start the stdio MCP server.",
 ].join("\n");
 const STATUSES = new Set(["awaiting_confirmation", "running", "waiting_holes", "completed", "errored", "stopped", "superseded"]);
@@ -87,6 +88,14 @@ async function watch(engine, id, timeoutMs) {
 }
 export async function historyCli(argv, workspace, pluginRoot) {
     const [command, ...args] = argv;
+    if (command === "remote" || command === "remote-worker") {
+        const { remoteCli, remoteWorker } = await import("./remote.js");
+        if (command === "remote")
+            remoteCli(args);
+        else
+            await remoteWorker(pluginRoot);
+        return;
+    }
     if (command === "help" || command === "--help" || args.includes("--help")) {
         console.log(USAGE);
         return;
