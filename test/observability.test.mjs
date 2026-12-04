@@ -44,6 +44,51 @@ return "done";
   assert.deepEqual(restored.phasesTimeline.map((p) => [p.name, p.asks]), [["A", 2], ["B", 1]]);
 });
 
+test("a live chart projects reports by tag and survives a hole replay without duplicates", async () => {
+  const run = engine.createRun({ name: "live-chart", script: `
+await artifact.chart("perf", { title: "Latency", x: { field: "round" }, y: { field: "ms" } });
+report({ round: 1, ms: 20 }, "perf");
+await hole<void>("continue", "next point");
+report({ round: 2, ms: 10 }, "perf");
+return "done";
+` });
+  await run.startExecution();
+  assert.equal(run.meta.status, "waiting_holes", JSON.stringify(run.snapshot().error));
+  assert.deepEqual(run.snapshot().dashboards[0].points, [{ label: "1", value: 20 }]);
+  const filled = run.fillHole("continue", "return;");
+  assert.equal(filled.ok, true);
+  await waitFor(() => run.meta.status === "completed");
+  const chart = run.snapshot().dashboards[0];
+  assert.deepEqual(chart.points, [{ label: "1", value: 20 }, { label: "2", value: 10 }]);
+  assert.equal(run.journal.all().filter((e) => e.k === "report").length, 2);
+  assert.equal(run.journal.all().filter((e) => e.k === "chart").length, 1);
+  assert.deepEqual(new Engine(ws).getRun(run.id).snapshot().dashboards[0].points, chart.points);
+});
+
+test("reports before chart registration are projected and unrelated tags stay out", async () => {
+  const run = await execute(`
+report({ round: 1, value: 99 }, "other");
+report({ round: 2, value: 12 }, "series");
+await artifact.chart("series", { x: { field: "round" }, y: { field: "value" } });
+report({ round: 3, value: "invalid" }, "series");
+return 1;
+`);
+  const chart = run.snapshot().dashboards[0];
+  assert.deepEqual(chart.points, [{ label: "2", value: 12 }]);
+  assert.equal(chart.invalidItems, 1);
+  const artifact = run.snapshot().artifacts.find((a) => a.id === "series");
+  assert.match(fs.readFileSync(artifact.path, "utf8"), /\| 2 \| 12 \|/);
+});
+
+test("static chart points remain static when tagged reports arrive", async () => {
+  const run = await execute(`
+await artifact.chart("static", { points: [{ label: "baseline", value: 9 }] });
+report({ label: "not a point", value: 0 }, "static");
+return 1;
+`);
+  assert.deepEqual(run.snapshot().dashboards[0].points, [{ label: "baseline", value: 9 }]);
+});
+
 test("a phase with an outstanding ask is active while its sibling settles", async () => {
   const run = engine.createRun({ name: "in-flight", script: `phase("Work"); await agent("worker").ask("SLOW work"); return 1;` });
   const completion = run.startExecution();

@@ -6,6 +6,7 @@ import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource, spliceHoleFills } from "./transform.js";
 import { Journal } from "./journal.js";
 import { analyzePhases } from "./graph.js";
+import { Dashboards, renderChart } from "./dashboards.js";
 import * as world from "./world.js";
 import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate } from "./util.js";
@@ -136,6 +137,9 @@ export class WfRun {
     questionsPending = new Map();
     logTail = [];
     reports = [];
+    dashboards = new Dashboards();
+    reportIds = new Set();
+    reportCounts = new Map();
     artifacts = [];
     warnings = new Set();
     replayedAsks = 0;
@@ -178,6 +182,7 @@ export class WfRun {
         this.phaseStats = new Map();
         this.anonCounter = 0;
         this.phaseSeq = 0;
+        this.reportCounts.clear();
         this.replayedAsks = 0;
         activeExecutions.add(this);
         this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
@@ -385,13 +390,7 @@ export class WfRun {
                     this.logTail.splice(0, this.logTail.length - 400);
                 this.live(line);
             },
-            report: (item, tag) => {
-                this.journal.append({ k: "report", item, tag });
-                this.reports.push({ item, tag });
-                if (this.reports.length > 2000)
-                    this.reports.splice(0, this.reports.length - 2000);
-                this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
-            },
+            report: (item, tag, site) => this.recordReport(item, tag, site),
             agent: (name, opts) => this.makeAgent(name, opts),
             hole: (name, prompt) => this.makeHole(name, prompt, undefined),
             channel: (name) => this.makeChannel(name),
@@ -853,36 +852,60 @@ export class WfRun {
             }
         });
     }
-    artifactChart(id, spec, o) {
+    artifactChart(id, spec, options) {
         return this.facadeOp(`artifact.chart ${id}`, (resolve, reject) => {
             try {
-                if (!spec || !Array.isArray(spec.points)) {
-                    reject(new Error(`artifact.chart("${id}") needs points: [{ label, value }]`));
+                const changed = this.dashboards.define(id, spec, options);
+                const previous = this.artifacts.find((a) => a.id === id && a.kind === "chart");
+                if (!changed && previous) {
+                    resolve();
                     return;
                 }
-                const max = spec.points.reduce((m, p) => Math.max(m, Number(p.value) || 0), 0) || 1;
-                const bars = spec.points.map((p) => {
-                    const bar = "#".repeat(Math.max(0, Math.round((Number(p.value) / max) * 30)));
-                    return `| ${p.label} | ${p.value} | \`${bar}\` |`;
-                });
-                const content = [
-                    `# ${o?.title ?? spec.title ?? id}`,
-                    "",
-                    `| label | value | |`,
-                    `| --- | ---: | --- |`,
-                    ...bars,
-                ].join("\n");
-                const version = 1 + this.artifacts.filter((a) => a.id === id).length;
+                const version = Number(previous?.version ?? 0) + 1;
                 const file = path.join(this.dir, "artifacts", version > 1 ? `${id}.v${version}.md` : `${id}.md`);
                 fs.mkdirSync(path.dirname(file), { recursive: true });
-                fs.writeFileSync(file, content, "utf8");
-                this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: o?.title ?? spec.title, description: o?.description, primary: o?.primary, version });
+                const chart = this.dashboards.snapshots().find((d) => d.id === id);
+                fs.writeFileSync(file, renderChart(chart), "utf8");
+                this.journal.append({ k: "chart", id, spec, options });
+                this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version });
                 resolve();
             }
             catch (err) {
                 reject(errLike(err));
             }
         });
+    }
+    recordReport(item, tag, site = "") {
+        const occurrence = this.reportCounts.get(site) ?? 0;
+        this.reportCounts.set(site, occurrence + 1);
+        const id = site ? `${site}:${occurrence}` : newId("report");
+        if (this.reportIds.has(id))
+            return;
+        const encoded = JSON.stringify(item);
+        const value = encoded === undefined ? undefined : JSON.parse(encoded);
+        this.journal.append({ k: "report", id, item: value, tag });
+        this.reportIds.add(id);
+        this.reports.push({ item: value, tag });
+        if (this.reports.length > 2000)
+            this.reports.splice(0, this.reports.length - 2000);
+        for (const chartId of this.dashboards.report(id, value, tag))
+            this.refreshChart(chartId);
+        this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(value), 300)}`);
+        this.notify();
+    }
+    refreshChart(id) {
+        const artifact = this.artifacts.find((a) => a.id === id && a.kind === "chart");
+        const chart = this.dashboards.snapshots().find((d) => d.id === id);
+        if (!artifact || !chart)
+            return;
+        const version = Number(artifact.version);
+        const file = path.join(this.dir, "artifacts", version > 1 ? `${id}.v${version}.md` : `${id}.md`);
+        try {
+            fs.writeFileSync(file, renderChart(chart), "utf8");
+        }
+        catch (err) {
+            this.recordWarning(`Could not update chart ${id}: ${errLike(err).message}`);
+        }
     }
     recordArtifact(entry) {
         const prev = this.artifacts.filter((a) => a.id === entry.id);
@@ -920,9 +943,11 @@ export class WfRun {
         this.reports = [];
         this.artifacts = [];
         const filled = new Set();
-        for (const e of this.journal.all()) {
-            if (e.k === "hole_filled")
+        for (const [index, e] of this.journal.all().entries()) {
+            if (e.k === "hole_filled") {
                 filled.add(e.id);
+                this.holesPending.delete(e.id);
+            }
             else if (e.k === "hole_open" && !filled.has(e.id)) {
                 this.holesPending.set(e.id, { id: e.id, name: e.name, prompt: e.prompt });
             }
@@ -930,7 +955,13 @@ export class WfRun {
                 this.logTail.push(e.line);
             }
             else if (e.k === "report") {
+                const id = e.id ?? `legacy:${index}`;
+                this.reportIds.add(id);
                 this.reports.push({ item: e.item, tag: e.tag });
+                this.dashboards.report(id, e.item, e.tag);
+            }
+            else if (e.k === "chart") {
+                this.dashboards.define(e.id, e.spec, e.options);
             }
             else if (e.k === "artifact") {
                 this.artifacts = this.artifacts.filter((a) => a.id !== e.id);
@@ -998,6 +1029,7 @@ export class WfRun {
             log: this.logTail.slice(-30),
             reports: this.reports.slice(-20),
             artifacts: this.artifacts,
+            dashboards: this.dashboards.snapshots(),
             warnings: [...this.warnings],
             result: this.result,
             error: this.error,

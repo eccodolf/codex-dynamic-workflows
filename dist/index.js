@@ -14353,8 +14353,8 @@ ${lanes.join("\n")}
           if (other === void 0) return 1;
           return compareValues(this.major, other.major) || compareValues(this.minor, other.minor) || compareValues(this.patch, other.patch) || comparePrereleaseIdentifiers(this.prerelease, other.prerelease);
         }
-        increment(field) {
-          switch (field) {
+        increment(field2) {
+          switch (field2) {
             case "major":
               return new _Version2(this.major + 1, 0, 0);
             case "minor":
@@ -14362,7 +14362,7 @@ ${lanes.join("\n")}
             case "patch":
               return new _Version2(this.major, this.minor, this.patch + 1);
             default:
-              return Debug.assertNever(field);
+              return Debug.assertNever(field2);
           }
         }
         with(fields) {
@@ -63434,8 +63434,8 @@ ${lanes.join("\n")}
       var runtimeDependencyFields = ["dependencies", "peerDependencies", "optionalDependencies"];
       function getAllRuntimeDependencies(packageJson) {
         let result;
-        for (const field of runtimeDependencyFields) {
-          const deps = packageJson[field];
+        for (const field2 of runtimeDependencyFields) {
+          const deps = packageJson[field2];
           if (deps && typeof deps === "object") {
             result = concatenate(result, getOwnKeys(deps));
           }
@@ -223251,14 +223251,14 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     const shape = zod.def.shape;
     const propValues = {};
     for (const key in shape) {
-      const field = shape[key]._zod;
-      if (field.values) {
+      const field2 = shape[key]._zod;
+      if (field2.values) {
         if (!Object.prototype.hasOwnProperty.call(propValues, key)) {
           assignProp(propValues, key, /* @__PURE__ */ new Set());
         }
-        for (const v of field.values)
+        for (const v of field2.values)
           propValues[key].add(v);
-        if (field.optin !== void 0)
+        if (field2.optin !== void 0)
           propValues[key].add(void 0);
       }
     }
@@ -225957,8 +225957,8 @@ var objectProcessor = (schema, ctx2, _json, params) => {
   }
   const requiredKeys = [];
   for (const key of Object.keys(shape)) {
-    const field = def.shape[key];
-    if (ctx2.io === "input" ? inputOptin(field) === void 0 : field._zod.optout === void 0) {
+    const field2 = def.shape[key];
+    if (ctx2.io === "input" ? inputOptin(field2) === void 0 : field2._zod.optout === void 0) {
       requiredKeys.push(key);
     }
   }
@@ -230681,7 +230681,7 @@ declare const artifact: {
   file(id: string, path: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
   markdown(id: string, content: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
   /** One row per point; rendered as a markdown table with ASCII bars. */
-  chart(id: string, spec: { title?: string; points: { label: string; value: number }[] }, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
+  chart(id: string, spec: { title?: string; points: { label: string; value: number }[] } | { title?: string; x: { field: string; label?: string }; y: { field: string; label?: string }; type?: "line" | "bar"; maxPoints?: number }, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
 };
 declare const run: { id: string; resumedFrom?: string };
 declare const args: Record<string, unknown>;
@@ -231591,6 +231591,113 @@ var Journal = class {
     }
   }
 };
+
+// dist/dashboards.js
+var Dashboards = class {
+  definitions = /* @__PURE__ */ new Map();
+  history = /* @__PURE__ */ new Map();
+  seen = /* @__PURE__ */ new Set();
+  define(id, input, options = {}) {
+    if (!/^[\w-][\w.-]{0,63}$/.test(id) || id === "." || id === "..")
+      throw new Error("Chart id must be a file-safe identifier (1\u201364 characters).");
+    if (!input || typeof input !== "object")
+      throw new Error("A chart needs static points or x/y field definitions.");
+    const spec = JSON.parse(JSON.stringify(input));
+    const prev = this.definitions.get(id);
+    if (prev && JSON.stringify([prev.spec, prev.options]) === JSON.stringify([spec, options]))
+      return false;
+    const isStatic = "points" in spec;
+    let points = [];
+    let limit = 2e3;
+    if (isStatic) {
+      if (!Array.isArray(spec.points) || spec.points.some((p) => !p || typeof p.label !== "string" || !Number.isFinite(p.value)))
+        throw new Error("Chart points must be [{ label: string, value: finite number }].");
+      points = spec.points.map((p) => ({ label: p.label, value: p.value }));
+    } else {
+      validateAxis(spec.x);
+      validateAxis(spec.y);
+      limit = spec.maxPoints ?? 2e3;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1e4)
+        throw new Error("Chart maxPoints must be an integer between 1 and 10000.");
+      if (spec.type !== void 0 && spec.type !== "line" && spec.type !== "bar")
+        throw new Error("Chart type must be line or bar.");
+    }
+    const dashboard = {
+      id,
+      title: options.title ?? spec.title ?? id,
+      mode: isStatic ? "static" : "stream",
+      type: isStatic ? "bar" : spec.type ?? "line",
+      xLabel: isStatic ? "label" : spec.x.label ?? spec.x.field,
+      yLabel: isStatic ? "value" : spec.y.label ?? spec.y.field,
+      points,
+      invalidItems: 0,
+      revision: 1
+    };
+    const definition = { spec: JSON.parse(JSON.stringify(spec)), options: { ...options }, dashboard, limit };
+    if (!isStatic)
+      for (const item of this.history.get(id) ?? [])
+        this.project(definition, item);
+    this.definitions.set(id, definition);
+    return true;
+  }
+  /** Returns the ids whose materialized charts changed. The report is retained even if its chart is declared later. */
+  report(eventId, item, tag) {
+    if (this.seen.has(eventId))
+      return [];
+    this.seen.add(eventId);
+    if (tag === void 0)
+      return [];
+    const items = this.history.get(tag) ?? [];
+    items.push(item);
+    this.history.set(tag, items);
+    const definition = this.definitions.get(tag);
+    if (!definition || definition.dashboard.mode === "static")
+      return [];
+    this.project(definition, item);
+    return [tag];
+  }
+  snapshots() {
+    return [...this.definitions.values()].map((d) => ({ ...d.dashboard, points: d.dashboard.points.map((p) => ({ ...p })) }));
+  }
+  project(d, item) {
+    if ("points" in d.spec)
+      return;
+    const x = field(item, d.spec.x.field);
+    const y = field(item, d.spec.y.field);
+    if (typeof x !== "string" && typeof x !== "number" || typeof x === "number" && !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+      d.dashboard.invalidItems++;
+    } else {
+      d.dashboard.points.push({ label: String(x), value: y });
+      if (d.dashboard.points.length > d.limit)
+        d.dashboard.points.splice(0, d.dashboard.points.length - d.limit);
+    }
+    d.dashboard.revision++;
+  }
+};
+function validateAxis(axis) {
+  if (!axis || typeof axis.field !== "string" || !/^[\w]+(?:\.[\w]+)*$/.test(axis.field) || axis.field.split(".").some((k) => ["__proto__", "constructor", "prototype"].includes(k)))
+    throw new Error("A chart axis needs a safe, non-empty field path.");
+}
+function field(item, key) {
+  let value = item;
+  for (const part of key.split(".")) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, part))
+      return void 0;
+    value = value[part];
+  }
+  return value;
+}
+function renderChart(chart) {
+  const escape3 = (s) => s.replace(/\|/g, "\\|").replace(/[\r\n]/g, " ");
+  const max = chart.points.reduce((m, p) => Math.max(m, Math.abs(p.value)), 0) || 1;
+  return [
+    `# ${escape3(chart.title)}`,
+    "",
+    `| ${escape3(chart.xLabel)} | ${escape3(chart.yLabel)} | |`,
+    "| --- | ---: | --- |",
+    ...chart.points.map((p) => `| ${escape3(p.label)} | ${p.value} | \`${"#".repeat(Math.round(Math.abs(p.value) / max * 30))}\` |`)
+  ].join("\n");
+}
 
 // dist/world.js
 var import_cross_spawn = __toESM(require_cross_spawn(), 1);
@@ -234040,6 +234147,9 @@ var WfRun = class _WfRun {
   questionsPending = /* @__PURE__ */ new Map();
   logTail = [];
   reports = [];
+  dashboards = new Dashboards();
+  reportIds = /* @__PURE__ */ new Set();
+  reportCounts = /* @__PURE__ */ new Map();
   artifacts = [];
   warnings = /* @__PURE__ */ new Set();
   replayedAsks = 0;
@@ -234082,6 +234192,7 @@ var WfRun = class _WfRun {
     this.phaseStats = /* @__PURE__ */ new Map();
     this.anonCounter = 0;
     this.phaseSeq = 0;
+    this.reportCounts.clear();
     this.replayedAsks = 0;
     activeExecutions.add(this);
     this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
@@ -234277,13 +234388,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           this.logTail.splice(0, this.logTail.length - 400);
         this.live(line);
       },
-      report: (item, tag) => {
-        this.journal.append({ k: "report", item, tag });
-        this.reports.push({ item, tag });
-        if (this.reports.length > 2e3)
-          this.reports.splice(0, this.reports.length - 2e3);
-        this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
-      },
+      report: (item, tag, site) => this.recordReport(item, tag, site),
       agent: (name, opts) => this.makeAgent(name, opts),
       hole: (name, prompt) => this.makeHole(name, prompt, void 0),
       channel: (name) => this.makeChannel(name),
@@ -234721,35 +234826,58 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       }
     });
   }
-  artifactChart(id, spec, o) {
+  artifactChart(id, spec, options) {
     return this.facadeOp(`artifact.chart ${id}`, (resolve4, reject) => {
       try {
-        if (!spec || !Array.isArray(spec.points)) {
-          reject(new Error(`artifact.chart("${id}") needs points: [{ label, value }]`));
+        const changed = this.dashboards.define(id, spec, options);
+        const previous = this.artifacts.find((a) => a.id === id && a.kind === "chart");
+        if (!changed && previous) {
+          resolve4();
           return;
         }
-        const max = spec.points.reduce((m, p) => Math.max(m, Number(p.value) || 0), 0) || 1;
-        const bars = spec.points.map((p) => {
-          const bar = "#".repeat(Math.max(0, Math.round(Number(p.value) / max * 30)));
-          return `| ${p.label} | ${p.value} | \`${bar}\` |`;
-        });
-        const content = [
-          `# ${o?.title ?? spec.title ?? id}`,
-          "",
-          `| label | value | |`,
-          `| --- | ---: | --- |`,
-          ...bars
-        ].join("\n");
-        const version2 = 1 + this.artifacts.filter((a) => a.id === id).length;
+        const version2 = Number(previous?.version ?? 0) + 1;
         const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
         fs5.mkdirSync(path6.dirname(file), { recursive: true });
-        fs5.writeFileSync(file, content, "utf8");
-        this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: o?.title ?? spec.title, description: o?.description, primary: o?.primary, version: version2 });
+        const chart = this.dashboards.snapshots().find((d) => d.id === id);
+        fs5.writeFileSync(file, renderChart(chart), "utf8");
+        this.journal.append({ k: "chart", id, spec, options });
+        this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version: version2 });
         resolve4();
       } catch (err) {
         reject(errLike(err));
       }
     });
+  }
+  recordReport(item, tag, site = "") {
+    const occurrence = this.reportCounts.get(site) ?? 0;
+    this.reportCounts.set(site, occurrence + 1);
+    const id = site ? `${site}:${occurrence}` : newId("report");
+    if (this.reportIds.has(id))
+      return;
+    const encoded = JSON.stringify(item);
+    const value = encoded === void 0 ? void 0 : JSON.parse(encoded);
+    this.journal.append({ k: "report", id, item: value, tag });
+    this.reportIds.add(id);
+    this.reports.push({ item: value, tag });
+    if (this.reports.length > 2e3)
+      this.reports.splice(0, this.reports.length - 2e3);
+    for (const chartId of this.dashboards.report(id, value, tag))
+      this.refreshChart(chartId);
+    this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(value), 300)}`);
+    this.notify();
+  }
+  refreshChart(id) {
+    const artifact = this.artifacts.find((a) => a.id === id && a.kind === "chart");
+    const chart = this.dashboards.snapshots().find((d) => d.id === id);
+    if (!artifact || !chart)
+      return;
+    const version2 = Number(artifact.version);
+    const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
+    try {
+      fs5.writeFileSync(file, renderChart(chart), "utf8");
+    } catch (err) {
+      this.recordWarning(`Could not update chart ${id}: ${errLike(err).message}`);
+    }
   }
   recordArtifact(entry) {
     const prev = this.artifacts.filter((a) => a.id === entry.id);
@@ -234787,15 +234915,21 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.reports = [];
     this.artifacts = [];
     const filled = /* @__PURE__ */ new Set();
-    for (const e of this.journal.all()) {
-      if (e.k === "hole_filled")
+    for (const [index, e] of this.journal.all().entries()) {
+      if (e.k === "hole_filled") {
         filled.add(e.id);
-      else if (e.k === "hole_open" && !filled.has(e.id)) {
+        this.holesPending.delete(e.id);
+      } else if (e.k === "hole_open" && !filled.has(e.id)) {
         this.holesPending.set(e.id, { id: e.id, name: e.name, prompt: e.prompt });
       } else if (e.k === "log") {
         this.logTail.push(e.line);
       } else if (e.k === "report") {
+        const id = e.id ?? `legacy:${index}`;
+        this.reportIds.add(id);
         this.reports.push({ item: e.item, tag: e.tag });
+        this.dashboards.report(id, e.item, e.tag);
+      } else if (e.k === "chart") {
+        this.dashboards.define(e.id, e.spec, e.options);
       } else if (e.k === "artifact") {
         this.artifacts = this.artifacts.filter((a) => a.id !== e.id);
         this.artifacts.push({ id: e.id, kind: e.kind, path: e.path, title: e.title, description: e.description, primary: e.primary, version: e.version });
@@ -234858,6 +234992,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       log: this.logTail.slice(-30),
       reports: this.reports.slice(-20),
       artifacts: this.artifacts,
+      dashboards: this.dashboards.snapshots(),
       warnings: [...this.warnings],
       result: this.result,
       error: this.error,
@@ -234899,8 +235034,8 @@ function matchesShape(value, shape) {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return false;
   const obj = value;
-  for (const field of shape.required) {
-    if (obj[field] === void 0)
+  for (const field2 of shape.required) {
+    if (obj[field2] === void 0)
       return false;
   }
   for (const key of Object.keys(obj)) {

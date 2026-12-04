@@ -1,3 +1,4 @@
+import type { ChartSpec, ChartOptions } from "./dashboards.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -14,9 +15,10 @@ export type JournalEntry =
   | { k: "grep"; key: string; pattern: string; glob: string; result: string[] }
   | { k: "git"; key: string; base?: string; result: string[] }
   | { k: "log"; line: string }
-  | { k: "report"; item: unknown; tag?: string }
+  | { k: "report"; id?: string; item: unknown; tag?: string }
+  | { k: "chart"; id: string; spec: ChartSpec; options?: ChartOptions }
   | { k: "phase"; name: string; seq: number }
-  | { k: "artifact"; id: string; kind: "file" | "markdown"; path?: string; title?: string; description?: string; primary?: boolean; version: number }
+  | { k: "artifact"; id: string; kind: "file" | "markdown" | "chart"; path?: string; title?: string; description?: string; primary?: boolean; version: number }
   | { k: "hole_open"; id: string; name: string; prompt: string }
   | { k: "hole_filled"; id: string; name: string }
   | { k: "question"; id: string; agent: string; question: string; evidence?: string; key?: string }

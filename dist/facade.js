@@ -52,7 +52,7 @@ declare const artifact: {
   file(id: string, path: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
   markdown(id: string, content: string, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
   /** One row per point; rendered as a markdown table with ASCII bars. */
-  chart(id: string, spec: { title?: string; points: { label: string; value: number }[] }, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
+  chart(id: string, spec: { title?: string; points: { label: string; value: number }[] } | { title?: string; x: { field: string; label?: string }; y: { field: string; label?: string }; type?: "line" | "bar"; maxPoints?: number }, opts?: { title?: string; description?: string; primary?: boolean }): Promise<void>;
 };
 declare const run: { id: string; resumedFrom?: string };
 declare const args: Record<string, unknown>;
