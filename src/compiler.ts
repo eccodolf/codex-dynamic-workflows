@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { facadeSource, type FacadeMode } from "./facade.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
+import { buildResultSchema, type ResultContract } from "./result-schema.js";
 
 export interface Diagnostic {
   file: string;
@@ -29,8 +30,12 @@ export interface CompileResult {
   /** Literal world.run command names — the allowlist the user confirms. */
   commands: string[];
   holes: HoleSite[];
+  /** Live lexical bindings at each unfilled hole call position. */
+  holeBindings: Record<number, string[]>;
   /** Rendered source text for every named type, including transitive references. */
   typeText: Record<string, string>;
+  /** Runtime contract and stable digest, indexed by the exact ask type argument. */
+  resultSchemas: Record<string, ResultContract>;
   /** Every model id the script names: agent({ model }) literals and model() table values. */
   models: string[];
   /** Field shape of interface types, for runtime validation of typed ask results. */
@@ -104,6 +109,9 @@ export function compileWorkflow(
     }
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       diag(node, "dynamic import is not allowed in a workflow script");
+    }
+    if (ts.isIdentifier(node) && node.text === "__wfCheckLoop") {
+      diag(node, "`__wfCheckLoop` is reserved for the workflow runtime");
     }
     if (ts.isIdentifier(node) && !isNamePosition(node)) {
       const name = node.text;
@@ -300,7 +308,7 @@ export function compileWorkflow(
   }
 
   // ---- render every used type with its transitive references ----
-  const typeText: Record<string, string> = {};
+  const typeText = Object.create(null) as Record<string, string>;
   for (const used of typeUses) {
     typeText[used] = renderType(used, typeDecls, typeCheckerNames);
   }
@@ -308,6 +316,62 @@ export function compileWorkflow(
   for (const used of typeUses) {
     const shape = typeShapes.get(used);
     if (shape) typeShape[used] = shape;
+  }
+
+  const holeBindings: Record<number, string[]> = {};
+  const resultSchemas = Object.create(null) as Record<string, ResultContract>;
+  const canBuildContracts = !diagnostics.some((diagnostic) => diagnostic.category === "error");
+  if (mode === "run") {
+    const checkedSource = program.getSourceFile("/__wf_script__.ts")!;
+    const checker = program.getTypeChecker();
+    checkedSource.forEachChild(collectRuntimeMetadata);
+
+    function collectRuntimeMetadata(node: ts.Node): void {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "hole" &&
+          node.arguments.length === 2 &&
+          checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+        const bindings = checker.getSymbolsInScope(node, ts.SymbolFlags.Value)
+          .filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration) =>
+            declaration.getSourceFile() === checkedSource && declaration.getStart(checkedSource) >= WRAP_PREFIX.length))
+          .map((symbol) => symbol.getName());
+        holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
+      }
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "agent" &&
+          checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+        const persona = node.arguments[1];
+        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+          diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
+        }
+      }
+      if (canBuildContracts && ts.isCallExpression(node) && node.typeArguments?.length === 1 &&
+          ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
+          checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+        const argument = node.typeArguments[0]!;
+        const name = argument.getText(checkedSource);
+        try {
+          const contract = buildResultSchema(checker, checker.getTypeFromTypeNode(argument), argument);
+          if (resultSchemas[name] && resultSchemas[name].digest !== contract.digest) {
+            diag(argument, `ask<${name}> refers to different result contracts. Give the contracts distinct type names.`);
+          } else {
+            resultSchemas[name] = contract;
+            if (typeText[name] === undefined) {
+              if (ts.isTypeReferenceNode(argument)) {
+                const seen = new Set<string>();
+                const referenced = [...new Set(matchIdentifiers(name))]
+                  .filter((id) => typeCheckerNames.has(id))
+                  .map((id) => renderType(id, typeDecls, typeCheckerNames, seen));
+                typeText[name] = [...referenced.filter(Boolean), `type WorkflowResult = ${name};`].join("\n\n");
+              } else {
+                typeText[name] = name;
+              }
+            }
+          }
+        } catch (error) {
+          diag(argument, `ask<${name}>: ${(error as Error).message}`);
+        }
+      }
+      node.forEachChild(collectRuntimeMetadata);
+    }
   }
 
   const phaseGraph = analyzePhases(source).graph;
@@ -323,13 +387,17 @@ export function compileWorkflow(
     agentNames: [...new Set(agentNames)],
     commands: [...new Set(commands)],
     holes,
+    holeBindings,
     typeText,
+    resultSchemas,
     typeShape,
     models: [...models].sort(),
   };
 
   function diag(n: ts.Node, message: string): void {
-    const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+    const nodeSource = n.getSourceFile();
+    const offset = nodeSource === sf ? 0 : WRAP_PREFIX.length;
+    const lc = sf.getLineAndCharacterOfPosition(n.getStart(nodeSource) - offset);
     diagnostics.push({ file: scriptPath, line: lc.line + 1, col: lc.character + 1, message, category: "error" });
   }
 }
@@ -354,7 +422,7 @@ function collectTypeDeclarations(
         }
       }
       shapes.set(node.name.text, { required, optional });
-    } else if (ts.isTypeAliasDeclaration(node) && node.name.text) {
+    } else if ((ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node)) && node.name.text) {
       out.set(node.name.text, source.slice(node.getStart(sf), node.end));
       names.add(node.name.text);
     }

@@ -1,10 +1,14 @@
 export function startPanel(environment) {
   'use strict';
-  const { document, window, location, navigator, fetch, EventSource, URLSearchParams, Intl, Date, AbortSignal, setInterval, clearInterval } = environment || globalThis;
+  const { document, window, location, navigator, fetch, EventSource, URLSearchParams, URL, Blob, Intl, Date, AbortSignal, setTimeout, setInterval, clearInterval } = environment || globalThis;
   const $ = (id) => document.getElementById(id);
   const number = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(n || 0);
   const states = { pending:'ожидает', active:'в работе', settled:'нет активных операций', waiting:'нужно продолжение', stopped:'остановлена' };
   const statuses = { awaiting_confirmation:'Нужно подтверждение', running:'Выполняется', waiting_holes:'Ожидает продолжения', completed:'Завершён', errored:'Ошибка', stopped:'Остановлен', superseded:'Заменён' };
+  const executionNames = {
+    local: 'Работает в этой MCP-сессии', other_session: 'Работает в другой MCP-сессии',
+    interrupted: 'Прерван', idle: 'Нет активного исполнения', unknown: 'Нет подтверждения',
+  };
   const kinds = { data:'данные', control:'ожидание', stream:'поток', loop:'повтор' };
   const el = (tag, text, className) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; };
   const svg = (tag, attrs, text) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k,v] of Object.entries(attrs || {})) n.setAttribute(k,String(v)); if (text !== undefined) n.textContent = text; return n; };
@@ -18,27 +22,77 @@ export function startPanel(environment) {
   const outputGroups = { message:['message'], command:['command','stdout'], stderr:['stderr','warning','error'], result:['result'], tool:['file_change','tool','plan'], lifecycle:['lifecycle','session','turn','usage'] };
   let last, displayed, paused = false, selected = '', stream, online = false;
   let pendingConnection, clock;
-  let selectedAsk = '', phaseFilter = '', graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
+  let historyAttempt = 0, historyCursor, historyFilters, recoveryPrompt = '';
+  let savedAttempt = 0, currentTemplate;
+  const savedFields = new Map();
+  let selectedAsk = '', phaseFilter = '', linkedAgent = '', firstView = true, graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
   let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
   let outputLoaded = false, outputTruncated = false, outputFailure = '', following = true;
   const outputIds = new Set(), agentRows = new Map();
   const params = new URLSearchParams(location.hash.slice(1));
   const run = params.get('run'), token = params.get('token');
-  const endpoint = (route) => route + '?' + new URLSearchParams({ run, token });
+  const endpoint = (route, params) => route + '?' + new URLSearchParams({ run, token, ...params });
+  const runLink = (id, view) => '/#' + new URLSearchParams({run: id, token, ...view});
+  function setDetailLink(id, href) {
+    const link = $(id);
+    link.hidden = !href;
+    if (href && link.getAttribute('href') !== href) link.href = href;
+    else if (!href) link.removeAttribute('href');
+  }
   function notice(message) { $('notice').hidden = !message; text('notice-text', message || ''); }
+  function visibleExecution(s) {
+    if (!online && (s.status === 'running' || s.status === 'waiting_holes')) return 'unknown';
+    if (s.status === 'waiting_holes' && s.execution === 'interrupted') return 'idle';
+    return s.execution || (s.status === 'running' ? (s.monitor?.owned ? 'local' : 'unknown') : 'idle');
+  }
   function runStatus(s) {
     if (s.status !== 'running') return statuses[s.status] || s.status;
-    if (!online || !s.monitor?.owned) return 'Нет подтверждения';
+    const execution = visibleExecution(s);
+    if (execution !== 'local') return executionNames[execution] || executionNames.unknown;
     if (!s.questions?.length) return statuses.running;
-    return s.monitor.agents?.some((item) => workingStates.has(item.state)) ? 'Выполняется · нужен ответ' : 'Нужен ответ';
+    return s.monitor?.agents?.some((item) => workingStates.has(item.state)) ? 'Выполняется · нужен ответ' : 'Нужен ответ';
+  }
+  function drawExecution(s) {
+    const execution = visibleExecution(s);
+    text('execution-label', executionNames[execution] || executionNames.unknown);
+    $('run-execution').hidden = false;
+    let message = '';
+    let prompt = '';
+    if (s.readOnly) message = 'Историческая запись доступна для просмотра.';
+    else if (execution === 'other_session') message = 'Управляйте запуском в сессии Codex, которая его выполняет.';
+    else if (execution === 'unknown') message = 'Связь с исполнением не подтверждена. Проверьте запуск в Codex.';
+    else if (execution === 'interrupted' || (s.status === 'stopped' && !s.stopReason?.startsWith('budget_exceeded'))) {
+      message = 'В Codex можно возобновить этот запуск с сохранённых шагов.';
+      prompt = 'Проверь состояние запуска ' + s.id + ' и дождись моего подтверждения перед workflow_resume.';
+    } else if (s.status === 'awaiting_confirmation') {
+      message = 'Подтвердите план запуска в Codex.';
+      prompt = 'Покажи план запуска ' + s.id + ' и дождись моего подтверждения перед workflow_start.';
+    } else if (s.status === 'errored' || s.stopReason?.startsWith('budget_exceeded')) {
+      message = 'Подготовьте изменение запуска в Codex.';
+      prompt = 'Покажи причину завершения запуска ' + s.id + ', подготовь workflow_amend и дождись подтверждения.';
+    }
+    $('run-action').hidden = !message;
+    text('run-action', message);
+    $('run-action-copy').hidden = !prompt;
+    if (recoveryPrompt !== prompt) {
+      recoveryPrompt = prompt;
+      text('run-action-feedback', '');
+    }
   }
   function connection(message, offline) {
+    const wasOnline = online;
     online = !offline; text('connection', message); $('connection').classList.toggle('offline', !!offline);
-    if (displayed) { text('run-status',runStatus(displayed)); drawAgents(displayed); }
+    if (displayed && wasOnline !== online) {
+      text('run-status',runStatus(displayed)); drawAgents(displayed); drawExecution(displayed);
+    }
   }
   function list(id, values) { $(id).replaceChildren(...values.map((v) => el('li',v))); }
   function detail(graph) {
-    const n = graph.nodes.find((v) => v.id === selected);
+    const n = (graph.nodes || []).find((v) => v.id === selected);
+    setDetailLink('phase-permalink', n && runLink(run, { phase: n.id }));
+    const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id) : [];
+    $('phase-instances').hidden = !visits.length;
+    list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
     if (!n) { text('phase-detail','Выберите узел, чтобы увидеть его связи и число операций.'); return; }
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
     text('phase-detail', n.label + ' — ' + (states[n.state] || n.state) + '; ask: ' + number(n.asks) + '; команды: ' + number(n.worldRuns) + (inputs.length ? '; зависит от: ' + inputs.join(', ') : '; входящих зависимостей нет'));
@@ -47,7 +101,7 @@ export function startPanel(environment) {
     const target = $('graph'), nodes = graph.nodes || [], edges = graph.edges || [];
     const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute('data-phase') : null;
     text('phase-count',number(nodes.length) + ' фаз · ' + number(edges.length) + ' связей');
-    if (!nodes.length) { target.replaceChildren(el('p','В скрипте пока нет phase(). Добавьте маркеры, чтобы увидеть граф.','empty')); list('edges',[]); list('graph-warnings',[]); return; }
+    if (!nodes.length) { target.replaceChildren(el('p','В скрипте пока нет phase(). Добавьте маркеры, чтобы увидеть граф.','empty')); list('edges',[]); list('graph-warnings',[]); detail(graph); return; }
     const ids = new Set(nodes.map((n) => n.id)), rank = new Map(nodes.map((n) => [n.id,0])), degree = new Map(nodes.map((n) => [n.id,0]));
     const forward = edges.filter((e) => e.kind !== 'loop' && e.from !== e.to && ids.has(e.from) && ids.has(e.to));
     for (const e of forward) degree.set(e.to, degree.get(e.to) + 1);
@@ -87,18 +141,20 @@ export function startPanel(environment) {
     const points=chart.points||[]; if(points.length)top.append(el('span',number(points[points.length-1].value),'latest'));card.append(top);
     if(!points.length){card.append(el('p','Ожидание точек. Публикуйте report(item, '+JSON.stringify(chart.id)+') с полями осей.','empty'));return card;}
     const plot=svg('svg',{viewBox:'0 0 680 230',class:'chart-svg',role:'img','aria-label':chart.title+': '+points.length+' точек; последняя '+points[points.length-1].label+' = '+points[points.length-1].value});
-    const low=Math.min(0,...points.map((p)=>p.value)),high=Math.max(0,...points.map((p)=>p.value)),span=(high-low)||1;
-    const x=(i)=>58+(points.length===1?280:i/(points.length-1)*590), y=(v)=>185-(v-low)/span*160;
+    const isBar=chart.type==='bar',shown=isBar?points.slice(-200):points;
+    const values=shown.map((p)=>p.value);
+    const low=Math.min(0,...values),high=Math.max(0,...values),span=(high-low)||1;
+    const x=(i)=>58+(shown.length===1?280:i/(shown.length-1)*590), y=(v)=>185-(v-low)/span*160;
     for(let i=0;i<3;i++){const v=low+span*i/2,py=y(v);plot.append(svg('line',{x1:55,x2:652,y1:py,y2:py,class:'grid'}),svg('text',{x:48,y:py+4,'text-anchor':'end'},number(v)));}
-    if(chart.type==='bar') {
-      const shown=points.slice(-200),step=590/shown.length;
+    if(isBar) {
+      const step=590/shown.length;
       for(let i=0;i<shown.length;i++){const p=shown[i],r=svg('rect',{x:58+i*step,y:Math.min(y(p.value),y(0)),width:Math.max(1,step-4),height:Math.max(1,Math.abs(y(p.value)-y(0))),class:'bar'});r.append(svg('title',{},p.label+': '+p.value));plot.append(r);}
     } else {
-      plot.append(svg('polyline',{points:points.map((p,i)=>x(i)+','+y(p.value)).join(' '),class:'series'}));
-      plot.append(svg('circle',{cx:x(points.length-1),cy:y(points[points.length-1].value),r:4,class:'dot'}));
+      plot.append(svg('polyline',{points:shown.map((p,i)=>x(i)+','+y(p.value)).join(' '),class:'series'}));
+      plot.append(svg('circle',{cx:x(shown.length-1),cy:y(shown[shown.length-1].value),r:4,class:'dot'}));
     }
-    plot.append(svg('text',{x:58,y:209},String(points[0].label).slice(0,32)),svg('text',{x:652,y:209,'text-anchor':'end'},String(points[points.length-1].label).slice(0,32)));
-    card.append(plot,el('p',chart.xLabel+' / '+chart.yLabel+' · '+number(points.length)+' точек'+(chart.type==='bar'&&points.length>200?' · последние 200 на графике':''),'chart-caption'));
+    plot.append(svg('text',{x:58,y:209},String(shown[0].label).slice(0,32)),svg('text',{x:652,y:209,'text-anchor':'end'},String(shown[shown.length-1].label).slice(0,32)));
+    card.append(plot,el('p',chart.xLabel+' / '+chart.yLabel+' · '+number(points.length)+' точек'+(shown.length<points.length?' · последние 200 на графике':''),'chart-caption'));
     const details=el('details');details.append(el('summary','Посмотреть значения'));
     const table=el('table');const head=el('thead'),tr=el('tr');tr.append(el('th',chart.xLabel),el('th',chart.yLabel));head.append(tr);const body=el('tbody');
     for(const p of points.slice(-100)){const row=el('tr');row.append(el('td',p.label),el('td',number(p.value)));body.append(row);}table.append(head,body);details.append(table);card.append(details);
@@ -108,7 +164,10 @@ export function startPanel(environment) {
   function age(start, end) {
     const from=Date.parse(start),to=end?Date.parse(end):Date.now();
     if(!Number.isFinite(from)||!Number.isFinite(to))return 'время неизвестно';
-    const seconds=Math.max(0,Math.floor((to-from)/1000));
+    return elapsedTime(to-from);
+  }
+  function elapsedTime(milliseconds) {
+    const seconds=Math.max(0,Math.floor(milliseconds/1000));
     return seconds<60?seconds+' с':seconds<3600?Math.floor(seconds/60)+' мин '+seconds%60+' с':Math.floor(seconds/3600)+' ч '+Math.floor(seconds%3600/60)+' мин';
   }
   function effectiveState(item) {
@@ -129,6 +188,11 @@ export function startPanel(environment) {
     const item=(displayed?.monitor?.agents||[]).find((a)=>a.id===selectedAsk);
     text('output-title',item?item.agent+' · запрос #'+item.seq:'Публичный вывод · все агенты');
     $('agent-output-link').hidden = !item;
+    $('detail-links').hidden = !item;
+    setDetailLink('ask-permalink', item && runLink(run, { ask: item.id }));
+    setDetailLink('agent-permalink', item && runLink(run, { agent: item.agent }));
+    const phase = item && displayed?.phaseGraph?.nodes?.find((node) => node.id === item.phase);
+    setDetailLink('agent-phase-link', phase && runLink(run, { phase: phase.id, ask: item.id }));
     $('all-agents').setAttribute('aria-pressed',String(!selectedAsk));
     if(!item){text('agent-detail','Сообщения, команды и результаты запросов. Тишина сама по себе не означает ошибку.');return;}
     if(item.history==='saved_result'){text('agent-detail','Сохранённый ответ из журнала. Исторический поток и время запуска недоступны.');return;}
@@ -156,7 +220,7 @@ export function startPanel(environment) {
     if(monitor.storageError)notes.push('Ошибка записи телеметрии: '+monitor.storageError+' Работа агента от этого не останавливается.');
     text('monitor-note',notes.join(' ')||'Публичные события CLI появляются по мере готовности, не обязательно по токенам.');
     const query=$('agent-search').value.trim().toLocaleLowerCase('ru-RU');
-    const matching=agents.filter((a)=>(!phaseFilter||a.phase===phaseFilter)&&(!query||(a.agent+' '+(a.phase||'')).toLocaleLowerCase('ru-RU').includes(query)));
+    const matching=agents.filter((a)=>(!phaseFilter||a.phase===phaseFilter)&&(!linkedAgent||a.agent===linkedAgent)&&(!query||(a.agent+' '+(a.phase||'')).toLocaleLowerCase('ru-RU').includes(query)));
     const byStatus = { all: matching, waiting_question: [], errored: [], active: [] };
     for (const item of matching) {
       const state = effectiveState(item);
@@ -168,6 +232,7 @@ export function startPanel(environment) {
       if (option.textContent !== caption) option.textContent = caption;
     }
     const shown = byStatus[stateFilter.value] || matching;
+    text('agent-visibility', 'Показано ' + number(shown.length) + ' из ' + number(agents.length) + ' запросов');
     $('agent-phase-clear').hidden=!phaseFilter;
     text('agent-phase-clear',phaseFilter?'Фаза: '+phaseFilter+' · сбросить':'Сбросить фильтр фазы');
     const ids=new Set(agents.map((a)=>a.id));for(const id of agentRows.keys())if(!ids.has(id))agentRows.delete(id);
@@ -210,7 +275,10 @@ export function startPanel(environment) {
     const shown=matching.slice(-1000),target=$('output'),scroll=target.scrollTop;
     const value=shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
     if(target.textContent!==value){target.textContent=value;target.scrollTop=following?target.scrollHeight:scroll;}
-    text('output-status',outputFailure||((paused?'Отображение на паузе. Исполнение не остановлено. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+number(shown.length)+' событий'+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
+    const counts = needle || kind !== 'all'
+      ? 'Найдено ' + number(matching.length) + ' из ' + number(outputRecords.length) + ' сохранённых событий'
+      : number(shown.length) + ' событий';
+    text('output-status',outputFailure||((paused?'Отображение на паузе. Исполнение не остановлено. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
   }
   async function loadOutput() {
     const epoch=outputEpoch,targetCursor=wantedCursor;
@@ -228,7 +296,7 @@ export function startPanel(environment) {
         while(outputRecords.length>2000||chars>1024*1024){const removed=outputRecords.shift();chars-=removed.text.length;outputIds.delete(removed.id);outputTruncated=true;}
         outputCursor=payload.nextCursor;outputLoaded=true;outputTruncated ||= !!payload.truncated;more=!!payload.hasMore;pages++;drawOutput();
       }while(more&&pages<10&&epoch===outputEpoch&&!paused);
-    }catch(error){if(epoch===outputEpoch){outputFailure='Не удалось обновить вывод: '+error.message;drawOutput();}}
+    }catch(error){if(epoch===outputEpoch&&!paused){outputFailure='Не удалось обновить вывод: '+error.message;drawOutput();}}
     finally{
       if(loadingEpoch===epoch)loadingEpoch=undefined;
       if(epoch===outputEpoch&&!paused&&!outputFailure&&wantedCursor>targetCursor&&outputCursor<wantedCursor)void loadOutput();
@@ -237,6 +305,13 @@ export function startPanel(environment) {
   function valueText(value) {
     const result=typeof value==='string'?value:JSON.stringify(value,null,2)??String(value);
     return result.length>20000?result.slice(0,20000)+'\n… [Сокращено для просмотра]':result;
+  }
+  function defineValues(target, values) {
+    target.replaceChildren(...values.map(([label, value]) => {
+      const row = el('div');
+      row.append(el('dt', label), el('dd', value));
+      return row;
+    }));
   }
   function drawOverview(s) {
     const canContinue = s.status === 'running' || s.status === 'waiting_holes';
@@ -248,12 +323,20 @@ export function startPanel(environment) {
     $('pending-actions').hidden = !pending;
     $('run-error').hidden = !failed;
     $('run-completed').hidden = !completed;
+    $('save-run-actions').hidden = !completed;
 
     if (failed) text('run-error-message', s.error?.message || (s.error ? valueText(s.error) : 'Подробности недоступны.'));
     if (completed) {
       const summary = [s.result?.summary, s.result?.conclusion].find((item) => typeof item === 'string' && item.trim());
       const preview = s.result === undefined ? 'Итог в этой записи недоступен.' : valueText(summary ?? s.result).replace(/\s+/gu, ' ').trim();
       text('result-preview', preview.length > 300 ? preview.slice(0, 300) + '…' : preview);
+      const agents = new Set([...(s.agents || []).map((item) => item.name), ...(s.monitor?.agents || []).map((item) => item.agent)].filter(Boolean));
+      defineValues($('completion-stats'), [
+        ['Длительность', Number.isFinite(s.durationMs) ? elapsedTime(s.durationMs) : '—'],
+        ['Токены', Number.isFinite(s.tokens) ? number(s.tokens) : '—'],
+        ['Агенты', number(agents.size)],
+        ['Фазы', Array.isArray(s.phases) ? number(s.phases.length) : '—'],
+      ]);
       const primary = (s.artifacts || []).find((item) => item.primary);
       $('primary-artifact').hidden = !primary;
       if (primary) {
@@ -291,17 +374,129 @@ export function startPanel(environment) {
       return item;
     }));
   }
+  function downloadCsv(table, index) {
+    const cell = (value) => {
+      const text = typeof value === 'string' && /^(?:\s*[=+\-@]|[\t\r\n])/u.test(value) ? "'" + value : String(value ?? '');
+      return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const lines = [table.columns, ...table.rows].map((row) => row.map(cell).join(','));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+    const link = el('a');
+    link.href = url;
+    link.download = 'report-' + (index + 1) + '.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function drawReport(record, index) {
+    const card = el('article', undefined, 'report-entry');
+    const item = record.item;
+    card.append(el('span', record.tag ? 'Тег: ' + record.tag : 'Без тега', 'subtle'));
+    if (typeof item?.title === 'string') card.append(el('h4', item.title));
+    const metrics = (Array.isArray(item?.metrics) ? item.metrics : []).filter((metric) =>
+      typeof metric?.label === 'string' && Number.isFinite(metric.value));
+    if (metrics.length) {
+      const list = el('dl', undefined, 'report-metrics');
+      defineValues(list, metrics.map((metric) => [
+        metric.label, number(metric.value) + (typeof metric.unit === 'string' && metric.unit ? ' ' + metric.unit : ''),
+      ]));
+      card.append(list);
+    }
+    const table = item?.table;
+    const validTable = Array.isArray(table?.columns) && table.columns.length &&
+      table.columns.every((column) => typeof column === 'string') && Array.isArray(table.rows) &&
+      table.rows.every((row) => Array.isArray(row) && row.length === table.columns.length &&
+        row.every((cell) => cell === null || ['string', 'number', 'boolean'].includes(typeof cell)));
+    if (validTable) {
+      const wrapper = el('div', undefined, 'report-table');
+      const grid = el('table'), head = el('thead'), headers = el('tr'), body = el('tbody');
+      for (const column of table.columns) headers.append(el('th', column));
+      head.append(headers);
+      for (const values of table.rows) {
+        const row = el('tr');
+        for (const value of values) row.append(el('td', String(value ?? '')));
+        body.append(row);
+      }
+      grid.append(head, body);
+      wrapper.append(grid);
+      const csv = el('button', 'Скачать CSV');
+      csv.type = 'button';
+      csv.dataset.exportCsv = '';
+      csv.addEventListener('click', () => downloadCsv(table, index));
+      card.append(wrapper, csv);
+    }
+    const raw = el('pre', valueText(item));
+    if (metrics.length || validTable) {
+      const details = el('details');
+      details.append(el('summary', 'Данные отчёта'), raw);
+      card.append(details);
+    } else card.append(raw);
+    return card;
+  }
+  function updateExportLinks() {
+    const options = $('run-export-output').checked ? { include_output: 'true' } : {};
+    for (const [id, format] of [['run-export-markdown', 'markdown'], ['run-export-json', 'json']]) {
+      $(id).href = endpoint('/api/export', { format, ...options });
+    }
+  }
+  let htmlPreviewOpener;
+  function artifactLinks(item, version, preview, html) {
+    const links = el('div', undefined, 'artifact-actions');
+    for (const [mode, label] of preview ? [['preview', 'Открыть текст'], ['download', 'Скачать']] : [['download', 'Скачать']]) {
+      const link = el('a', label);
+      link.href = endpoint('/api/artifact', { id: item.id, version, mode });
+      link.setAttribute('aria-label', label + ' · ' + (item.title || item.id) + ' · версия ' + version);
+      if (mode === 'preview') { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
+      links.append(link);
+    }
+    if (html) {
+      const render = el('button', 'Предпросмотр HTML');
+      render.type = 'button';
+      render.dataset.htmlPreview = '';
+      render.setAttribute('aria-label', 'Предпросмотр HTML · ' + (item.title || item.id) + ' · версия ' + version);
+      render.addEventListener('click', () => {
+        htmlPreviewOpener = render;
+        $('artifact-html-frame').setAttribute('src', endpoint('/api/artifact/html', { id: item.id, version }));
+        $('html-preview').hidden = false;
+        $('close-html-preview').focus();
+      });
+      links.append(render);
+    }
+    return links;
+  }
   function drawResults(s) {
-    const stamp=JSON.stringify([s.status,s.readOnly,s.result,s.reports,s.artifacts]);if(resultStamp===stamp)return;resultStamp=stamp;
+    if ($('run-exports').hidden) {
+      updateExportLinks();
+      $('run-exports').hidden = false;
+    }
+    const stamp=JSON.stringify([s.status,s.readOnly,s.result,s.reports,s.artifacts,s.artifactVersions]);if(resultStamp===stamp)return;resultStamp=stamp;
     text('result',s.result!==undefined?valueText(s.result):['completed','stopped','errored','superseded'].includes(s.status)?'Итог workflow в этой записи недоступен. Сохранённые ответы агентов — в консоли выше.':'Итог ещё не получен.');
     text('result-state',s.readOnly?'История · только чтение':statuses[s.status]||s.status);
     const artifacts=(s.artifacts||[]).map((item)=>{
       const card=el('article',undefined,'artifact-entry'+(item.primary?' primary':''));
       card.append(el('strong',(item.primary?'Основной материал · ':'')+(item.title||item.id)),el('code',item.path||'Путь не указан'),el('p',(item.kind||'Артефакт')+' · версия '+(item.version||1),'subtle'));
-      if(item.description)card.append(el('p',item.description,'subtle'));return card;
+      if(item.description)card.append(el('p',item.description,'subtle'));
+      const version = item.version || 1;
+      const versions = (s.artifactVersions || []).filter((entry) => entry.id === item.id);
+      if (item.path) {
+        const current = versions.findLast((entry) => entry.version === version);
+        const preview = current?.preview ?? /\.(?:txt|md|markdown|csv|tsv|json|jsonl|log|html?|xml|ya?ml|svg)$/i.test(item.path);
+        card.append(artifactLinks(item, version, preview, current?.html ?? /\.html?$/i.test(item.path)));
+      }
+      const previous = new Map(versions.filter((entry) => entry.version < version).map((entry) => [entry.version, entry]));
+      if (previous.size) {
+        const details = el('details');
+        details.append(el('summary', 'Предыдущие версии'));
+        for (const [number, { preview, html }] of [...previous].sort(([a], [b]) => b - a)) {
+          details.append(el('span', 'Версия ' + number, 'subtle'), artifactLinks(item, number, preview, html));
+        }
+        card.append(details);
+      }
+      return card;
     });
     $('artifacts').replaceChildren(...(artifacts.length?artifacts:[el('p','Артефакты не опубликованы.','empty')]));
-    const reports=(s.reports||[]).map((item)=>{const card=el('article',undefined,'report-entry');card.append(el('span',item.tag?'Тег: '+item.tag:'Без тега','subtle'),el('pre',valueText(item.item)));return card;});
+    const reports = (s.reports || []).map(drawReport);
     $('reports').replaceChildren(...(reports.length?reports:[el('p','Сообщений report() пока нет.','empty')]));
   }
   function usageText(s,field) {
@@ -310,8 +505,181 @@ export function startPanel(environment) {
     if(!known.length)return '—';
     return (known.length<agents.length||s.monitor?.agentsDiscarded?'≥ ':'')+number(known.reduce((sum,a)=>sum+a[field],0));
   }
+  function drawLineage(s) {
+    for (const [id, info, label] of [
+      ['run-predecessor', s.lineage?.predecessor, 'Предыдущая версия'],
+      ['run-successor', s.lineage?.successor, 'Следующая версия'],
+    ]) {
+      const link = $(id);
+      link.hidden = !info;
+      if (info) {
+        link.href = runLink(info.id);
+        text(id, label + ' · ' + info.name);
+      } else link.removeAttribute('href');
+    }
+    $('run-lineage').hidden = !(s.lineage?.predecessor || s.lineage?.successor);
+  }
+  async function loadHistory(more = false) {
+    if (!run || !token) return;
+    if (!more) historyFilters = { name: $('history-name').value.trim(), status: $('history-state-filter').value || '' };
+    const after = more ? { after: historyCursor } : {};
+    const attempt = ++historyAttempt;
+    const target = $('history-runs');
+    $('history-more').disabled = true;
+    target.setAttribute('aria-busy', 'true');
+    text('history-status', 'Загрузка истории…');
+    try {
+      const response = await fetch(endpoint('/api/history', { ...historyFilters, ...after }), { signal: AbortSignal.timeout(10000) });
+      const page = await response.json();
+      if (attempt !== historyAttempt) return;
+      if (!response.ok) throw new Error(page.error || 'HTTP ' + response.status);
+      const rows = page.runs.map((item) => {
+        const row = el('li');
+        const link = el('a', item.name);
+        link.href = runLink(item.id);
+        if (item.id === run) link.setAttribute('aria-current', 'page');
+        const stamp = new Date(item.createdAt).toLocaleString('ru-RU');
+        row.append(link, el('span', stamp + ' · ' + (item.status === 'running' && item.execution && item.execution !== 'local' ? executionNames[item.execution] : statuses[item.status] || item.status) + (item.readOnly ? ' · только чтение' : ''), 'subtle'));
+        return row;
+      });
+      if (more) target.append(...rows);
+      else target.replaceChildren(...rows);
+      historyCursor = page.nextCursor;
+      $('history-more').hidden = !historyCursor;
+      text('history-status', target.children.length ? 'Показано запусков: ' + number(target.children.length) : 'Запусков по этому запросу нет.');
+    } catch (error) {
+      if (attempt === historyAttempt) text('history-status', 'Не удалось прочитать историю: ' + error.message);
+    } finally {
+      if (attempt === historyAttempt) {
+        target.setAttribute('aria-busy', 'false');
+        $('history-more').disabled = false;
+      }
+    }
+  }
+  async function copyHandoff(status, instruction, values) {
+    try {
+      await navigator.clipboard.writeText('$workflow ' + instruction + '\n\n' + JSON.stringify(values, null, 2));
+      text(status, 'Скопировано. Вставьте текст в Codex.');
+    } catch { text(status, 'Копирование недоступно. Откройте Codex и укажите нужный workflow.'); }
+  }
+  function showSavedForm(template) {
+    currentTemplate = template;
+    savedFields.clear();
+    text('saved-name', template.name + ' · ' + (template.scope === 'global' ? 'Глобальный' : 'Проект') + ' · v' + template.revision);
+    text('saved-description', template.description);
+    text('saved-usage', template.whenToUse || '');
+    text('saved-script', template.script);
+    const fields = Object.entries(template.args || {}).map(([name, arg]) => {
+      const row = el('label');
+      const field = el(arg.type === 'boolean' ? 'select' : arg.type === 'json' ? 'textarea' : 'input');
+      field.name = name;
+      field.required = !!arg.required;
+      if (arg.type === 'boolean') {
+        const choices = [['', 'Выберите значение'], ['true', 'Да'], ['false', 'Нет']];
+        for (const [value, label] of choices) {
+          const option = el('option', label);
+          option.value = value;
+          if (value === String(arg.default ?? '')) option.setAttribute('selected', '');
+          field.append(option);
+        }
+      } else {
+        if (arg.type !== 'json') field.type = arg.type === 'number' ? 'number' : 'text';
+        if (arg.type === 'number') field.step = 'any';
+        if (arg.default !== undefined) field.value = arg.type === 'json' ? JSON.stringify(arg.default, null, 2) : String(arg.default);
+      }
+      savedFields.set(name, { field, arg });
+      row.append(el('span', name + (arg.required ? ' · обязательно' : '')), field, el('span', arg.description, 'subtle'));
+      return row;
+    });
+    $('saved-args').replaceChildren(...fields);
+    $('saved-detail').hidden = false;
+  }
+  async function loadSaved(item) {
+    if (!run || !token) return;
+    const attempt = ++savedAttempt;
+    currentTemplate = undefined;
+    $('saved-detail').hidden = true;
+    text('saved-feedback', '');
+    text('saved-status', item ? 'Загрузка выбранной версии…' : 'Загрузка каталога…');
+    try {
+      const params = item && { name: item.name, scope: item.scope, id: item.id, revision: item.revision };
+      const response = await fetch(endpoint('/api/saved', params), { signal: AbortSignal.timeout(10000) });
+      const result = await response.json();
+      if (attempt !== savedAttempt) return;
+      if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+      if (item) {
+        showSavedForm(result.workflow);
+        text('saved-status', 'Версия выбрана.');
+        $('saved-name').setAttribute('tabindex', '-1');
+        $('saved-name').focus();
+      } else {
+        const rows = result.workflows.map((workflow) => {
+          const row = el('li');
+          const scope = workflow.scope === 'global' ? 'Глобальный' : 'Проект';
+          const button = el('button', workflow.name + ' · ' + scope + ' · v' + workflow.revision);
+          button.type = 'button';
+          button.dataset.savedScope = workflow.scope;
+          button.addEventListener('click', () => void loadSaved(workflow));
+          row.append(button, el('span', workflow.description, 'subtle'));
+          return row;
+        });
+        $('saved-runs').replaceChildren(...rows);
+        text('saved-status', rows.length ? 'Шаблонов: ' + number(rows.length) : 'Сохранённых workflow пока нет.');
+      }
+    } catch (error) {
+      if (attempt === savedAttempt) text('saved-status', 'Не удалось прочитать каталог: ' + error.message);
+    }
+  }
+  function submitSaved(event) {
+    event.preventDefault();
+    if (!currentTemplate || !displayed) return;
+    const args = [];
+    let invalid;
+    for (const [name, { field, arg }] of savedFields) {
+      field.removeAttribute('aria-invalid');
+      const raw = field.value ?? '';
+      try {
+        if (field.validity?.badInput || (raw === '' && arg.required)) throw new Error();
+        if (raw === '') continue;
+        const value = arg.type === 'number' ? Number(raw) : arg.type === 'boolean' ? raw === 'true' : arg.type === 'json' ? JSON.parse(raw) : raw;
+        if (arg.type === 'number' && !Number.isFinite(value)) throw new Error();
+        args.push([name, value]);
+      } catch {
+        field.setAttribute('aria-invalid', 'true');
+        invalid ??= { name, field };
+      }
+    }
+    if (invalid) {
+      text('saved-feedback', 'Проверьте аргумент «' + invalid.name + '».');
+      invalid.field.focus();
+      return;
+    }
+    const { name, scope, id, revision } = currentTemplate;
+    void copyHandoff('saved-feedback', 'Подготовь workflow_create с указанной версией шаблона и покажи план. Дождись подтверждения перед запуском. JSON содержит только параметры.', {
+      workspace: displayed.workspace,
+      saved: { name, scope, expected_id: id, expected_revision: revision, args: Object.fromEntries(args) },
+    });
+  }
+  function restoreLinkedView(s, graph) {
+    if (!firstView) return '';
+    firstView = false;
+    const phase = graph.nodes.find((node) => node.id === params.get('phase'));
+    const agents = s.monitor?.agents || [];
+    const named = agents.find((item) => item.agent === params.get('agent'));
+    if (phase) selected = phaseFilter = phase.id;
+    if (named) {
+      linkedAgent = named.agent;
+      $('agent-search').value = linkedAgent;
+    }
+    const ask = agents.find((item) => item.id === params.get('ask')) ||
+      ((phase || named) && agents.find((item) => (!phase || item.phase === phase.id) && (!named || item.agent === named.agent)));
+    if (ask) resetOutput(ask.id);
+    return phase ? 'graph' : ask ? 'output-title' : '';
+  }
   function render(s) {
     last=s; if(paused)return;displayed=s;
+    const graph=s.phaseGraph||{nodes:[],edges:[],warnings:[]};
+    const opened = restoreLinkedView(s, graph);
     wantedCursor=s.monitor?.outputCursor||0;
     if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
       resetOutput('');
@@ -321,11 +689,16 @@ export function startPanel(environment) {
     text('updated','Снимок '+new Date().toLocaleTimeString('ru-RU'));document.title=s.name+' — Workflow';
     text('workspace',s.workspace||'Не записана');text('history-state',s.readOnly?'История · только чтение ·':'');
     text('cli-runtime',s.codexRuntime?'Codex CLI '+s.codexRuntime.version+' · '+s.codexRuntime.source:'Версия CLI ещё не проверена');
-    const graph=s.phaseGraph||{nodes:[],edges:[],warnings:[]};text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
+    text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
     text('tokens',usageText(s,'tokens')+(s.budget?' / '+number(s.budget.cap):''));text('cached',usageText(s,'cachedTokens'));
-    const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph);}
+    const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph);}else if(selected)detail(graph);
     const charts=JSON.stringify(s.dashboards||[]);if(chartStamp!==charts){chartStamp=charts;$('charts').replaceChildren(...((s.dashboards||[]).length?s.dashboards.map(drawChart):[el('p','Пользовательские метрики не объявлены. Монитор агентов работает без artifact.chart.','empty')]));}
-    drawOverview(s);drawAgents(s);drawResults(s);
+    drawLineage(s);drawExecution(s);drawOverview(s);drawAgents(s);drawResults(s);
+    if (opened) {
+      const target = opened === 'graph' ? Array.from($('graph').querySelectorAll('[data-phase]')).find((node) => node.dataset.phase === selected) : $(opened);
+      target?.scrollIntoView?.();
+      target?.focus({ preventScroll: true });
+    }
     if(!outputLoaded||outputCursor<wantedCursor)void loadOutput();
     text('activity',(s.log||[]).join('\n')||'В журнале ещё нет сообщений log().');
     list('run-warnings',s.warnings||[]);
@@ -370,16 +743,44 @@ export function startPanel(environment) {
   // Keep the private run/token fragment intact when navigating between sections.
   for (const link of document.querySelectorAll('a[href^="#"]')) link.addEventListener('click',(event)=>{
     event.preventDefault();const target=$(link.getAttribute('href').slice(1));
-    target?.scrollIntoView();if(target?.id==='main'||target?.id==='output-title'||target?.id==='results-section'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
+    if (target?.id === 'history-section' && !historyFilters) void loadHistory();
+    if (target?.id === 'saved-section' && !savedAttempt) void loadSaved();
+    target?.scrollIntoView();if(target?.id==='main'||target?.id==='output-title'||target?.id==='results-section'||target?.id==='history-section'||target?.id==='saved-section'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   });
   $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе · исполнение продолжается':online?'Связь с панелью · SSE':'Нет соединения');});
-  $('agent-search').addEventListener('input',()=>{if(displayed)drawAgents(displayed);});
+  $('agent-search').addEventListener('input',()=>{linkedAgent='';if(displayed)drawAgents(displayed);});
   stateFilter.addEventListener('change',()=>{if(displayed)drawAgents(displayed);});
   $('agent-phase-clear').addEventListener('click',()=>{phaseFilter='';selected='';if(displayed){drawAgents(displayed);drawGraph(displayed.phaseGraph||{nodes:[],edges:[]});}});
   $('all-agents').addEventListener('click',()=>chooseAsk(''));
   $('output-search').addEventListener('input',drawOutput);$('output-kind').addEventListener('change',drawOutput);
   $('follow').addEventListener('click',()=>{following=!following;$('follow').setAttribute('aria-pressed',String(following));text('follow','Автопрокрутка: '+(following?'вкл.':'выкл.'));if(following)$('output').scrollTop=$('output').scrollHeight;});
   $('copy-output').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('output').textContent);text('output-status','Вывод скопирован с текущим фильтром.');}catch{text('output-status','Не удалось скопировать. Выделите текст вывода и скопируйте вручную.');}});
+  $('run-export-output').addEventListener('change', updateExportLinks);
+  $('close-html-preview').addEventListener('click', () => {
+    $('html-preview').hidden = true;
+    $('artifact-html-frame').removeAttribute('src');
+    htmlPreviewOpener?.focus();
+    htmlPreviewOpener = undefined;
+  });
+  $('run-action-copy').addEventListener('click', async () => {
+    const prompt = recoveryPrompt;
+    if (!prompt) return;
+    let feedback = 'Скопировано. Вставьте текст в Codex.';
+    try { await navigator.clipboard.writeText('$workflow ' + prompt); }
+    catch { feedback = 'Копирование недоступно. Укажите идентификатор запуска в Codex.'; }
+    if (prompt === recoveryPrompt) text('run-action-feedback', feedback);
+  });
+  $('saved-refresh').addEventListener('click', () => void loadSaved());
+  $('saved-form').addEventListener('submit', submitSaved);
+  for (const [id, instruction] of [
+    ['save-run-as-is', 'Подготовь workflow_save для сценария указанного запуска без правок. Согласуй имя, описание и область. Сначала покажи предпросмотр.'],
+    ['refine-run-template', 'Проверь сценарий указанного запуска и предложи параметры для повторного использования. Согласуй изменения и покажи предпросмотр workflow_save.'],
+  ]) $(id).addEventListener('click', () => {
+    if (displayed?.status === 'completed') void copyHandoff('save-run-feedback', instruction, { run_id: displayed.id, preview: true });
+  });
+  $('history-filter').addEventListener('submit', (event) => { event.preventDefault(); void loadHistory(); });
+  $('history-more').addEventListener('click', () => { if (historyCursor) void loadHistory(true); });
+  window.addEventListener('hashchange', () => location.reload());
   $('refresh').addEventListener('click',connect);
   window.addEventListener('pagehide', () => {
     pendingConnection = undefined;

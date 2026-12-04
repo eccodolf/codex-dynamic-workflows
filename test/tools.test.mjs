@@ -28,23 +28,38 @@ after(() => {
 
 const call = (name, args) => callTool(ctx, name, args);
 const parse = (r) => JSON.parse(r.text);
+const apply = async (name, args) => {
+  const draft = parse(await call(name, args));
+  assert.equal(draft.prepared, true);
+  return call(name, { ...args, confirmation: draft.confirmation });
+};
 
 test("the tool surface is complete", () => {
   const names = TOOLS.map((t) => t.name);
   assert.deepEqual(names, [
     "workflow_create",
+    "workflow_preferences",
+    "workflow_draft",
+    "workflow_configure_draft",
+    "workflow_allow_session",
     "workflow_start",
     "workflow_status",
     "workflow_view",
     "workflow_wait",
     "workflow_stop",
     "workflow_resume",
+    "workflow_retune",
     "workflow_amend",
     "workflow_fill_hole",
     "workflow_answer_question",
     "workflow_eval_snippet",
     "workflow_save",
     "workflow_list_saved",
+    "workflow_get_saved",
+    "workflow_move_saved",
+    "workflow_delete_saved",
+    "workflow_import_saved",
+    "workflow_export_saved",
     "workflow_list_models",
     "workflow_list_runs",
   ]);
@@ -137,6 +152,18 @@ test("start refuses a run that is not awaiting confirmation", async () => {
   assert.match(r.text, /not awaiting confirmation/);
 });
 
+test("wait reports a change when a log entry arrives at the same run status", async () => {
+  const run = ctx.engine.createRun({ name: "wait for log", script: "return 1;" });
+  const waiting = call("workflow_wait", { run_id: run.id, timeout_ms: 1000 });
+  await waitFor(() => run.events.listenerCount("change") > 0);
+  run.logTail.push("new log line");
+  run.notify();
+  const snapshot = parse(await waiting);
+  assert.equal(snapshot.status, "awaiting_confirmation");
+  assert.deepEqual(snapshot.log, ["new log line"]);
+  assert.equal(snapshot.timedOut, false);
+});
+
 test("stop and resume through the tool layer", async () => {
   const created = parse(
     await call("workflow_create", {
@@ -174,7 +201,7 @@ test("fill_hole via script and via path", async () => {
   assert.equal(bad.spliced, false);
   const fillFile = path.join(ws, "fill.ts");
   fs.writeFileSync(fillFile, `return "filled:" + one.slice(0, 3);`, "utf8");
-  const good = parse(await call("workflow_fill_hole", { run_id: created.run_id, hole: "fill me", path: fillFile }));
+  const good = parse(await apply("workflow_fill_hole", { run_id: created.run_id, hole: "fill me", path: fillFile }));
   assert.equal(good.spliced, true);
   for (let i = 0; i < 40; i++) {
     snap = parse(await call("workflow_wait", { run_id: created.run_id, timeout_ms: 1000 }));
@@ -230,7 +257,7 @@ test("amend: unchanged script is refused, changed script creates a successor", a
   const broken = parse(await call("workflow_amend", { run_id: created.run_id, script: `const x: string = 12345; return x;` }));
   assert.equal(broken.compiled, false);
   const revised = parse(
-    await call("workflow_amend", { run_id: created.run_id, script: `const v = await agent("am1").ask("amend me");\nlog("v2");\nreturn v;` }),
+    await apply("workflow_amend", { run_id: created.run_id, script: `const v = await agent("am1").ask("amend me");\nlog("v2");\nreturn v;` }),
   );
   assert.equal(revised.amended, true);
   assert.equal(revised.oldRun, created.run_id);
@@ -256,6 +283,7 @@ test("eval_snippet runs world reads synchronously and reports diagnostics", asyn
 
   const gate = parse(
     await call("workflow_eval_snippet", {
+      allow_commands: true,
       code: `const r = await world.run("node", ["-e", "console.log('g'); process.exit(2)"]);\nreturn r.exitCode;`,
     }),
   );
@@ -265,6 +293,7 @@ test("eval_snippet runs world reads synchronously and reports diagnostics", asyn
   assert.equal(bad.compiled, false);
 
   const slow = await call("workflow_eval_snippet", {
+    allow_commands: true,
     code: `await world.run("node", ["-e", "setTimeout(()=>{}, 3000)"], { timeoutMs: 60000 });\nreturn 1;`,
     timeout_ms: 500,
   });
@@ -326,7 +355,7 @@ test("amend with a path file edits the run's own script in place", async () => {
   // an edited copy amends
   const edited = path.join(ws, "edited.ts");
   fs.writeFileSync(edited, `const v = await agent("ap").ask("original ask");\nlog("v2 stage");\nreturn v + "!";`, "utf8");
-  const revised = parse(await call("workflow_amend", { run_id: created.run_id, path: edited }));
+  const revised = parse(await apply("workflow_amend", { run_id: created.run_id, path: edited }));
   assert.equal(revised.amended, true);
   for (let i = 0; i < 40; i++) {
     snap = parse(await call("workflow_wait", { run_id: revised.run_id, timeout_ms: 1000 }));
@@ -335,7 +364,7 @@ test("amend with a path file edits the run's own script in place", async () => {
   assert.equal(snap.status, "completed");
   assert.ok(snap.result.endsWith("!"));
   // amending with neither script nor path keeps the script (settings-only amend)
-  const settings = parse(await call("workflow_amend", { run_id: revised.run_id, name: "renamed" }));
+  const settings = parse(await apply("workflow_amend", { run_id: revised.run_id, name: "renamed" }));
   assert.equal(settings.amended, true);
   for (let i = 0; i < 40; i++) {
     snap = parse(await call("workflow_wait", { run_id: settings.run_id, timeout_ms: 1000 }));
@@ -361,4 +390,94 @@ test("fill_hole without a body and eval_snippet input rules are errors", async (
   assert.equal(viaPath.result, 2);
   const missingFile = await call("workflow_eval_snippet", { path: path.join(ws, "nope.ts") });
   assert.equal(missingFile.isError, true);
+});
+
+test("saved workflows apply defaults while preserving explicit falsy values", async () => {
+  ctx.store.save({
+    name: "saved-defaults",
+    description: "checks normalized arguments",
+    scope: "project",
+    args: {
+      label: { type: "string", required: true, description: "Label", default: "fallback" },
+      note: { type: "string", description: "Note", default: "note" },
+      count: { type: "number", description: "Count", default: 42 },
+      enabled: { type: "boolean", description: "Enabled", default: true },
+      metadata: { type: "json", description: "Metadata", default: { source: "template" } },
+    },
+    script: "return args;",
+  });
+
+  const created = parse(await call("workflow_create", {
+    saved: { name: "saved-defaults", args: { note: "", count: 0, enabled: false } },
+  }));
+  assert.equal(created.compiled, true);
+  await call("workflow_start", { run_id: created.run_id });
+  await waitFor(() => ctx.engine.getRun(created.run_id).meta.status === "completed");
+  const status = parse(await call("workflow_status", { run_id: created.run_id }));
+  assert.deepEqual(status.result, {
+    label: "fallback", note: "", count: 0, enabled: false, metadata: { source: "template" },
+  });
+});
+
+test("amend distinguishes preserving, replacing and explicitly removing a token limit", async () => {
+  const created = parse(await call("workflow_create", { name: "cap", script: "return 1;", max_tokens: 200 }));
+  assert.equal(created.compiled, true);
+  await call("workflow_start", { run_id: created.run_id });
+  const inherited = parse(await apply("workflow_amend", { run_id: created.run_id }));
+  assert.equal(inherited.snapshot.budget.cap, 200);
+  const replaced = parse(await apply("workflow_amend", { run_id: inherited.run_id, max_tokens: 300 }));
+  assert.equal(replaced.snapshot.budget.cap, 300);
+  const removed = parse(await apply("workflow_amend", { run_id: replaced.run_id, max_tokens: null }));
+  assert.equal(removed.snapshot.budget, undefined);
+});
+
+test("amend previews effective changes and only then creates a successor", async () => {
+  const created = parse(await call("workflow_create", {
+    name: "amend-preview", script: 'return await hole<number>("approval", "hold");',
+  }));
+  await call("workflow_start", { run_id: created.run_id });
+  await waitFor(() => ctx.engine.getRun(created.run_id).meta.status === "waiting_holes");
+  const input = {
+    run_id: created.run_id,
+    script: 'const check = await world.run("node", ["--version"]); return check.exitCode;',
+    sandbox: "read-only",
+  };
+  const draft = parse(await call("workflow_amend", input));
+  assert.equal(draft.prepared, true);
+  assert.match(draft.confirmation, /^[0-9a-f]{64}$/);
+  assert.deepEqual(draft.changes.commands.added, ["node"]);
+  assert.equal(draft.changes.settings.sandbox.to, "read-only");
+  assert.match(draft.changes.diff, /world\.run/);
+  assert.equal(ctx.engine.getRun(created.run_id).meta.status, "waiting_holes");
+
+  const addedChange = await call("workflow_amend", { ...input, model: "another-model", confirmation: draft.confirmation });
+  assert.equal(addedChange.isError, true);
+  assert.match(addedChange.text, /confirmation.*match/i);
+  assert.equal(ctx.engine.getRun(created.run_id).meta.status, "waiting_holes");
+
+  const result = parse(await call("workflow_amend", { ...input, confirmation: draft.confirmation }));
+  assert.equal(result.amended, true);
+  assert.equal(ctx.engine.getRun(created.run_id).meta.supersededBy, result.run_id);
+  const stale = await call("workflow_amend", { ...input, confirmation: draft.confirmation });
+  assert.equal(stale.isError, true);
+});
+
+test("a hole fill previews its resulting script and waits for exact confirmation", async () => {
+  const created = parse(await call("workflow_create", {
+    name: "fill-preview", script: 'return await hole<number>("approval", "hold");',
+  }));
+  await call("workflow_start", { run_id: created.run_id });
+  const run = ctx.engine.getRun(created.run_id);
+  await waitFor(() => run.meta.status === "waiting_holes");
+  const input = { run_id: run.id, hole: "approval", script: "return 42;" };
+  const snapshot = fs.readFileSync(run.meta.scriptPath, "utf8");
+  const draft = parse(await call("workflow_fill_hole", input));
+  assert.equal(draft.prepared, true);
+  assert.match(draft.changes.diff, /return 42/);
+  assert.equal(fs.readFileSync(run.meta.scriptPath, "utf8"), snapshot);
+  assert.equal(run.meta.status, "waiting_holes");
+  const updated = parse(await call("workflow_fill_hole", { ...input, confirmation: draft.confirmation }));
+  assert.equal(updated.spliced, true);
+  await waitFor(() => run.meta.status === "completed");
+  assert.equal(run.snapshot().result, 42);
 });

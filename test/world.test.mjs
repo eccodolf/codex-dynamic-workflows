@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import * as world from "../dist/world.js";
 import { CAPS } from "../dist/world.js";
 
@@ -68,6 +69,24 @@ test("runCommand rejects when output overruns the cap", async () => {
     );
   } finally {
     CAPS.output = original;
+  }
+});
+
+test("runCommand counts combined output bytes and stops a child at the cap", async (t) => {
+  const original = CAPS.output;
+  CAPS.output = 100;
+  t.after(() => { CAPS.output = original; });
+  let child;
+  const script = 'process.stdout.write("é".repeat(40)); process.stderr.write("é".repeat(40)); setInterval(() => {}, 1000)';
+  await assert.rejects(
+    world.runCommand(ws, NODE, ["-e", script], { timeoutMs: 6000 }, (spawned) => {
+      child = spawned;
+      t.after(() => child.kill());
+    }),
+    (err) => err.code === "OutputCap",
+  );
+  if (child.exitCode === null && child.signalCode === null) {
+    await once(child, "exit", { signal: AbortSignal.timeout(5000) });
   }
 });
 

@@ -103,7 +103,10 @@ test("snippet, saved workflow and fill paths use the selected project, never the
   const run=f.engine.getRun(waiting.run_id);
   await waitFor(()=>run.meta.status==="waiting_holes");
   fs.writeFileSync(path.join(f.project,"fill.ts"),'return await files.read("note.txt");');
-  assert.equal(parse(await callTool(f.ctx,"workflow_fill_hole",{run_id:run.id,hole:"fill",path:"fill.ts"})).spliced,true);
+  const fill = { run_id: run.id, hole: "fill", path: "fill.ts" };
+  const draft = parse(await callTool(f.ctx, "workflow_fill_hole", fill));
+  assert.equal(draft.prepared, true);
+  assert.equal(parse(await callTool(f.ctx, "workflow_fill_hole", { ...fill, confirmation: draft.confirmation })).spliced, true);
   await waitFor(()=>run.meta.status==="completed");
   assert.equal(run.snapshot().result,"project data");
 });

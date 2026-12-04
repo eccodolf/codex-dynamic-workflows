@@ -266,7 +266,9 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).
-- **Amending is the move, not starting over.** `workflow_amend` starts a new run that
+- **Revising an existing run.** Call `workflow_amend` or `workflow_fill_hole` to prepare a preview.
+  Show the proposed changes, commands and settings to the user. After approval, repeat the
+  same call with the returned `confirmation`. A confirmed amendment starts a new run that
   imports the old one's finished work: anything you did not touch settles from the
   journal at no cost. The cache hits when subagent names stay the same and ask texts stay
   byte-identical — so keep tunable constants out of ask text.

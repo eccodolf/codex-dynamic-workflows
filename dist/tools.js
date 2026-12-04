@@ -1,18 +1,32 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vm from "node:vm";
-import { realmContext } from "./engine.js";
+import { createHmac, randomBytes } from "node:crypto";
+import { realmContext, WORKFLOW_SYNC_TIMEOUT_MS } from "./engine.js";
 import { Store } from "./store.js";
 import { compileWorkflow, formatDiagnostics } from "./compiler.js";
-import { buildExecSource } from "./transform.js";
+import { buildExecSource, spliceHoleFills } from "./transform.js";
 import * as world from "./world.js";
-import { listCodexModels } from "./models.js";
+import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
-import { clamp, truncate } from "./util.js";
+import { listRunPage } from "./history.js";
+import { clamp, sha256, truncate } from "./util.js";
+const confirmationKey = randomBytes(32);
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
 const historyWorkspaceField = str("Optional absolute project directory for discovering read-only legacy project-local history. Does not change a run's recorded workspace.");
+const savedScopeField = { type: "string", enum: ["project", "global"], description: "Library scope." };
+const savedExpectedFields = {
+    expected_id: str("Stable id of the selected definition."),
+    expected_revision: int("Revision of the selected definition."),
+};
+const savedSelectionFields = {
+    workspace: workspaceField,
+    name: str("Saved workflow name."),
+    scope: savedScopeField,
+    ...savedExpectedFields,
+};
 export const TOOLS = [
     {
         name: "workflow_create",
@@ -33,6 +47,7 @@ export const TOOLS = [
                     properties: {
                         name: str("Saved workflow name (see workflow_list_saved)."),
                         scope: { type: "string", enum: ["project", "global"], description: "Which archive to take it from; omit for the normal lookup order." },
+                        ...savedExpectedFields,
                         args: { type: "object", description: "Values for the arguments the workflow declares.", additionalProperties: true },
                     },
                     required: ["name"],
@@ -42,15 +57,46 @@ export const TOOLS = [
                 max_tokens: int("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
                 model: str("Model for the subagents, the name the user used. Only when the user asks."),
                 sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
-                auto_confirm: { type: "boolean", description: "Start immediately without the confirmation step — only when the user has already approved this exact script in chat." },
+                world_commands: { type: "string", enum: ["allow", "deny"], description: "Whether the workflow may run the external commands shown in the plan." },
+                invocation: { type: "string", enum: ["explicit", "auto"], description: "Mark an automatic draft proposal as auto. Omit for an explicit request." },
+                use_session_consent: { type: "boolean", description: "Use a matching exact-draft session grant if the user requested it." },
+                auto_confirm: { type: "boolean", description: "Explicit mode only. Already approved this exact script and settings in chat." },
             },
             additionalProperties: false,
         },
     },
     {
+        name: "workflow_preferences",
+        description: "Read this MCP server's CODEX_WF_MODE and whether automatic draft proposals are enabled.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+        name: "workflow_draft",
+        description: "Read the full script, phases, roles and effective settings of a prepared run. No execution.",
+        inputSchema: { type: "object", properties: { run_id: str("Prepared run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false },
+    },
+    {
+        name: "workflow_configure_draft",
+        description: "Change a prepared run's model or concurrency and return a new preview. Does not start execution.",
+        inputSchema: { type: "object", properties: {
+                run_id: str("Prepared run id."), model: { type: ["string", "null"], description: "Explicit model, or null to use the configured default." },
+                max_concurrency: int("New upper bound, 1–64."), workspace: historyWorkspaceField,
+            }, required: ["run_id"], additionalProperties: false },
+    },
+    {
+        name: "workflow_allow_session",
+        description: "After the user explicitly approves repeated runs of this exact draft, grant consent limited to its script, project, arguments and settings in this MCP session.",
+        inputSchema: { type: "object", properties: {
+                run_id: str("Prepared run id."), confirmation: str("Current draft confirmation. Supply only after the user approves session consent."),
+                workspace: historyWorkspaceField,
+            }, required: ["run_id", "confirmation"], additionalProperties: false },
+    },
+    {
         name: "workflow_start",
         description: "Start a prepared run after the user confirmed it. Takes the run_id from workflow_create.",
-        inputSchema: { type: "object", properties: { run_id: str("Run id from workflow_create.") }, required: ["run_id"], additionalProperties: false },
+        inputSchema: { type: "object", properties: { run_id: str("Run id from workflow_create."),
+                confirmation: str("Current draft confirmation after user approval."), use_session_consent: { type: "boolean" } },
+            required: ["run_id"], additionalProperties: false },
     },
     {
         name: "workflow_status",
@@ -85,20 +131,33 @@ export const TOOLS = [
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
     },
     {
+        name: "workflow_retune",
+        description: "Change the current run's concurrency without restarting it. Running agents continue and the new limit applies to the queue.",
+        inputSchema: {
+            type: "object",
+            properties: { run_id: str("Run id."), max_concurrency: int("New upper bound, 1–64.") },
+            required: ["run_id", "max_concurrency"],
+            additionalProperties: false,
+        },
+    },
+    {
         name: "workflow_amend",
-        description: "Revise a run (errored, completed, stopped, or still running): a NEW run starts, imports the old one's finished work as cache, and only what changed is paid for again. " +
-            "The cache hits when subagent names stay the same and ask texts stay byte-identical. Pass `script` (whole revised script) or `path` (the run's script file, edited in place), never both; omit both to keep the script and change only settings.",
+        description: "Prepare a revision without interrupting the run. Show the user the changes, then repeat the exact call with its confirmation only after approval. " +
+            "The confirmed revision starts a successor and imports compatible journal entries. Pass script or path, or omit both to change only settings.",
         inputSchema: {
             type: "object",
             properties: {
                 run_id: str("Run to revise."),
+                confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
                 script: str("The whole revised script, inline. This OR path, never both."),
                 path: str("The revised script's file, usually the run's own script file edited in place. This OR script, never both."),
                 name: str("Display label for the new run."),
                 max_concurrency: int("New concurrency limit; omit to keep."),
-                max_tokens: int("New total token budget; omit to keep, null to remove the cap."),
+                max_tokens: { type: ["integer", "null"], description: "New total token budget. Omit to keep the cap, pass null to remove it." },
                 model: str("New subagent model; omit to keep."),
+                completed_steps: { type: "string", enum: ["reuse", "recompute"], description: "Preserve compatible completed steps or rerun steps using the default model. Default reuse." },
                 sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "New sandbox; omit to keep." },
+                world_commands: { type: "string", enum: ["allow", "deny"], description: "External command policy, omit to keep." },
             },
             required: ["run_id"],
             additionalProperties: false,
@@ -107,11 +166,12 @@ export const TOOLS = [
     {
         name: "workflow_fill_hole",
         description: "Supply the body of a hole a run is waiting at. Write ONLY the statements of the hole's function (no hole() call, no arrow); they are compiled WHERE THE HOLE STANDS and see every binding declared before it. " +
-            "Return a value of the hole's type, or end with a new tail hole. The run replays: settled steps come from the journal at no cost.",
+            "The first call previews the fill. After the user approves it, repeat the exact call with its confirmation. A supported live fill continues the waiting branch. A cold or unsupported fill replays settled steps from the journal.",
         inputSchema: {
             type: "object",
             properties: {
                 run_id: str("Run waiting at the hole."),
+                confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
                 hole: str("The hole's name or id (hole#…), from the notification or workflow_status)."),
                 script: str("The statements, inline. This OR path."),
                 path: str("A file holding the statements. This OR script."),
@@ -136,13 +196,13 @@ export const TOOLS = [
             "The test bench for workflow authoring: check what a glob returns, how a command's output parses, whether a gate predicate works. Nothing persists.",
         inputSchema: {
             type: "object",
-            properties: { workspace: workspaceField, code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR code. Relative to workspace."), timeout_ms: int("Default 60000, max 600000.") },
+            properties: { workspace: workspaceField, code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR code. Relative to workspace."), timeout_ms: int("Default 60000, max 600000."), allow_commands: { type: "boolean", description: "Allow confirmed external commands. Omit for read-only inspection." } },
             additionalProperties: false,
         },
     },
     {
         name: "workflow_save",
-        description: "Save a workflow script with metadata so it can be run later by name. NEVER call unsolicited: it writes into the user's repository.",
+        description: "Save an authored script or the script from a selected run in Project or Global. Set preview to validate without saving. Save only on user request.",
         inputSchema: {
             type: "object",
             properties: {
@@ -165,9 +225,12 @@ export const TOOLS = [
                         required: ["type", "description"],
                     },
                 },
-                script: str("The script body, inline. This OR script_path."),
-                script_path: str("A file holding the script body, usually a draft. This OR script."),
-                overwrite: { type: "boolean", description: "Replace an existing saved workflow of the same name." },
+                script: str("Inline script. Exactly one of script, script_path or run_id."),
+                script_path: str("Authored file. Exactly one of script, script_path or run_id."),
+                run_id: str("Save the script recorded for this run as-is."),
+                preview: { type: "boolean", description: "Validate and return a draft and argument form without saving." },
+                overwrite: { type: "boolean", description: "Replace only the selected definition. Supply its id and revision." },
+                ...savedExpectedFields,
             },
             required: ["name", "description", "scope"],
             additionalProperties: false,
@@ -175,8 +238,37 @@ export const TOOLS = [
     },
     {
         name: "workflow_list_saved",
-        description: "List saved workflow definitions in the caller workspace (project `.codex-workflow/saved/` shadows global `~/.codex-workflow/saved/`).",
-        inputSchema: { type: "object", properties: { workspace: workspaceField }, additionalProperties: false },
+        description: "List saved workflow definitions. With scope all, project and global are listed separately. Otherwise the default lookup lets project shadow global.",
+        inputSchema: { type: "object", properties: { workspace: workspaceField,
+                scope: { type: "string", enum: ["project", "global", "all"] } }, additionalProperties: false },
+    },
+    {
+        name: "workflow_get_saved",
+        description: "Read a saved definition and its argument form. Pass scope, expected_id and expected_revision to check a catalog selection.",
+        inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false },
+    },
+    {
+        name: "workflow_move_saved",
+        description: "Move or rename an explicitly selected saved definition. Existing runs are kept.",
+        inputSchema: { type: "object", properties: { ...savedSelectionFields, to_scope: savedScopeField, target_name: str("Optional new definition name.") },
+            required: ["name", "scope", "expected_id", "expected_revision", "to_scope"], additionalProperties: false },
+    },
+    {
+        name: "workflow_delete_saved",
+        description: "Delete an explicitly selected saved definition after the user asks. Existing runs are kept.",
+        inputSchema: { type: "object", properties: savedSelectionFields,
+            required: ["name", "scope", "expected_id", "expected_revision"], additionalProperties: false },
+    },
+    {
+        name: "workflow_import_saved",
+        description: "Save a portable definition bundle in the chosen scope. Import never starts a run.",
+        inputSchema: { type: "object", properties: { ...savedSelectionFields, bundle: { type: "object" }, overwrite: { type: "boolean" } },
+            required: ["scope", "bundle"], additionalProperties: false },
+    },
+    {
+        name: "workflow_export_saved",
+        description: "Read a portable definition bundle containing the script and argument declarations.",
+        inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false },
     },
     {
         name: "workflow_list_models",
@@ -186,25 +278,81 @@ export const TOOLS = [
     },
     {
         name: "workflow_list_runs",
-        description: "List the persistent run history and read-only legacy histories, newest first: id, name, status, workspace, when created.",
-        inputSchema: { type: "object", properties: { workspace: historyWorkspaceField }, additionalProperties: false },
+        description: "List persistent and legacy runs newest first. Filter by project, name or status and pass the previous nextCursor to page results.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                workspace: historyWorkspaceField,
+                project: str("Absolute path to filter the history to one project."),
+                name: str("Case-insensitive part of the run name."),
+                status: str("Exact stored run status."),
+                saved_workflow_id: str("Stable id of the saved workflow that the run was created from."),
+                limit: int("Number of rows, 1–200."),
+                after: str("Cursor from the previous page."),
+            },
+            additionalProperties: false,
+        },
     },
 ];
 export async function callTool(ctx, name, args) {
     const { engine, store } = ctx;
     try {
-        if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
+        if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
             await callerWorkspace(ctx, args);
         switch (name) {
             case "workflow_create":
                 return await workflowCreate(ctx, args);
-            case "workflow_start": {
+            case "workflow_preferences": {
+                const mode = workflowMode();
+                return { text: json({ mode, allowAutomaticDrafts: mode === "auto", sessionConsent: "exact-draft", setting: "CODEX_WF_MODE" }) };
+            }
+            case "workflow_draft":
+            case "workflow_configure_draft":
+            case "workflow_allow_session": {
+                if (name !== "workflow_draft")
+                    requireWorkflowsEnabled();
+                await callerWorkspace(ctx, args);
                 const run = engine.getRun(reqRunId(args));
-                run.assertWritable();
-                if (run.meta.status !== "awaiting_confirmation")
-                    throw new Error(`run ${run.id} is ${run.meta.status}, not awaiting confirmation`);
-                void run.startExecution();
-                return { text: json({ started: true, snapshot: run.snapshot() }) };
+                if (name === "workflow_draft")
+                    return { text: json(draftView(ctx, run, preparedScript(run))) };
+                return run.withOwnership(() => {
+                    const script = preparedScript(run);
+                    if (name === "workflow_allow_session") {
+                        const settings = draftSettings(run);
+                        const fingerprint = draftFingerprint(run, script, settings);
+                        requireDraftConfirmation(ctx, run, fingerprint, args.confirmation);
+                        if (!settings.model)
+                            throw new Error("Choose an explicit model before granting session consent.");
+                        const approved = draftSession(ctx).approved;
+                        if (approved.size >= 64)
+                            approved.delete(approved.values().next().value);
+                        approved.add(fingerprint);
+                        return { text: json({ allowed: true, run_id: run.id, scope: "session", settings }) };
+                    }
+                    configureDraft(run, args);
+                    return { text: json(draftView(ctx, run, script)) };
+                });
+            }
+            case "workflow_start": {
+                const mode = requireWorkflowsEnabled();
+                const run = engine.getRun(reqRunId(args));
+                return run.withOwnership(() => {
+                    const script = preparedScript(run);
+                    const settings = draftSettings(run);
+                    const fingerprint = draftFingerprint(run, script, settings);
+                    if (args.confirmation !== undefined)
+                        requireDraftConfirmation(ctx, run, fingerprint, args.confirmation);
+                    const session = args.use_session_consent === true;
+                    if (session && !draftSession(ctx).approved.has(fingerprint))
+                        throw new Error("No matching session consent for this draft.");
+                    if (mode === "auto" && !session && args.confirmation === undefined) {
+                        throw new Error("Pass the current draft confirmation or matching session consent after user approval.");
+                    }
+                    if (session || args.confirmation !== undefined)
+                        pinDraftModel(run, settings.model);
+                    void run.startExecution();
+                    return { text: json({ started: true, snapshot: run.snapshot() }) };
+                });
             }
             case "workflow_status":
                 return { text: json(engine.getRun(reqRunId(args)).snapshot()) };
@@ -216,12 +364,9 @@ export async function callTool(ctx, name, args) {
             case "workflow_wait": {
                 const run = engine.getRun(reqRunId(args));
                 const timeoutMs = clamp(Number(args.timeout_ms ?? 120_000), 1000, 600_000);
-                const before = `${run.meta.status}|${run.holesPending.size}|${run.questionsPending.size}`;
-                await run.waitChange(timeoutMs);
-                const after = `${run.meta.status}|${run.holesPending.size}|${run.questionsPending.size}`;
-                const snap = run.snapshot();
-                snap.timedOut = before === after;
-                return { text: json(snap) };
+                const reason = await run.waitChange(timeoutMs);
+                const snapshot = engine.getRun(run.id).snapshot();
+                return { text: json({ ...snapshot, timedOut: reason === "timeout" }) };
             }
             case "workflow_stop": {
                 const run = engine.getRun(reqRunId(args));
@@ -233,6 +378,13 @@ export async function callTool(ctx, name, args) {
                 run.resume();
                 return { text: json({ resumed: true, snapshot: run.snapshot() }) };
             }
+            case "workflow_retune": {
+                const run = engine.getRun(reqRunId(args));
+                if (typeof args.max_concurrency !== "number")
+                    throw new Error("max_concurrency must be an integer from 1 to 64");
+                run.setMaxConcurrency(args.max_concurrency);
+                return { text: json({ tuned: true, snapshot: run.snapshot() }) };
+            }
             case "workflow_amend":
                 return await workflowAmend(ctx, args);
             case "workflow_fill_hole":
@@ -241,36 +393,41 @@ export async function callTool(ctx, name, args) {
                 return await workflowAnswerQuestion(ctx, args);
             case "workflow_eval_snippet":
                 return await evalSnippet(ctx, args);
-            case "workflow_save": {
-                const workspace = await selectWorkspace(ctx, args);
-                const store = new Store(workspace);
-                const script = oneOf(args, "script", "script_path", (v) => {
-                    const file = path.resolve(workspace, String(v));
-                    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
-                });
-                if (!script)
-                    throw new Error("pass script (inline) or script_path, never both");
-                const saved = store.save({
-                    name: String(args.name),
-                    description: String(args.description),
-                    whenToUse: args.whenToUse ? String(args.whenToUse) : undefined,
-                    args: args.args,
-                    script,
-                    scope: args.scope === "global" ? "global" : "project",
-                    overwrite: args.overwrite === true,
-                });
-                return { text: json({ saved: { name: saved.name, scope: saved.scope, file: saved.file } }) };
+            case "workflow_save":
+                return await saveWorkflow(ctx, args);
+            case "workflow_list_saved": {
+                const scope = args.scope === undefined || args.scope === "all" ? args.scope : requireSavedScope(args.scope);
+                return { text: json(new Store(await selectWorkspace(ctx, args)).list(scope)) };
             }
-            case "workflow_list_saved":
-                return { text: json(new Store(await selectWorkspace(ctx, args)).list()) };
+            case "workflow_get_saved":
+            case "workflow_export_saved": {
+                const catalog = new Store(await selectWorkspace(ctx, args));
+                const workflow = getSavedDefinition(catalog, args);
+                return { text: json(name === "workflow_get_saved"
+                        ? { workflow, form: savedArgumentForm(workflow.args) }
+                        : { bundle: catalog.exportDefinition(workflow.name, workflow.scope) }) };
+            }
+            case "workflow_move_saved":
+            case "workflow_delete_saved": {
+                const catalog = new Store(await selectWorkspace(ctx, args));
+                const selected = { name: requiredSavedName(args.name), scope: requireSavedScope(args.scope), ...savedExpectation(args) };
+                if (name === "workflow_delete_saved")
+                    return { text: json({ deleted: savedIdentity(catalog.remove(selected)) }) };
+                const targetName = args.target_name === undefined ? undefined : requiredSavedName(args.target_name);
+                const moved = catalog.move({ ...selected, toScope: requireSavedScope(args.to_scope), targetName });
+                return { text: json({ moved: savedIdentity(moved) }) };
+            }
+            case "workflow_import_saved": {
+                const catalog = new Store(await selectWorkspace(ctx, args));
+                const imported = catalog.importDefinition(args.bundle, {
+                    ...savedWriteOptions(args), name: args.name === undefined ? undefined : requiredSavedName(args.name),
+                });
+                return { text: json({ saved: savedSummary(imported), form: savedArgumentForm(imported.args) }) };
+            }
             case "workflow_list_models":
                 return { text: json(listCodexModels()) };
             case "workflow_list_runs":
-                return {
-                    text: json({
-                        runs: engine.listRuns().map((r) => ({ id: r.id, name: r.meta.name, status: r.meta.status, workspace: r.meta.workspace, readOnly: r.readOnly, createdAt: r.meta.createdAt, supersededBy: r.meta.supersededBy })),
-                    }),
-                };
+                return { text: json(listRunPage(engine, args)) };
             default:
                 throw new Error(`unknown tool "${name}"`);
         }
@@ -279,7 +436,212 @@ export async function callTool(ctx, name, args) {
         return { text: `${err.name}: ${err.message}`, isError: true };
     }
 }
+function requireSavedScope(scope) {
+    if (scope === "project" || scope === "global")
+        return scope;
+    throw new Error("saved workflow scope must be project or global");
+}
+function requiredSavedName(name) {
+    if (typeof name !== "string" || !name)
+        throw new Error("saved workflow name is required");
+    return name;
+}
+function savedExpectation(args) {
+    const { expected_id: expectedId, expected_revision: expectedRevision } = args;
+    if (typeof expectedId !== "string" || !expectedId || typeof expectedRevision !== "number" ||
+        !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+        throw new Error("Select the saved workflow using expected_id and expected_revision.");
+    }
+    return { expectedId, expectedRevision };
+}
+function getSavedDefinition(store, args) {
+    const pinned = args.expected_id !== undefined || args.expected_revision !== undefined;
+    const scope = pinned || args.scope !== undefined ? requireSavedScope(args.scope) : undefined;
+    return store.get(requiredSavedName(args.name), scope, pinned ? savedExpectation(args) : undefined);
+}
+function savedWriteOptions(args) {
+    const pinned = args.overwrite === true || args.expected_id !== undefined || args.expected_revision !== undefined;
+    return { scope: requireSavedScope(args.scope), overwrite: args.overwrite === true,
+        ...(pinned ? savedExpectation(args) : {}) };
+}
+function savedIdentity({ id, revision, name, scope }) {
+    return { id, revision, name, scope };
+}
+function savedSummary(workflow) {
+    return { ...savedIdentity(workflow), file: workflow.file, sourceRunId: workflow.sourceRunId };
+}
+function savedArgumentForm(args = {}) {
+    return Object.entries(args).map(([name, decl]) => ({ name, ...decl, required: decl.required === true }));
+}
+async function saveWorkflow(ctx, args) {
+    const sources = ["script", "script_path", "run_id"].filter((key) => args[key] !== undefined);
+    if (sources.length !== 1)
+        throw new Error("pass exactly one of script, script_path or run_id");
+    const options = savedWriteOptions(args);
+    let sourceRun;
+    if (args.run_id !== undefined) {
+        await callerWorkspace(ctx, args);
+        sourceRun = ctx.engine.getRun(reqRunId(args));
+    }
+    const workspace = await selectWorkspace(ctx, sourceRun && args.workspace === undefined
+        ? { workspace: sourceRun.meta.workspace } : args);
+    const catalog = new Store(workspace);
+    const script = sourceRun
+        ? fs.readFileSync(sourceRun.meta.scriptPath, "utf8")
+        : oneOf(args, "script", "script_path", (value) => fs.readFileSync(path.resolve(workspace, String(value)), "utf8"));
+    if (script === undefined)
+        throw new Error("a saved workflow script is required");
+    if (sourceRun?.meta.scriptDigest && sourceRun.meta.scriptDigest !== sha256(script)) {
+        throw new Error("The source run's script has changed since preparation. Pass an authored script to save the edited version.");
+    }
+    if (typeof args.description !== "string")
+        throw new Error("saved workflow description is required");
+    const draft = catalog.previewDefinition({
+        name: requiredSavedName(args.name), description: args.description, script,
+        whenToUse: args.whenToUse, args: args.args,
+        sourceRunId: sourceRun?.id,
+    });
+    const form = savedArgumentForm(draft.args);
+    if (args.preview === true) {
+        if (options.expectedId)
+            catalog.get(draft.name, options.scope, options);
+        const compiled = compileWorkflow(path.join(workspace, draft.name + ".ts"), script, "run");
+        if (!compiled.ok)
+            return { text: json({ prepared: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
+        return { text: json({ prepared: true, workflow: { ...draft, scope: options.scope }, form,
+                summary: { phases: compiled.phases, commands: compiled.commands } }) };
+    }
+    return { text: json({ saved: savedSummary(catalog.save({ ...draft, ...options })), form }) };
+}
+const draftSessions = new WeakMap();
+function workflowMode() {
+    const mode = process.env.CODEX_WF_MODE ?? "explicit";
+    if (mode === "explicit" || mode === "off" || mode === "auto")
+        return mode;
+    throw new Error("CODEX_WF_MODE must be explicit, off or auto");
+}
+function requireWorkflowsEnabled() {
+    const mode = workflowMode();
+    if (mode === "off")
+        throw new Error("Workflows are off (CODEX_WF_MODE=off). Existing run history remains available.");
+    return mode;
+}
+function draftSession(ctx) {
+    let session = draftSessions.get(ctx);
+    if (!session) {
+        session = { secret: randomBytes(32), approved: new Set() };
+        draftSessions.set(ctx, session);
+    }
+    return session;
+}
+function preparedScript(run) {
+    if (run.meta.status !== "awaiting_confirmation") {
+        throw new Error("run " + run.id + " is " + run.meta.status + ", not awaiting confirmation");
+    }
+    const script = fs.readFileSync(run.meta.scriptPath, "utf8");
+    if (run.meta.scriptDigest && sha256(script) !== run.meta.scriptDigest) {
+        throw new Error("Workflow script changed after preparation. Prepare the current script for confirmation again.");
+    }
+    return script;
+}
+function draftSettings(run) {
+    return {
+        model: run.meta.model ?? readConfigDefaultModel() ?? null,
+        maxConcurrency: run.meta.maxConcurrency,
+        maxTokens: run.meta.maxTokens ?? null,
+        sandbox: run.meta.sandbox,
+        worldCommands: run.meta.worldCommands ?? "allow",
+    };
+}
+function draftFingerprint(run, script, settings) {
+    return sha256(JSON.stringify([run.meta.workspace, script, settings, run.meta.args, run.meta.savedWorkflow ?? null]));
+}
+function draftConfirmation(ctx, run, fingerprint) {
+    return createHmac("sha256", draftSession(ctx).secret).update(JSON.stringify([run.id, fingerprint])).digest("hex");
+}
+function requireDraftConfirmation(ctx, run, fingerprint, supplied) {
+    if (supplied !== draftConfirmation(ctx, run, fingerprint)) {
+        throw new Error("Draft confirmation does not match the current script and settings. Inspect the draft and confirm again.");
+    }
+}
+function pinDraftModel(run, model) {
+    if (model === null || run.meta.model === model)
+        return;
+    const previous = run.meta.model;
+    run.meta.model = model;
+    try {
+        run.saveMeta();
+    }
+    catch (error) {
+        run.meta.model = previous;
+        throw error;
+    }
+}
+function configureDraft(run, args) {
+    const concurrency = args.max_concurrency;
+    if (concurrency !== undefined && (typeof concurrency !== "number" || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)) {
+        throw new Error("max_concurrency must be an integer from 1 to 64");
+    }
+    const requestedModel = args.model;
+    if (requestedModel !== undefined && requestedModel !== null && (typeof requestedModel !== "string" || !requestedModel.trim())) {
+        throw new Error("model must be a nonempty string or null");
+    }
+    if (requestedModel === undefined && concurrency === undefined)
+        throw new Error("Pass model or max_concurrency to change the draft.");
+    const old = run.meta.model;
+    if (requestedModel !== undefined)
+        run.meta.model = requestedModel === null ? undefined : requestedModel;
+    try {
+        if (typeof concurrency === "number")
+            run.setMaxConcurrency(concurrency);
+        else
+            run.saveMeta();
+    }
+    catch (error) {
+        run.meta.model = old;
+        throw error;
+    }
+}
+function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
+    if (!compiled.ok)
+        throw new Error(formatDiagnostics(compiled.diagnostics));
+    const settings = draftSettings(run);
+    const registry = listCodexModels();
+    const known = new Set(registry.models.map((item) => item.slug));
+    if (registry.defaultModel)
+        known.add(registry.defaultModel);
+    return {
+        compiled: true,
+        run_id: run.id,
+        name: run.meta.name,
+        status: run.meta.status,
+        script,
+        scriptPath: run.meta.scriptPath,
+        workspace: run.meta.workspace,
+        settings,
+        confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
+        summary: {
+            permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands },
+            phases: compiled.phases,
+            commands: compiled.commands,
+            namedSubagents: compiled.agentNames.length,
+            roles: compiled.agentNames,
+            holes: compiled.holes.map((hole) => hole.name),
+            models: {
+                default: run.meta.model ?? "(codex default)",
+                routed: compiled.models,
+                unknown: registry.available ? compiled.models.filter((model) => !known.has(model)) : undefined,
+            },
+        },
+    };
+}
 async function workflowCreate(ctx, args) {
+    const mode = requireWorkflowsEnabled();
+    const invocation = args.invocation ?? "explicit";
+    if (invocation !== "explicit" && invocation !== "auto")
+        throw new Error("invocation must be explicit or auto");
+    if (invocation === "auto" && mode !== "auto")
+        throw new Error("Automatic draft proposals require CODEX_WF_MODE=auto");
     const { engine } = ctx;
     const workspace = await selectWorkspace(ctx, args);
     const store = new Store(workspace);
@@ -290,16 +652,12 @@ async function workflowCreate(ctx, args) {
     let script;
     let name = typeof args.name === "string" ? args.name : undefined;
     let runArgs = args.args ?? {};
+    let savedWorkflow;
     if (source === "saved") {
         const saved = args.saved;
-        const wf = store.get(saved.name, saved.scope);
-        if (saved.args) {
-            store.validateArgs(wf, saved.args);
-            runArgs = { ...saved.args };
-        }
-        else {
-            store.validateArgs(wf, {});
-        }
+        const wf = getSavedDefinition(store, saved);
+        savedWorkflow = savedIdentity(wf);
+        runArgs = store.validateArgs(wf, saved.args ?? {});
         script = wf.script;
         name = name ?? wf.name;
     }
@@ -324,7 +682,12 @@ async function workflowCreate(ctx, args) {
             }),
         };
     }
+    const worldCommands = worldCommandPolicy(args.world_commands);
+    if (worldCommands === "deny" && compiled.commands.length) {
+        return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
+    }
     const run = engine.createRun({
+        worldCommands,
         name: name ?? "workflow",
         script,
         workspace,
@@ -333,118 +696,175 @@ async function workflowCreate(ctx, args) {
         model: args.model !== undefined ? String(args.model) : undefined,
         sandbox: args.sandbox,
         args: runArgs,
-        autoStart: args.auto_confirm === true,
+        savedWorkflow,
     });
+    const settings = draftSettings(run);
+    const fingerprint = draftFingerprint(run, script, settings);
+    const session = args.use_session_consent === true && draftSession(ctx).approved.has(fingerprint);
+    const shouldStart = session || (mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true);
+    if (shouldStart) {
+        run.withOwnership(() => {
+            if (session)
+                pinDraftModel(run, settings.model);
+            void run.startExecution();
+        });
+    }
     return {
         text: json({
-            compiled: true,
-            run_id: run.id,
-            status: run.meta.status,
+            ...draftView(ctx, run, script, compiled),
             draftPath,
-            summary: {
-                phases: compiled.phases,
-                commands: compiled.commands,
-                namedSubagents: compiled.agentNames.length,
-                holes: compiled.holes.map((h) => h.name),
-                // what the run would bill: the default model and every id the script routes to.
-                // Model ids are exactly what the user passes to codex -m; a typo fails on the
-                // first ask with codex's own error in the run's error.
-                models: {
-                    default: args.model !== undefined ? String(args.model) : "(codex default)",
-                    routed: compiled.models,
-                    unknown: (() => {
-                        const registry = listCodexModels();
-                        if (!registry.available)
-                            return undefined; // no registry: skip rather than cry wolf
-                        const known = new Set(registry.models.map((m) => m.slug));
-                        if (registry.defaultModel)
-                            known.add(registry.defaultModel);
-                        const unknown = compiled.models.filter((m) => !known.has(m));
-                        return unknown.length > 0 ? unknown : [];
-                    })(),
-                },
-            },
-            next: args.auto_confirm === true
+            savedWorkflow,
+            args: savedWorkflow ? runArgs : undefined,
+            mode,
+            invocation,
+            next: shouldStart
                 ? "auto-confirmed and started; loop workflow_wait"
-                : "show the user the phases and the command set and get their approval, then call workflow_start. Do not start without it.",
+                : "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start.",
         }),
     };
 }
-async function workflowAmend(ctx, args) {
+function workflowAmend(ctx, args) {
     const { engine } = ctx;
     const old = engine.getRun(reqRunId(args));
-    old.assertWritable();
-    if (args.script !== undefined && args.path !== undefined)
-        throw new Error("pass script OR path, never both");
-    let script;
-    if (args.script !== undefined) {
-        script = String(args.script);
-        if (script === fs.readFileSync(old.meta.scriptPath, "utf8")) {
-            throw new Error("script_unchanged: the script still equals what the run ran — your Edit did not land");
-        }
-    }
-    else if (args.path !== undefined) {
-        const p = String(args.path);
-        const resolved = path.resolve(old.meta.workspace, p);
-        const text = fs.readFileSync(resolved, "utf8");
-        if (old.meta.scriptPath && text === fs.readFileSync(old.meta.scriptPath, "utf8")) {
-            throw new Error("script_unchanged: the file still equals what the run ran — your Edit did not land");
-        }
-        script = text;
-    }
-    if (script !== undefined) {
-        const compiled = compileWorkflow(old.meta.scriptPath, script, "run");
+    const prepare = () => {
+        old.assertWritable();
+        if (old.meta.supersededBy)
+            throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+        const before = fs.readFileSync(old.meta.scriptPath, "utf8");
+        const script = oneOf(args, "script", "path", (value) => fs.readFileSync(path.resolve(old.meta.workspace, String(value)), "utf8"));
+        if (script === before)
+            throw new Error("script_unchanged: the proposed script equals the one used by the run");
+        const after = script ?? before;
+        const compiled = compileWorkflow(old.meta.scriptPath, after, "run");
         if (!compiled.ok) {
-            return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics), hint: "nothing was stopped and nothing was created; fix the script and amend again" }) };
+            return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics), hint: "The current run is unchanged. Fix the proposed script and prepare again." }) };
         }
-    }
-    const run = engine.amendRun(old, {
-        script,
-        name: args.name !== undefined ? String(args.name) : undefined,
-        maxConcurrency: args.max_concurrency !== undefined ? clamp(Number(args.max_concurrency), 1, 64) : undefined,
-        maxTokens: args.max_tokens === null ? undefined : args.max_tokens !== undefined ? Math.max(1, Number(args.max_tokens)) : undefined,
-        model: args.model !== undefined ? String(args.model) : undefined,
-        sandbox: args.sandbox,
-    });
-    return { text: json({ amended: true, oldRun: old.id, run_id: run.id, snapshot: run.snapshot() }) };
+        const settings = {
+            name: args.name === undefined ? old.meta.name : String(args.name),
+            maxConcurrency: args.max_concurrency === undefined ? old.meta.maxConcurrency : clamp(Number(args.max_concurrency), 1, 64),
+            maxTokens: args.max_tokens === undefined ? old.meta.maxTokens ?? null : args.max_tokens === null ? null : Math.max(1, Number(args.max_tokens)),
+            model: args.model === undefined ? old.meta.model : String(args.model),
+            completedSteps: args.completed_steps === "recompute" ? "recompute" : "reuse",
+            sandbox: (args.sandbox ?? old.meta.sandbox),
+            worldCommands: worldCommandPolicy(args.world_commands) ?? old.meta.worldCommands ?? "allow",
+        };
+        if (settings.worldCommands === "deny" && compiled.commands.length) {
+            return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow." }) };
+        }
+        const plan = revisionPlan(old, "amend", before, after, settings, compiled);
+        if (!approveRevision(args, plan.confirmation))
+            return { text: json(plan) };
+        const run = engine.amendRun(old, { script: after, ...settings });
+        return { text: json({ amended: true, oldRun: old.id, run_id: run.id, snapshot: run.snapshot() }) };
+    };
+    return old.withOwnership(prepare);
 }
-async function workflowFillHole(ctx, args) {
-    const { engine } = ctx;
-    const run = engine.getRun(reqRunId(args));
-    run.assertWritable();
-    if (args.script !== undefined && args.path !== undefined)
-        throw new Error("pass script OR path, never both");
-    let fill = "";
-    if (args.path !== undefined)
-        fill = fs.readFileSync(path.resolve(run.meta.workspace, String(args.path)), "utf8");
-    else if (args.script !== undefined)
-        fill = String(args.script);
-    else
-        throw new Error("pass the fill body as script or path");
-    const holeKey = String(args.hole ?? "");
-    const hole = [...run.holesPending.values()].find((h) => h.name === holeKey || h.id === holeKey);
-    if (!hole) {
-        throw new Error(`run ${run.id} is ${run.meta.status} and waits at no hole "${holeKey}"; holes: ${[...run.holesPending.values()].map((h) => h.name).join(", ") || "none"}`);
-    }
-    const result = run.fillHole(hole.name, fill);
-    if (!result.ok) {
+function workflowFillHole(ctx, args) {
+    const run = ctx.engine.getRun(reqRunId(args));
+    const prepare = () => {
+        run.assertWritable();
+        const fill = oneOf(args, "script", "path", (value) => fs.readFileSync(path.resolve(run.meta.workspace, String(value)), "utf8"));
+        if (fill === undefined)
+            throw new Error("pass the fill body as script or path");
+        const holeKey = String(args.hole ?? "");
+        const hole = [...run.holesPending.values()].find((item) => item.name === holeKey || item.id === holeKey);
+        if (!hole) {
+            throw new Error(`run ${run.id} is ${run.meta.status} and waits at no hole "${holeKey}"; holes: ${[...run.holesPending.values()].map((item) => item.name).join(", ") || "none"}`);
+        }
+        const before = fs.readFileSync(run.meta.scriptPath, "utf8");
+        const { source: after, spliced } = spliceHoleFills(before, { [hole.name]: fill });
+        if (!spliced.includes(hole.name))
+            throw new Error(`no unfilled hole named "${hole.name}" in this run's script`);
+        const compiled = compileWorkflow(run.meta.scriptPath, after, "run");
+        if (!compiled.ok) {
+            return { text: json({ spliced: false, diagnostics: formatDiagnostics(compiled.diagnostics), hint: "The hole is still waiting. Fix the fill and prepare again." }) };
+        }
+        if (run.meta.worldCommands === "deny" && compiled.commands.length) {
+            return { text: json({ spliced: false, diagnostics: "External command execution is denied for this workflow." }) };
+        }
+        const plan = revisionPlan(run, `hole:${hole.id}`, before, after, {}, compiled);
+        if (!approveRevision(args, plan.confirmation))
+            return { text: json(plan) };
+        const result = run.fillHole(hole.name, fill, { beforeDigest: sha256(before), source: after });
+        if (!result.ok)
+            return { text: json({ spliced: false, diagnostics: result.diagnostics }) };
         return {
             text: json({
-                spliced: false,
-                diagnostics: result.diagnostics,
-                hint: "nothing was spliced and the hole still waits; fix the fill and resubmit with path",
+                spliced: true,
+                hole: hole.name,
+                status: run.meta.status,
+                scriptPath: run.meta.scriptPath,
+                note: result.restarted ? "The run replays settled steps from the journal." : "The fill was recorded. Follow the run or resume it if stopped.",
             }),
         };
-    }
-    return {
-        text: json({
-            spliced: true,
-            hole: hole.name,
-            status: run.meta.status,
-            scriptPath: run.meta.scriptPath,
-            note: "the run replays: settled steps come from the journal at no cost; loop workflow_wait",
-        }),
     };
+    return run.withOwnership(prepare);
+}
+function revisionPlan(run, operation, before, after, settings, compiled) {
+    const original = compileWorkflow(run.meta.scriptPath, before, "run");
+    const baseline = {
+        name: run.meta.name,
+        maxConcurrency: run.meta.maxConcurrency,
+        maxTokens: run.meta.maxTokens ?? null,
+        model: run.meta.model,
+        completedSteps: "reuse",
+        sandbox: run.meta.sandbox,
+        worldCommands: run.meta.worldCommands ?? "allow",
+    };
+    const confirmation = createHmac("sha256", confirmationKey)
+        .update(JSON.stringify([run.id, operation, run.meta.workspace, before, after, baseline, settings]))
+        .digest("hex");
+    return {
+        prepared: true,
+        confirmation,
+        run_id: run.id,
+        workspace: run.meta.workspace,
+        scriptPath: run.meta.scriptPath,
+        phases: compiled.phases,
+        changes: {
+            diff: revisionDiff(before, after),
+            commands: {
+                added: compiled.commands.filter((cmd) => !original.commands.includes(cmd)),
+                removed: original.commands.filter((cmd) => !compiled.commands.includes(cmd)),
+                effective: compiled.commands,
+            },
+            models: { from: original.models, to: compiled.models },
+            settings: Object.fromEntries(Object.entries(settings).filter(([key, value]) => value !== baseline[key])
+                .map(([key, value]) => [key, { from: baseline[key] ?? null, to: value ?? null }])),
+        },
+        cache: {
+            recordedSteps: run.journal.all().filter((entry) => entry.k === "ask" || entry.k === "run").length,
+            note: "Recorded steps are candidates. Reuse is checked during execution.",
+        },
+        next: "Show the changes to the user. After approval, repeat the same call with this confirmation.",
+    };
+}
+function revisionDiff(before, after) {
+    const removed = before.split(/\r?\n/);
+    const added = after.split(/\r?\n/);
+    let start = 0;
+    while (start < Math.min(removed.length, added.length) && removed[start] === added[start])
+        start++;
+    if (start === removed.length && start === added.length)
+        return "";
+    let oldEnd = removed.length;
+    let newEnd = added.length;
+    while (oldEnd > start && newEnd > start && removed[oldEnd - 1] === added[newEnd - 1]) {
+        oldEnd--;
+        newEnd--;
+    }
+    return truncate([
+        `@@ line ${start + 1} @@`,
+        ...removed.slice(start, oldEnd).map((line) => "- " + line),
+        ...added.slice(start, newEnd).map((line) => "+ " + line),
+    ].join("\n"), 16000);
+}
+function approveRevision(args, expected) {
+    if (args.confirmation === undefined)
+        return false;
+    if (args.confirmation !== expected)
+        throw new Error("Revision confirmation does not match these changes. Prepare and confirm the current revision.");
+    return true;
 }
 async function workflowAnswerQuestion(ctx, args) {
     const { engine } = ctx;
@@ -468,18 +888,27 @@ async function evalSnippet(ctx, args) {
     if (!compiled.ok) {
         return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
     }
+    if (compiled.commands.length && args.allow_commands !== true) {
+        throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
+    }
     const logs = [];
     const bridge = {
         log: (...values) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-        worldRun: (cmd, cargs = [], o = {}) => world.runCommand(path.resolve(workspace, o.cwd ?? "."), cmd, cargs, o),
+        worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd)
+            ? world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o)
+            : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
         filesGlob: (pattern) => world.globFiles(workspace, pattern),
         filesRead: (file, o) => world.readFileCapped(workspace, file, o?.maxBytes),
         filesGrep: (pattern, glob, o) => world.grepFiles(workspace, pattern, glob, o?.maxResults),
+        filesGrepMatches: (pattern, glob, o) => world.grepMatches(workspace, pattern, glob, o?.maxResults),
         gitChanged: (base) => world.gitChangedFiles(workspace, base),
+        gitStatus: () => world.gitStatus(workspace),
+        gitDiff: (base) => world.gitDiff(workspace, base),
+        gitLog: (o) => world.gitLog(workspace, o?.limit),
     };
     const context = realmContext(bridge);
     const execJs = buildExecSource(code);
-    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context);
+    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
     main.catch(() => undefined);
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -495,6 +924,11 @@ async function evalSnippet(ctx, args) {
     return { text: json({ compiled: true, logs, result }) };
 }
 // --------------------------------------------------------------------- helpers
+function worldCommandPolicy(value) {
+    if (value === undefined || value === "allow" || value === "deny")
+        return value;
+    throw new Error("world_commands must be allow or deny");
+}
 function reqRunId(args) {
     const id = String(args.run_id ?? "");
     if (!id)

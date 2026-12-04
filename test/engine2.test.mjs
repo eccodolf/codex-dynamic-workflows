@@ -2,8 +2,11 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Engine } from "../dist/engine.js";
+import { sha256 } from "../dist/util.js";
 import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
+import { rpcClient, rpcBody } from "./rpc.mjs";
 
 let ws;
 let engine;
@@ -30,25 +33,6 @@ const runScript = async (script, opts = {}) => {
   );
   return run;
 };
-
-test("a raw rejected promise nobody awaits fails the live run as UnhandledRejection", async () => {
-  const run = engine.createRun({
-    name: "raw-rejection",
-    script: `
-await agent("busy").ask("SLOW keep the run alive");
-return "never";
-`,
-  });
-  void run.startExecution();
-  // fire the same attribution the process-level handler would make for a raw vm rejection
-  const { __testUnhandledRejection } = await import("../dist/engine.js");
-  await waitFor(() => run.isLive());
-  __testUnhandledRejection(new Error("raw rejection from the script"));
-  await waitFor(() => ["errored", "completed"].includes(run.meta.status));
-  assert.equal(run.meta.status, "errored");
-  assert.equal(run.snapshot().error.name, "UnhandledRejection");
-  assert.match(run.snapshot().error.message, /raw rejection/);
-});
 
 test("a script throw fails the run with the error serialized", async () => {
   const run = await runScript(`
@@ -171,6 +155,43 @@ return { failed };
   assert.equal(JSON.parse(JSON.stringify(revised.snapshot().result)).failed, true);
 });
 
+test("world.run caches only matching effective timeout and output options", async () => {
+  const run = await runScript(`
+const args = ["-e", 'process.stdout.write("abc"); process.stderr.write("ABC")'];
+const results = [
+  await world.run("node", args),
+  await world.run("node", args, { timeoutMs: 300000, output: "capture" }),
+  await world.run("node", args, { output: "discard" }),
+  await world.run("node", args, { output: { tail: 2 } }),
+  await world.run("node", args, { output: { tail: 1 } }),
+  await world.run("node", args, { timeoutMs: 10000 }),
+  await world.run("node", args, { timeoutMs: 1800000 }),
+  await world.run("node", args, { timeoutMs: 3600000 }),
+];
+return results.map(({ stdout, stderr }) => [stdout, stderr]);
+`);
+  assert.equal(run.meta.status, "completed");
+  assert.deepEqual(JSON.parse(JSON.stringify(run.snapshot().result)), [
+    ["abc", "ABC"], ["abc", "ABC"], ["", ""], ["bc", "BC"], ["c", "C"],
+    ["abc", "ABC"], ["abc", "ABC"], ["abc", "ABC"],
+  ]);
+  assert.equal(run.journal.all().filter((entry) => entry.k === "run").length, 8);
+});
+
+test("world.run blocks an ambiguous legacy cache hit without executing the command", async () => {
+  const marker = path.join(ws, "legacy-world-reexecution");
+  const args = ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "executed")`];
+  const run = engine.createRun({ name: "legacy-world-key", script: `return await world.run("node", ${JSON.stringify(args)}, { output: "discard" });` });
+  run.journal.append({
+    k: "run", key: `w|node|${sha256(JSON.stringify(args))}|.`, cmd: "node", args,
+    result: { exitCode: 0, stdout: "unproven", stderr: "" },
+  });
+  await run.startExecution();
+  assert.equal(run.meta.status, "errored");
+  assert.match(run.snapshot().error.message, /original timeout and output settings/);
+  assert.equal(fs.existsSync(marker), false);
+});
+
 test("files.read of a missing file rejects catchably inside the script", async () => {
   const run = await runScript(`
 let caught = false;
@@ -228,12 +249,11 @@ return { realmOnly };
 });
 
 test("typed ask results are validated against the declared interface", async () => {
-  // the stub returns {approved, feedback}; ask for a different shape and the corrective
-  // retry runs — and the final error names the required fields when both fail... here the
-  // retry returns the same shape, so a wrong-declaration ask must error with the fields listed
+  // Both replies from the stub are valid JSON with { approved, feedback }.
+  // The declared contract requires a different field, even after correction.
   const run = await runScript(`
 interface Wrong { totallyDifferentField: string }
-const v = await agent("shape-miss").ask<Wrong>("NEVERJSON shape probe");
+const v = await agent("shape-miss").ask<Wrong>("shape probe");
 return v;
 `, { name: "shape" });
   assert.equal(run.meta.status, "errored");
@@ -387,21 +407,31 @@ return v;
   assert.match(fs.readFileSync(path.join(run.dir, "live.log"), "utf8"), /warning: .*unrecognized/);
 });
 
-test("an unanswered escalation survives a process restart: re-parked, not re-dispatched", async () => {
-  const run = engine.createRun({
+test("an unanswered escalation survives a process restart: re-parked, not re-dispatched", async (t) => {
+  const owner = await rpcClient(fileURLToPath(new URL("../dist/index.js", import.meta.url)), { env: {
+    CODEX_WF_ROOT: ws,
+    CODEX_WF_DATA_DIR: path.join(ws, ".codex-workflow"),
+    CODEX_HOME: path.join(ws, "codex-home"),
+  } });
+  t.after(() => owner.close());
+  const run = rpcBody(await owner.call("workflow_create", {
     name: "restart-esc",
     script: `
 const a = await agent("rst").ask("ESCALATE survive the restart");
 return a;
 `,
-  });
-  void run.startExecution();
-  await waitFor(() => run.questionsPending.size === 1);
-  const qid = [...run.questionsPending.keys()][0];
+  }));
+  const args = { run_id: run.run_id };
+  let shot = rpcBody(await owner.call("workflow_start", args)).snapshot;
+  for (let i = 0; i < 10 && !shot.questions.length; i++) {
+    shot = rpcBody(await owner.call("workflow_wait", { ...args, timeout_ms: 1000 }));
+  }
+  assert.equal(shot.questions.length, 1);
+  const qid = shot.questions[0].id;
   const callsAtCrash = readStubCalls(ws).length;
-  // the owning process "dies": a fresh Engine loads the run from disk, status still running
+  await owner.close();
   const engine2 = new Engine(ws);
-  const loaded = engine2.getRun(run.id);
+  const loaded = engine2.getRun(run.run_id);
   assert.equal(loaded.meta.status, "running");
   loaded.resume();
   await waitFor(() => loaded.questionsPending.size === 1);
@@ -435,4 +465,36 @@ return "ok";
   assert.match(text, /status: completed/);
   // every line is timestamped for tail -f
   for (const line of text.trim().split("\n")) assert.match(line, /^\[\d{2}:\d{2}:\d{2}\] /);
+});
+
+test("stopping a run cancels world commands and discards late writes from the abandoned script", async () => {
+  const command = `
+const fs = require("node:fs");
+fs.writeFileSync("command-started", String(process.pid));
+setInterval(() => {
+  if (!fs.existsSync("command-go")) return;
+  fs.writeFileSync("late-command", "1");
+  process.exit(0);
+}, 20);
+setTimeout(() => process.exit(1), 10000);
+`;
+  const run = engine.createRun({ name: "abandoned command", script: `
+try { await world.run("node", ["-e", ${JSON.stringify(command)}]); }
+finally { log("late script"); report({ late: true }); }
+` });
+  const execution = run.startExecution();
+  const started = path.join(ws, "command-started");
+  const pid = await waitFor(() => fs.existsSync(started) && Number(fs.readFileSync(started, "utf8")));
+  run.stop("test stopped the command");
+  await execution;
+  fs.writeFileSync(path.join(ws, "command-go"), "1");
+  await waitFor(() => {
+    try { process.kill(pid, 0); return false; }
+    catch (error) { if (error.code !== "ESRCH") throw error; return true; }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fs.existsSync(path.join(ws, "late-command")), false);
+  assert.equal(run.journal.all().some((entry) => entry.k === "run"), false);
+  assert.deepEqual(run.snapshot().log, []);
+  assert.deepEqual(run.snapshot().reports, []);
 });

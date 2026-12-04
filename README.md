@@ -35,8 +35,8 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Background runs** | `workflow_create` → confirm with the user → `workflow_start`; the run executes in the engine, Codex loops `workflow_wait` |
 | **Journals & replay** | every settled step lands in `<run>/journal.jsonl`; resume/amend replay finished work at zero token cost — an interrupted run (engine process restarted) resumes, and an escalation that was waiting is re-parked under its original id without a new dispatch |
 | **Human-visible progress** | `<run>/live.log` — every phase, log line, settled ask with token cost, and status transition, timestamped: `tail -f` it while the run works |
-| **Amend, don't restart** | `workflow_amend` starts a successor run importing the old run's cache — unchanged asks (same name + byte-identical prompt) settle from the journal |
-| **Holes** | `hole<T>()` parks the run mid-script; `workflow_fill_hole` splices statements in WHERE THE HOLE STANDS and replays |
+| **Amend, don't restart** | `workflow_amend` previews script, command, and setting changes. Repeat with the returned confirmation after approval to start a successor with compatible journal entries |
+| **Holes** | `hole<T>()` parks the run mid-script; `workflow_fill_hole` previews the compiled changes. After approval, a confirmed live fill continues the parked branch where supported. Other fills use the journal for recovery |
 | **Escalations** | a blocked subagent replies `{"escalate": true, "question": …}`; only that ask parks; `workflow_answer_question` delivers the answer verbatim |
 | **Deterministic gates** | `world.run(cmd, args)` — exit code is a value; the command set is fixed at compile time and confirmed by the user |
 | **Pipelines** | `Promise.all` fan-out, per-item chaining, `channel<T>()` between stages (with `ChannelDeadlock` detection), bounded loops |
@@ -50,42 +50,45 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 
 ## Install
 
+Use Node 22 or later and a signed-in Codex CLI. Add this repository as a
+marketplace source, then install **Dynamic Workflows** from the Plugins Directory
+in the desktop app.
+
 ```bash
-git clone <this repo> && cd codex-dynamic-workflows
-npm install
-npm run build
-node install.mjs          # registers the MCP server in ~/.codex/config.toml
-                          # and installs both workflow skills into CODEX_HOME/skills
-# node install.mjs --remove   to uninstall
+codex plugin marketplace add eccodolf/codex-dynamic-workflows
 ```
 
-Restart Codex afterwards. The plugin also ships `plugin.json` + `mcp.json`
-(Agent Plugins format) for marketplace/desktop distribution.
+Open the plugin setup skill and run its doctor and demo checks. The demo uses a
+temporary workspace and runs without model calls. For a real run, use
+`$workflow` from the project you want the workflow to inspect.
 
-### Tool approvals (verified against a live session)
+### Standalone install
 
-Codex gates MCP tool calls behind its own approval. Workflow tools can execute code;
-auto-approving them grants that capability to the calling session. Use it only for
-trusted scripts. In non-interactive `codex exec` an unapproved call is **blocked outright**
-(`MCP tool call requires approval, but approval policy is never`). Two ways out, both
-verified with a live two-tool session (`workflow_create` → `workflow_wait`):
+For a CLI-only setup, clone the repository, run `npm ci` and `npm run build`,
+then run `node install.mjs`. Restart Codex after installing. Node can also
+run the checks directly.
 
-- one-off: run `codex exec --approve-for-me …` (cannot be combined with `--sandbox`);
-- durable: auto-approve this server's tools in `~/.codex/config.toml`:
-
-```toml
-# marketplace install:
-[plugins."codex-dynamic-workflows@eccodolf".mcp_servers.dynamic-workflows]
-default_tools_approval_mode = "approve"
-
-# standalone install (install.mjs writes this for you):
-[mcp_servers.dynamic-workflows]
-default_tools_approval_mode = "approve"
+```bash
+node dist/index.js doctor
+node dist/index.js demo
+node install.mjs --remove
 ```
 
-Requirements: Node ≥ 20, a signed-in `codex` CLI on PATH (set `CODEX_BIN` to point at a
-specific binary). Subagent sessions run with `--sandbox workspace-write` by default;
-override per run via `workflow_create`'s `sandbox` field.
+The installer manages only its own config and skill files. If an earlier
+installation left a skill with no ownership record, the installer reports the
+conflict. Move that directory aside if you want to replace it. Runs and saved
+workflows stay in their storage locations.
+
+### Tool approval and command policy
+
+The installer uses the Codex approval policy by default. To trust calls from
+the standalone server across sessions, explicitly use `node install.mjs --auto-approve`.
+For a marketplace install, configure approval in Codex for that plugin's MCP server.
+A workflow's script preview applies independently of the MCP tool approval.
+
+Use `CODEX_BIN` to select a Codex CLI, `sandbox` to set the permissions of
+subagents, and `world_commands: "deny"` to disable separate workflow commands.
+Command snippets require `allow_commands: true` after approval.
 
 ## Explicit entry and live viewer
 
@@ -183,6 +186,47 @@ Updating the plugin no longer hides runs in a new version cache. Saved definitio
 and drafts remain project-scoped. Existing project-local history and immediate
 version-sibling caches of this plugin are available read-only: nothing is moved,
 rewritten, resumed or amended. The viewer marks such runs as legacy history.
+
+## Try a Git review
+
+Use `examples/review-changes.ts` as the script source and choose the project as
+the workspace. Pass `args.base` to include changes since a Git ref, or omit it
+to inspect working tree changes. The example uses read-only reviewers and runs
+the test gate only when `args.runTests` is true.
+
+## Manage runs without a model
+
+Run these commands from the installed plugin folder.
+
+```bash
+node dist/index.js list --project <absolute-path> --status completed --limit 25
+node dist/index.js status <run-id>
+node dist/index.js watch <run-id> --timeout-ms 30000
+node dist/index.js export <run-id> --format markdown
+node dist/index.js prune-logs --project <absolute-path> --before 2026-01-01
+```
+
+Use `--after <nextCursor>` to page through matches, and `--saved-workflow-id`
+to see runs of a saved template. The monitor streams NDJSON. Exports omit agent
+output unless you pass `--include-output`. Log pruning previews files by
+default. Repeat with the returned `--confirmation` to remove those logs while
+retaining journals, results and artifacts.
+
+### Runtime settings
+
+Set `CODEX_WF_MODE` to `explicit` (default), `off`, or `auto` before
+starting the MCP session. Auto mode permits a proposal. Launch approval is
+bound to the actual draft and can be retained for that exact script, settings,
+workspace, and input in the current session. `workflow_draft` inspects a
+prepared run and `workflow_configure_draft` changes the model or parallelism
+before starting.
+
+Use `workflow_retune` to change the concurrency of an active run. A model
+change is an amendment and can reuse compatible results or recompute steps
+with the selected default model. `CODEX_WF_MAX_ACTIVE_AGENTS` sets the shared
+limit per MCP process (16 by default). Opt in to per-model adjustment with
+`CODEX_WF_ADAPT_CONCURRENCY=1` and set its starting bound with
+`CODEX_WF_MODEL_CONCURRENCY`.
 
 ## The tool surface
 

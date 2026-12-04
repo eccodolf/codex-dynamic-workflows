@@ -41,6 +41,8 @@ function mount(t,options={}){
       const response=await options.respondSnapshot?.(url);
       return response??(options.snapshotError?{ok:false,status:503,json:async()=>({error:options.snapshotError})}:{ok:true,json:async()=>structuredClone(state)});
     }
+    if(url.pathname==="/api/saved")return {ok:true,json:async()=>structuredClone(options.saved?.(url))};
+    if(url.pathname==="/api/history")return {ok:true,json:async()=>structuredClone(options.history?.(url)??{runs:[],nextCursor:null})};
     assert.equal(url.pathname,"/api/output","the panel must not create execution or file-serving requests");
     if(options.respond){const response=await options.respond(url);if(response)return response;}
     const after=Number(url.searchParams.get("after")??0),ask=url.searchParams.get("ask"),limit=Number(url.searchParams.get("limit")??200);
@@ -49,7 +51,7 @@ function mount(t,options={}){
   };
   window.HTMLElement.prototype.scrollIntoView ??= function(){};
   const location={hash:options.locationHash??"#run=wf-panel-00000000&token="+"0".repeat(64)};
-  const environment={window,document,location,navigator:{clipboard:{writeText:async(value)=>{if(options.copyError)throw new Error("Clipboard denied");copied.push(value);}}},fetch,EventSource:Stream,URLSearchParams,URL,Intl,Date:Clock,AbortSignal,TextEncoder,console,setTimeout,clearTimeout,setInterval:(fn)=>{const id=++timerId;intervals.set(id,fn);return id;},clearInterval:(id)=>intervals.delete(id)};
+  const environment={window,document,location,navigator:{clipboard:{writeText:async(value)=>{if(options.copyError)throw new Error("Clipboard denied");copied.push(value);}}},fetch,EventSource:Stream,URLSearchParams,URL,Blob,Intl,Date:Clock,AbortSignal,TextEncoder,console,setTimeout,clearTimeout,setInterval:(fn)=>{const id=++timerId;intervals.set(id,fn);return id;},clearInterval:(id)=>intervals.delete(id)};
   if(options.asset)vm.runInNewContext(PANEL_SCRIPT,environment);else startPanel(environment);
   t.after(()=>{window.dispatchEvent(new window.Event("pagehide"));intervals.clear();});
   return {
@@ -159,6 +161,29 @@ test("an in-flight output response cannot change the console while display is pa
   assert.match(app.document.getElementById("output").textContent,/late while paused/);
 });
 
+test("a rejected output request preserves the pause status",async(t)=>{
+  let release,requested=false;
+  const gate=new Promise(resolve=>{release=resolve;});t.after(release);
+  const app=mount(t,{respond:async(url)=>{
+    if(url.searchParams.get("after")==="4"&&!requested){
+      requested=true;await gate;
+      throw new Error("Output request timed out");
+    }
+  }});
+  await app.ready();
+  app.output.push({...records()[0],id:5,text:"recovered output"});
+  const next=structuredClone(app.state);next.monitor.outputCursor=5;
+  app.emit(next);await waitFor(()=>requested);
+  app.click("#pause");
+  const status=app.document.getElementById("output-status");
+  const paused=status.textContent;
+  assert.match(paused,/Отображение на паузе/);
+  release();await app.flush();
+  assert.equal(status.textContent,paused);
+  app.click("#pause");await app.flush();
+  assert.match(app.document.getElementById("output").textContent,/recovered output/);
+});
+
 test("display pause, follow and copy never stop work or lose incoming output",async(t)=>{
   const app=mount(t);await app.ready();
   const consoleView=app.document.getElementById("output");
@@ -207,14 +232,40 @@ test("undefined reports and a zero workflow result remain renderable",async(t)=>
 test("final results, untagged reports and artifact paths are visible as safe text without execution links",async(t)=>{
   const state=snapshot();state.status="completed";state.result={conclusion:"Workflow complete"};
   state.reports=[{item:{note:'<img src=x onerror="window.__unsafe=true">'}}];
-  state.artifacts=[{id:"report",title:"Final report",kind:"file",path:"C:\\project\\report.html",primary:true,version:1}];
+  state.artifacts=[{id:"report",title:"Final report",kind:"file",path:"C:\\project\\report.html",primary:true,version:2}];
+  state.artifactVersions=[{id:"report",version:1,preview:true},{id:"report",version:2,preview:true}];
   const app=mount(t,{snapshot:state});await app.ready();
   assert.match(app.document.getElementById("result").textContent,/Workflow complete/);
   assert.match(app.document.getElementById("reports").textContent,/onerror/);
   assert.match(app.document.getElementById("artifacts").textContent,/report\.html/);
   assert.equal(app.document.getElementById("reports").querySelector("img"),null);
-  assert.equal(app.document.getElementById("artifacts").querySelector("a"),null);
+  const links=Array.from(app.document.querySelectorAll("#artifacts .artifact-entry > .artifact-actions a"),(item)=>new URL(item.getAttribute("href"),"http://127.0.0.1"));
+  assert.deepEqual(links.map((url)=>url.searchParams.get("mode")),["preview","download"]);
+  for(const url of links){
+    assert.equal(url.pathname,"/api/artifact");
+    assert.equal(url.searchParams.get("id"),"report");
+    assert.equal(url.searchParams.get("version"),"2");
+    assert.equal(url.searchParams.has("path"),false);
+  }
   assert.equal(app.window.__unsafe,undefined);
+  const older = app.document.querySelector("#artifacts details a");
+  assert.ok(older, "the viewer exposes the prior publication");
+  assert.equal(new URL(older.getAttribute("href"), "http://127.0.0.1").searchParams.get("version"), "1");
+  const htmlPreview=app.document.getElementById("html-preview"),frame=app.document.getElementById("artifact-html-frame");
+  assert.ok(htmlPreview && frame,"HTML preview belongs in a dedicated iframe");
+  assert.equal(htmlPreview.hidden,true);
+  assert.equal(frame.getAttribute("sandbox"),"");
+  assert.equal(frame.getAttribute("referrerpolicy"),"no-referrer");
+  assert.equal(frame.hasAttribute("allow"),false);
+  assert.equal(frame.hasAttribute("src"),false);
+  app.click("#artifacts .artifact-entry > .artifact-actions button[data-html-preview]");
+  assert.equal(htmlPreview.hidden,false);
+  const rendered=new URL(frame.getAttribute("src"),"http://127.0.0.1");
+  assert.equal(rendered.pathname,"/api/artifact/html");
+  assert.deepEqual(Object.fromEntries(rendered.searchParams),{run:state.id,token:"0".repeat(64),id:"report",version:"2"});
+  app.click("#close-html-preview");
+  assert.equal(htmlPreview.hidden,true);
+  assert.equal(frame.hasAttribute("src"),false);
   const overview=app.document.getElementById("run-overview");
   assert.ok(overview,"the workflow result belongs in the overview");
   assert.match(overview.textContent,/Workflow complete/);
@@ -315,7 +366,7 @@ test("output failures retain the previous console and show an explicit retention
 test("chart rendering plots signed line values, tails large bars and safely handles empty charts",async(t)=>{
   const state=snapshot();state.dashboards=[
     {id:"line",title:"Signed values <script>",mode:"stream",type:"line",xLabel:"Round",yLabel:"Value",points:[{label:"low",value:-5},{label:"high",value:10}],invalidItems:2},
-    {id:"bars",title:"Bars",mode:"static",type:"bar",xLabel:"Round",yLabel:"Value",points:Array.from({length:205},(_,i)=>({label:"round-"+i,value:i}))},
+    {id:"bars",title:"Bars",mode:"static",type:"bar",xLabel:"Round",yLabel:"Value",points:Array.from({length:205},(_,i)=>({label:"round-"+i,value:i===0?1_000_000:i}))},
     {id:"empty",title:"Empty",mode:"stream",type:"line",points:[]},
   ];
   const app=mount(t,{snapshot:state});await app.ready();
@@ -323,8 +374,13 @@ test("chart rendering plots signed line values, tails large bars and safely hand
   assert.equal(line.querySelector('.series').getAttribute("points"),"58,185 648,25");
   assert.equal(line.querySelectorAll("tbody tr").length,2);assert.match(line.textContent,/некорректных записей: 2/);
   assert.equal(line.querySelector("script"),null);
-  const bars=app.document.querySelector('[data-chart="bars"]');assert.equal(bars.querySelectorAll('.bar').length,200);
-  assert.equal(bars.querySelector('.bar title').textContent,"round-5: 5");
+  const bars=app.document.querySelector('[data-chart="bars"]');
+  const columns=Array.from(bars.querySelectorAll(".bar"));
+  assert.equal(columns.length,200);
+  assert.equal(columns[0].querySelector("title").textContent,"round-5: 5");
+  assert.equal(columns.at(-1).getAttribute("height"),"160","the hidden outlier must not scale the visible bars");
+  const labels=Array.from(bars.querySelectorAll("svg text"),(label)=>label.textContent);
+  assert.deepEqual(labels.slice(-2),["round-5","round-204"]);
   assert.equal(bars.querySelectorAll('tbody tr').length,100);
   assert.match(app.document.querySelector('[data-chart="empty"]').textContent,/Ожидание точек/);
 });
@@ -448,4 +504,212 @@ test("legacy answers are labelled as historical and never acquire fake live time
   assert.match(app.document.getElementById("agent-detail").textContent,/истори|сохран/i);
   assert.ok(!app.document.getElementById("agent-detail").textContent.includes("PID"));
   assert.match(app.document.getElementById("output").textContent,/Saved answer/);
+});
+
+test("a run exposes portable Markdown and JSON downloads with public output opt-in", async (t) => {
+  const app = mount(t);await app.ready();
+  const links = Array.from(app.document.querySelectorAll("#run-exports a"), (item) => new URL(item.getAttribute("href"), "http://127.0.0.1"));
+  assert.deepEqual(links.map((url) => url.searchParams.get("format")), ["markdown", "json"]);
+  assert.ok(links.every((url) => url.pathname === "/api/export" && url.searchParams.get("run") === app.state.id && !url.searchParams.has("include_output")));
+  const checkbox = app.document.getElementById("run-export-output");
+  checkbox.checked = true;
+  checkbox.dispatchEvent(new app.window.Event("change"));
+  const optedIn = new URL(app.document.getElementById("run-export-json").getAttribute("href"), "http://127.0.0.1");
+  assert.equal(optedIn.searchParams.get("include_output"), "true");
+});
+
+test("the completion card keeps the conclusion and displays run statistics", async (t) => {
+  const state = snapshot();
+  Object.assign(state, {
+    status: "completed", result: { conclusion: "Completed review" }, durationMs: 65_000,
+    phases: ["Work", "Next"], tokens: 123,
+  });
+  const app = mount(t, { snapshot: state });await app.ready();
+  assert.equal(app.document.getElementById("result-preview").textContent, "Completed review");
+  const values = new Map(Array.from(app.document.querySelectorAll("#completion-stats > div"), (row) => [
+    row.querySelector("dt").textContent, row.querySelector("dd").textContent,
+  ]));
+  assert.deepEqual(Object.fromEntries(values), { "Длительность": "1 мин 5 с", "Токены": "123", "Агенты": "3", "Фазы": "2" });
+});
+
+test("structured reports show metrics and a safe table and download the complete CSV", async (t) => {
+  const state = snapshot();
+  state.reports = [{ tag: "review", item: {
+    title: "Review scores",
+    metrics: [{ label: "Time", value: 3, unit: "s" }],
+    table: { columns: ["Agent", "Score"], rows: [["=2+2", 9], ['<img src=x>', 0]] },
+  } }];
+  const app = mount(t, { snapshot: state });await app.ready();
+  const report = app.document.querySelector("#reports .report-entry");
+  assert.match(report.textContent, /Review scores/);
+  const metrics = report.querySelector(".report-metrics");
+  assert.ok(metrics,"structured metrics should be visible");
+  assert.match(metrics.textContent, /Time/);
+  assert.match(metrics.textContent, /3 s/);
+  assert.deepEqual(Array.from(report.querySelectorAll("th"), (cell) => cell.textContent), ["Agent", "Score"]);
+  assert.deepEqual(Array.from(report.querySelectorAll("td"), (cell) => cell.textContent), ["=2+2", "9", "<img src=x>", "0"]);
+  assert.equal(report.querySelector("img"), null);
+
+  const download = t.mock.method(URL, "createObjectURL");
+  app.click("#reports button[data-export-csv]");
+  const blob = download.mock.calls[0].arguments[0];
+  assert.match(blob.type, /^text\/csv/);
+  assert.equal(await blob.text(), `"Agent","Score"\r\n"'=2+2","9"\r\n"<img src=x>","0"\r\n`);
+});
+
+test("project history paginates without changing the active run and lineage opens a private link", async (t) => {
+  const first = { id: "wf-prior-00000000", name: "Prior run", status: "superseded", createdAt: "2026-12-03T00:00:00Z" };
+  const last = { id: "wf-follow-00000000", name: "Next run", status: "awaiting_confirmation", createdAt: "2026-12-04T00:00:00Z" };
+  const state = snapshot();
+  state.lineage = { predecessor: first, successor: last };
+  const app = mount(t, { snapshot: state, history: (url) => url.searchParams.has("after")
+    ? { runs: [first], nextCursor: null }
+    : { runs: [last], nextCursor: last.id } });
+  await app.ready();
+  const successor = app.document.getElementById("run-successor");
+  assert.ok(successor && !successor.hidden, "a same-project successor needs a link");
+  const url = new URL(successor.getAttribute("href"), "http://127.0.0.1");
+  const params = new URLSearchParams(url.hash.slice(1));
+  assert.equal(params.get("run"), last.id);
+  assert.equal(params.get("token"), new URLSearchParams(app.location.hash.slice(1)).get("token"));
+
+  app.click('nav a[href="#history-section"]');await app.flush();
+  assert.match(app.document.getElementById("history-runs").textContent, /Next run/);
+  assert.equal(app.requests.filter((req) => req.pathname === "/api/history").length, 1);
+  app.click("#history-more");await app.flush();
+  assert.match(app.document.getElementById("history-runs").textContent, /Prior run/);
+  assert.match(app.document.getElementById("history-runs").textContent, /Next run/);
+  assert.equal(app.document.getElementById("history-status").getAttribute("role"), "status");
+  assert.match(app.document.getElementById("history-status").textContent, /2/);
+  assert.equal(app.document.getElementById("run-id").textContent, state.id);
+});
+
+test("the viewer differentiates another live MCP from interruption and offers a read-only recovery handoff", async (t) => {
+  const state = snapshot();
+  state.monitor.owned = false;
+  state.execution = "other_session";
+  const app = mount(t, { snapshot: state });await app.ready();
+  const status = app.document.getElementById("execution-label");
+  assert.ok(status, "the viewer exposes the ownership state");
+  assert.match(status.textContent, /другой MCP/);
+  const copy = app.document.getElementById("run-action-copy");
+  assert.equal(copy.hidden, true);
+
+  const interrupted = { ...state, execution: "interrupted" };
+  app.emit(interrupted);
+  assert.match(status.textContent, /Прерван/);
+  assert.equal(copy.hidden, false);
+  app.click("#run-action-copy");await app.flush();
+  assert.match(app.copied.at(-1), /workflow_resume/);
+  assert.ok(app.copied.at(-1).includes(state.id));
+  assert.ok(!app.copied.at(-1).includes(new URLSearchParams(app.location.hash.slice(1)).get("token")));
+  app.emit(interrupted);
+  assert.match(app.document.getElementById("run-action-feedback").textContent, /Скопировано/);
+  app.streams.at(-1).onerror();
+  assert.match(status.textContent, /Нет подтверждения/);
+  assert.equal(copy.hidden, true);
+});
+
+test("ask and phase detail links retain the selected request across live updates", async (t) => {
+  const hash = "#run=wf-panel-00000000&token=" + "0".repeat(64) + "&ask=" + B;
+  const app = mount(t, { locationHash: hash });await app.ready();
+  assert.match(app.document.getElementById("output-title").textContent, /checker/);
+  assert.match(app.document.getElementById("output").textContent, /checker final answer/);
+  const fragment = (id) => new URLSearchParams(new URL(app.document.getElementById(id).getAttribute("href"), "http://127.0.0.1").hash.slice(1));
+  assert.equal(fragment("ask-permalink").get("ask"), B);
+  assert.equal(fragment("agent-permalink").get("agent"), "checker");
+  assert.equal(fragment("agent-phase-link").get("phase"), "Work");
+  assert.equal(fragment("agent-phase-link").get("ask"), B);
+  const next = structuredClone(app.state);
+  next.phaseGraph.nodes[0].state = "settled";
+  next.monitor.agents[1].attempt = 2;
+  app.emit(next);await app.flush();
+  assert.equal(app.document.querySelector('[data-ask="'+B+'"]').getAttribute("aria-pressed"), "true");
+  assert.equal(fragment("ask-permalink").get("ask"), B);
+  assert.match(app.document.getElementById("output").textContent, /checker final answer/);
+});
+
+test("phase and agent detail links open the requested scope and expose accessible search counts", async (t) => {
+  const hash = "#run=wf-panel-00000000&token=" + "0".repeat(64) + "&phase=Work&agent=checker";
+  const app = mount(t, { locationHash: hash });await app.flush();
+  await waitFor(() => app.streams.length === 1);
+  assert.equal(app.document.querySelector('[data-phase="Work"]').classList.contains("selected"), true);
+  assert.deepEqual(Array.from(app.document.querySelectorAll("#agents [data-ask]"), (item) => item.dataset.ask), [B]);
+  const count = app.document.getElementById("agent-visibility");
+  assert.equal(count.getAttribute("role"), "status");
+  assert.match(count.textContent, /1 из 3/);
+  const phaseLink = new URL(app.document.getElementById("phase-permalink").getAttribute("href"), "http://127.0.0.1");
+  assert.equal(new URLSearchParams(phaseLink.hash.slice(1)).get("phase"), "Work");
+  app.input("#output-search", "missing text");
+  const output = app.document.getElementById("output-status");
+  assert.equal(output.getAttribute("role"), "status");
+  assert.match(output.textContent, /0 из 1/);
+});
+
+test("the saved catalog validates typed arguments and copies the selected revision for approval", async (t) => {
+  const template = { name: "review", scope: "project", id: "saved-project-id", revision: 3, description: "Review work", script: "return args.target;", args: {
+    target: { type: "string", required: true, description: "Target" },
+    depth: { type: "number", default: 4, description: "Depth" },
+    verify: { type: "boolean", default: false, description: "Verify" },
+    settings: { type: "json", default: { strict: true }, description: "Settings" },
+  } };
+  const other = { ...template, scope: "global", id: "saved-global-id", revision: 1 };
+  const app = mount(t, { saved: (url) => url.searchParams.has("name") ? { workflow: template } : { workflows: [template, other] } });
+  await app.ready();
+  app.click('nav a[href="#saved-section"]');await app.flush();
+  assert.equal(app.document.querySelectorAll("#saved-runs button").length, 2);
+  app.click('#saved-runs [data-saved-scope="project"]');await app.flush();
+  const request = app.requests.at(-1);
+  assert.equal(request.searchParams.get("id"), template.id);
+  assert.equal(request.searchParams.get("revision"), "3");
+  const form = app.document.getElementById("saved-form");
+  assert.equal(form.querySelector('[name="depth"]').value, "4");
+  const submit = () => form.dispatchEvent(new app.window.Event("submit", { bubbles: true, cancelable: true }));
+  submit();await app.flush();
+  assert.equal(app.copied.length, 0);
+  assert.equal(form.querySelector('[name="target"]').getAttribute("aria-invalid"), "true");
+  form.querySelector('[name="target"]').value = "changes";
+  form.querySelector('[name="settings"]').value = "{bad";
+  submit();await app.flush();
+  assert.equal(app.copied.length, 0);
+  assert.equal(form.querySelector('[name="settings"]').getAttribute("aria-invalid"), "true");
+  form.querySelector('[name="settings"]').value = '{"strict":false}';
+  submit();await app.flush();
+  const copied = app.copied.at(-1);
+  assert.match(copied, /workflow_create/);
+  const payload = JSON.parse(copied.split("\n\n").at(-1));
+  assert.deepEqual(payload, { workspace: app.state.workspace, saved: {
+    name: "review", scope: "project", expected_id: "saved-project-id", expected_revision: 3,
+    args: { target: "changes", depth: 4, verify: false, settings: { strict: false } },
+  } });
+  assert.ok(!copied.includes(new URLSearchParams(app.location.hash.slice(1)).get("token")));
+});
+
+test("save-as-is and refine handoffs name the same completed run and leave writes in Codex", async (t) => {
+  const state = { ...snapshot(), status: "completed", result: "done" };
+  const app = mount(t, {snapshot:state});await app.ready();
+  app.click("#save-run-as-is");await app.flush();
+  assert.match(app.copied.at(-1), /workflow_save/);
+  assert.deepEqual(JSON.parse(app.copied.at(-1).split("\n\n").at(-1)), { run_id: state.id, preview: true });
+  app.click("#refine-run-template");await app.flush();
+  assert.match(app.copied.at(-1), /параметр/);
+  assert.deepEqual(JSON.parse(app.copied.at(-1).split("\n\n").at(-1)), { run_id: state.id, preview: true });
+  assert.ok(app.requests.every((url) => ["/api/snapshot", "/api/output"].includes(url.pathname)));
+});
+
+test("phase detail lists only the selected phase visits and distinguishes history", async (t) => {
+  const state = snapshot();
+  state.phaseInstances = [
+    { id: "phase-1", name: "Work", seq: 0, historical: true },
+    { id: "phase-4", name: "Work", seq: 0, historical: false },
+    { id: "phase-5", name: "Next", seq: 1, historical: false },
+  ];
+  const app = mount(t, { snapshot: state });await app.ready();
+  app.click('[data-phase="Work"]');await app.flush();
+  const visits = Array.from(app.document.querySelectorAll("#phase-instances li"), (item) => item.textContent);
+  assert.equal(visits.length, 2);
+  assert.match(visits[0], /Из истории/);
+  assert.match(visits[1], /Последняя попытка/);
+  app.click('[data-phase="Next"]');
+  assert.equal(app.document.querySelectorAll("#phase-instances li").length, 1);
 });

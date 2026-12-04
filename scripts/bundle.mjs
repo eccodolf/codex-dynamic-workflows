@@ -18,7 +18,7 @@ await build({
   external: ["source-map-support"],
   platform: "node",
   format: "esm",
-  target: "node20",
+  target: "node22",
   outfile: "dist/index.js",
   allowOverwrite: true,
   define: { __WF_PACKAGE_VERSION__: JSON.stringify(packageVersion) },

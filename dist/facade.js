@@ -1,3 +1,4 @@
+export const CHANNEL_BUFFER_LIMIT = 1024;
 const COMMON = `
 declare function log(...values: unknown[]): void;
 declare const world: {
@@ -11,9 +12,13 @@ declare const files: {
   glob(pattern: string): Promise<string[]>;
   read(path: string, opts?: { maxBytes?: number }): Promise<string>;
   grep(pattern: string, glob: string, opts?: { maxResults?: number }): Promise<string[]>;
+  grepMatches(pattern: string, glob: string, opts?: { maxResults?: number }): Promise<{ path: string; line: number; text: string }[]>;
 };
 declare const git: {
   changedFiles(base?: string): Promise<string[]>;
+  status(): Promise<{ staged: string; working: string; path: string; originalPath?: string }[]>;
+  diff(base?: string): Promise<string>;
+  log(options?: { limit?: number }): Promise<{ commit: string; subject: string }[]>;
 };
 `;
 const RUN_ONLY = `
@@ -35,7 +40,6 @@ declare function agent(name?: string, opts?: {
   system?: string;
   /** Model for this subagent only: a literal id or model(key, table). */
   model?: string | ModelRef;
-  budget?: { webSearch?: number };
 }): Subagent;
 interface Subagent {
   ask<T = string>(prompt: string): Promise<T>;
@@ -43,6 +47,7 @@ interface Subagent {
 declare function hole<T = unknown>(name: string, prompt: string, body?: () => Promise<T> | T): Promise<T>;
 declare function channel<T>(name: string): Channel<T>;
 interface Channel<T> {
+  /** Throws once ${CHANNEL_BUFFER_LIMIT} unconsumed values are buffered. */
   send(item: T): void;
   close(): void;
   [Symbol.asyncIterator](): AsyncIterator<T>;
