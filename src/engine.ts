@@ -6,6 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compiler.js";
 import { buildExecSource, spliceHoleFills } from "./transform.js";
 import { Journal, type CacheEntry } from "./journal.js";
+import { analyzePhases, type PhaseGraph } from "./graph.js";
 import * as world from "./world.js";
 import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate } from "./util.js";
@@ -81,10 +82,10 @@ const REALM_BOOTSTRAP = String.raw`
 
   globalThis.phase = (name) => wf.phase(name);
   globalThis.log = (...values) => wf.log(...values);
-  globalThis.report = (item, tag) => wf.report(pass(item), tag);
+  globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    return { ask: (prompt, typeName) => wrap(handle.ask(prompt, typeName)) };
+    return { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
   };
   globalThis.hole = (name, prompt, body) =>
     body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
@@ -110,7 +111,7 @@ const REALM_BOOTSTRAP = String.raw`
   };
   globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
   globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
-  globalThis.world = { run: (cmd, args, o) => wrap(wf.worldRun(cmd, pass(args), pass(o))) };
+  globalThis.world = { run: (cmd, args, o, phase) => wrap(wf.worldRun(cmd, pass(args), pass(o), phase)) };
   globalThis.files = {
     glob: (pattern) => wrap(wf.filesGlob(pattern)),
     read: (file, o) => wrap(wf.filesRead(file, pass(o))),
@@ -158,7 +159,9 @@ export class WfRun {
   private settled = false;
   private mainPending = false;
   private opSeq = 0;
-  private pendingOps = new Map<number, { label: string }>();
+  private pendingOps = new Map<number, { label: string; phase?: string }>();
+  private graphSource = "";
+  private graphCache: PhaseGraph | undefined;
   private askPool: Pool;
   private agentNames = new Set<string>();
   private anonCounter = 0;
@@ -433,6 +436,7 @@ export class WfRun {
         if (this.phaseNames.size < 200) this.phaseNames.add(name);
         this.currentPhase = name;
         this.live(`phase: ${name}`);
+        this.notify();
       },
       log: (...values: unknown[]) => {
         const line = values.map((v) => (typeof v === "string" ? v : stringify(v))).join(" ");
@@ -458,8 +462,8 @@ export class WfRun {
         this.artifactChart(id, spec as ChartSpec, o),
       runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
       argsValue: () => this.meta.args,
-      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }) =>
-        this.worldRun(cmd, (args ?? []) as string[], o),
+      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }, phase?: string) =>
+        this.worldRun(cmd, (args ?? []) as string[], o, phase),
       filesGlob: (pattern: string) =>
         this.cachedRead(
           `f|glob|${pattern}`,
@@ -498,7 +502,7 @@ export class WfRun {
   private makeAgent(
     name: string | undefined,
     opts: { system?: string; model?: unknown; budget?: { webSearch?: number } } | undefined,
-  ): { ask: (prompt: string, typeName?: string) => Promise<unknown> } {
+  ): { ask: (prompt: string, typeName?: string, phaseName?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
       if (this.agentNames.has(name)) {
@@ -521,7 +525,8 @@ export class WfRun {
           : undefined;
     const askModel = (): string => modelId ?? this.meta.model ?? "";
     return {
-      ask: (prompt: string, typeName?: string) => {
+      ask: (prompt: string, typeName?: string, phaseName?: string) => {
+        const phase = phaseName ?? this.currentPhase;
         if (typeof prompt !== "string" || prompt.length === 0) {
           return Promise.reject(new Error(`ask() needs a non-empty prompt`));
         }
@@ -532,7 +537,7 @@ export class WfRun {
           if (cached.sessionId) sessionId = cached.sessionId;
           return Promise.resolve(cached.result);
         }
-        this.attributeToPhase("asks");
+        this.attributeToPhase("asks", phase);
         const generation = this.execGeneration;
         return this.facadeOp(`ask ${agentName}#${seq}`, (resolve, reject) => {
           void this.askPool
@@ -584,6 +589,7 @@ export class WfRun {
                   this.journal.append({
                     k: "ask",
                     key,
+                    phase,
                     agent: agentName,
                     seq,
                     prompt,
@@ -604,6 +610,7 @@ export class WfRun {
                 this.journal.append({
                   k: "ask",
                   key,
+                  phase,
                   agent: agentName,
                   seq,
                   prompt,
@@ -623,7 +630,7 @@ export class WfRun {
               }
             })
             .catch(() => undefined);
-        });
+        }, phase);
       },
     };
   }
@@ -692,11 +699,11 @@ export class WfRun {
   }
 
   /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
-  private attributeToPhase(kind: "asks" | "worldRuns"): void {
-    if (!this.currentPhase) return;
-    const stats = this.phaseStats.get(this.currentPhase) ?? { asks: 0, worldRuns: 0 };
+  private attributeToPhase(kind: "asks" | "worldRuns", phase = this.currentPhase): void {
+    if (!phase) return;
+    const stats = this.phaseStats.get(phase) ?? { asks: 0, worldRuns: 0 };
     stats[kind]++;
-    this.phaseStats.set(this.currentPhase, stats);
+    this.phaseStats.set(phase, stats);
   }
 
   private parkQuestion(key: string, agent: string, esc: { question: string; evidence?: string }): Promise<string> {
@@ -798,7 +805,9 @@ export class WfRun {
     cmd: string,
     args: string[],
     o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } | undefined,
+    phaseName?: string,
   ): Promise<world.RunResult> {
+    const phase = phaseName ?? this.currentPhase;
     const key = `w|${cmd}|${sha256(JSON.stringify(args))}|${o?.cwd ?? "."}`;
     const cached = this.lookup(key);
     if (cached && cached.k === "run") {
@@ -806,14 +815,14 @@ export class WfRun {
       if (r && r.__error) return Promise.reject(new world.WorldError(r.__error.code as never, r.__error.message));
       return Promise.resolve(cached.result as world.RunResult);
     }
-    this.attributeToPhase("worldRuns");
+    this.attributeToPhase("worldRuns", phase);
     const generation = this.execGeneration;
     return this.facadeOp(`world.run ${cmd}`, (resolve, reject) => {
       world
         .runCommand(path.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o)
         .then((result) => {
           if (generation !== this.execGeneration) { resolve(result); return; }
-          this.journal.append({ k: "run", key, cmd, args, result });
+          this.journal.append({ k: "run", key, phase, cmd, args, result });
           this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} → exit ${result.exitCode}`);
           resolve(result);
         })
@@ -830,7 +839,7 @@ export class WfRun {
           }
           reject(err);
         });
-    });
+    }, phase);
   }
 
   private cachedRead<T>(
@@ -865,21 +874,24 @@ export class WfRun {
     });
   }
 
-  private facadeOp<T>(label: string, run: (resolve: (v: T) => void, reject: (e: unknown) => void) => void): Promise<T> {
+  private facadeOp<T>(label: string, run: (resolve: (v: T) => void, reject: (e: unknown) => void) => void, phase?: string): Promise<T> {
     const opId = ++this.opSeq;
     if (!this.executing || this.stopped) {
       return Promise.reject(new Error(`the run is no longer executing; ${label} was refused`));
     }
-    this.pendingOps.set(opId, { label });
+    this.pendingOps.set(opId, { label, phase });
+    this.notify();
     const promise = new Promise<T>((resolve, reject) => {
       run(
         (v) => {
           this.pendingOps.delete(opId);
+          this.notify();
           resolve(v);
           this.scheduleSettlementCheck();
         },
         (e) => {
           this.pendingOps.delete(opId);
+          this.notify();
           reject(e);
           this.scheduleSettlementCheck();
         },
@@ -1036,8 +1048,28 @@ export class WfRun {
         this.phaseNames.add(e.name);
       } else if (e.k === "warning") {
         this.warnings.add(e.message);
+      } else if ((e.k === "ask" || e.k === "run") && e.phase) {
+        this.attributeToPhase(e.k === "ask" ? "asks" : "worldRuns", e.phase);
       }
     }
+  }
+
+  private graphSnapshot() {
+    const source = fs.readFileSync(this.meta.scriptPath, "utf8");
+    if (!this.graphCache || this.graphSource !== source) {
+      this.graphSource = source;
+      this.graphCache = analyzePhases(source).graph;
+    }
+    const active = new Set([...this.pendingOps.values()].map((op) => op.phase));
+    const waiting = new Set([...this.holesPending.values()].map((h) => h.name));
+    return {
+      ...this.graphCache,
+      nodes: this.graphCache.nodes.map((n) => ({
+        ...n,
+        state: waiting.has(n.id) ? "waiting" : active.has(n.id) ? (this.stopped ? "stopped" : "active") : this.phaseNames.has(n.id) ? "settled" : "pending",
+        ...(this.phaseStats.get(n.id) ?? { asks: 0, worldRuns: 0 }),
+      })),
+    };
   }
 
   snapshot(): Record<string, unknown> {
@@ -1062,6 +1094,7 @@ export class WfRun {
       stopReason: this.meta.stopReason,
       createdAt: this.meta.createdAt,
       scriptPath: this.meta.scriptPath,
+      phaseGraph: this.graphSnapshot(),
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
       agents: [...agents.values()],

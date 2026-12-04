@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { analyzePhases } from "./graph.js";
 
 /**
  * Splice fill bodies into unfilled hole() call sites.
@@ -48,28 +49,26 @@ export function spliceHoleFills(
  */
 export function buildExecSource(effectiveSource: string): string {
   const sf = ts.createSourceFile("wf.ts", effectiveSource, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  const sites = analyzePhases(effectiveSource).sites;
   const transformer: ts.TransformerFactory<ts.SourceFile> = (context) => (root) => {
     const visit = (node: ts.Node): ts.Node => {
-      if (
-        ts.isCallExpression(node) &&
-        node.typeArguments?.length === 1 &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        ts.isIdentifier(node.expression.name) &&
-        node.expression.name.text === "ask" &&
-        node.arguments.length === 1
-      ) {
-        const t = node.typeArguments[0];
-        let typeName = "";
-        if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName)) typeName = t.typeName.text;
-        else if ([ts.SyntaxKind.StringKeyword, ts.SyntaxKind.NumberKeyword, ts.SyntaxKind.BooleanKeyword, ts.SyntaxKind.UnknownKeyword].includes(t.kind)) {
-          typeName = t.getText(sf);
+      if (ts.isCallExpression(node)) {
+        const site = sites.get(node.getStart(sf));
+        const args = node.arguments.map((a) => ts.visitNode(a, visit) as ts.Expression);
+        const phase = ts.factory.createStringLiteral(site?.phase ?? "");
+        if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" && args.length === 1) {
+          const t = node.typeArguments?.[0];
+          const typeName = t ? (ts.isTypeReferenceNode(t) ? t.typeName.getText(sf) : t.getText(sf)) : undefined;
+          return ts.factory.updateCallExpression(node, node.expression, undefined, [args[0], typeName ? ts.factory.createStringLiteral(typeName) : ts.factory.createVoidZero(), phase]);
         }
-        return ts.factory.updateCallExpression(
-          node,
-          node.expression,
-          undefined,
-          [...node.arguments, ts.factory.createStringLiteral(typeName)],
-        );
+        if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "world" && node.expression.name.text === "run") {
+          while (args.length < 3) args.push(ts.factory.createVoidZero());
+          return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, phase]);
+        }
+        if (ts.isIdentifier(node.expression) && node.expression.text === "report") {
+          while (args.length < 2) args.push(ts.factory.createVoidZero());
+          return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, ts.factory.createStringLiteral(site?.id ?? ""), phase]);
+        }
       }
       return ts.visitEachChild(node, visit, context);
     };

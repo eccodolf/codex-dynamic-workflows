@@ -36,9 +36,9 @@ return v.approved ? plain : "none";
 `;
   const js = buildExecSource(src);
   assert.ok(!js.includes("interface"), "interfaces are erased");
-  assert.match(js, /ask\("Judge this\.", "Verdict"\)/);
-  // untyped asks keep a single argument
-  assert.match(js, /ask\("And now plain\."\)/);
+  // Type and lexical phase are runtime metadata; untyped asks keep an undefined type.
+  assert.match(js, /ask\("Judge this\.", "Verdict", ""\)/);
+  assert.match(js, /ask\("And now plain\.", void 0, ""\)/);
   // the wrapped script is runnable: agent/log are looked up as globals
   const calls = [];
   const sandbox = {

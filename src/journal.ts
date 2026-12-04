@@ -7,8 +7,8 @@ import * as path from "node:path";
  * runs, logs, reports, artifacts, holes and questions.
  */
 export type JournalEntry =
-  | { k: "ask"; key: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } }
-  | { k: "run"; key: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
+  | { k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } }
+  | { k: "run"; key: string; phase?: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
   | { k: "glob"; key: string; pattern: string; result: string[] }
   | { k: "read"; key: string; file: string; result: string }
   | { k: "grep"; key: string; pattern: string; glob: string; result: string[] }

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { facadeSource } from "./facade.js";
+import { analyzePhases } from "./graph.js";
 /** Identifiers with no place in a replayable run. */
 const FORBIDDEN_GLOBALS = new Set([
     "Date", "fetch", "fs", "process", "globalThis", "WebSocket", "XMLHttpRequest",
@@ -273,11 +274,17 @@ export function compileWorkflow(scriptPath, source, mode) {
         if (shape)
             typeShape[used] = shape;
     }
+    const phaseGraph = analyzePhases(source).graph;
+    if (mode === "run")
+        for (const warning of phaseGraph.warnings) {
+            diagnostics.push({ file: scriptPath, line: warning.line, col: 1, category: "warning", message: warning.message });
+        }
     const errors = diagnostics.filter((d) => d.category === "error");
     return {
         ok: errors.length === 0,
         diagnostics,
         phases: [...new Set(phases)],
+        phaseGraph,
         agentNames: [...new Set(agentNames)],
         commands: [...new Set(commands)],
         holes,

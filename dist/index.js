@@ -1525,8 +1525,8 @@ var require_dataType = __commonJS({
       return types2;
     }
     exports.getSchemaTypes = getSchemaTypes;
-    function getJSONTypes(ts3) {
-      const types2 = Array.isArray(ts3) ? ts3 : ts3 ? [ts3] : [];
+    function getJSONTypes(ts4) {
+      const types2 = Array.isArray(ts4) ? ts4 : ts4 ? [ts4] : [];
       if (types2.every(rules_1.isJSONType))
         return types2;
       throw new Error("type must be JSONType or JSONType[]: " + types2.join(","));
@@ -2568,18 +2568,18 @@ var require_validate = __commonJS({
       });
       narrowSchemaTypes(it, types2);
     }
-    function checkMultipleTypes(it, ts3) {
-      if (ts3.length > 1 && !(ts3.length === 2 && ts3.includes("null"))) {
+    function checkMultipleTypes(it, ts4) {
+      if (ts4.length > 1 && !(ts4.length === 2 && ts4.includes("null"))) {
         strictTypesError(it, "use allowUnionTypes to allow union type keyword");
       }
     }
-    function checkKeywordTypes(it, ts3) {
+    function checkKeywordTypes(it, ts4) {
       const rules = it.self.RULES.all;
       for (const keyword in rules) {
         const rule = rules[keyword];
         if (typeof rule == "object" && (0, applicability_1.shouldUseRule)(it.schema, rule)) {
           const { type } = rule.definition;
-          if (type.length && !type.some((t) => hasApplicableType(ts3, t))) {
+          if (type.length && !type.some((t) => hasApplicableType(ts4, t))) {
             strictTypesError(it, `missing type "${type.join(",")}" for keyword "${keyword}"`);
           }
         }
@@ -2588,18 +2588,18 @@ var require_validate = __commonJS({
     function hasApplicableType(schTs, kwdT) {
       return schTs.includes(kwdT) || kwdT === "number" && schTs.includes("integer");
     }
-    function includesType(ts3, t) {
-      return ts3.includes(t) || t === "integer" && ts3.includes("number");
+    function includesType(ts4, t) {
+      return ts4.includes(t) || t === "integer" && ts4.includes("number");
     }
     function narrowSchemaTypes(it, withTypes) {
-      const ts3 = [];
+      const ts4 = [];
       for (const t of it.dataTypes) {
         if (includesType(withTypes, t))
-          ts3.push(t);
+          ts4.push(t);
         else if (withTypes.includes("integer") && t === "number")
-          ts3.push("integer");
+          ts4.push("integer");
       }
-      it.dataTypes = ts3;
+      it.dataTypes = ts4;
     }
     function strictTypesError(it, msg) {
       const schemaPath = it.schemaEnv.baseId + it.errSchemaPath;
@@ -9532,7 +9532,7 @@ var require_source_map_support = __commonJS({
 // node_modules/typescript/lib/typescript.js
 var require_typescript = __commonJS({
   "node_modules/typescript/lib/typescript.js"(exports, module) {
-    var ts3 = {};
+    var ts4 = {};
     ((module2) => {
       "use strict";
       var __defProp2 = Object.defineProperty;
@@ -74872,11 +74872,11 @@ ${lanes.join("\n")}
                       createDiagnosticForNode(s.valueDeclaration, Diagnostics._0_was_also_declared_here, unescapedName)
                     );
                   }
-                  const union2 = createSymbol(s.flags | exportedMember.flags, name);
-                  union2.links.type = getUnionType([getTypeOfSymbol(s), getTypeOfSymbol(exportedMember)]);
-                  union2.valueDeclaration = exportedMember.valueDeclaration;
-                  union2.declarations = concatenate(exportedMember.declarations, s.declarations);
-                  members2.set(name, union2);
+                  const union3 = createSymbol(s.flags | exportedMember.flags, name);
+                  union3.links.type = getUnionType([getTypeOfSymbol(s), getTypeOfSymbol(exportedMember)]);
+                  union3.valueDeclaration = exportedMember.valueDeclaration;
+                  union3.declarations = concatenate(exportedMember.declarations, s.declarations);
+                  members2.set(name, union3);
                 } else {
                   members2.set(name, mergeSymbol(s, exportedMember));
                 }
@@ -76941,12 +76941,12 @@ ${lanes.join("\n")}
           }
           return signatures;
         }
-        function appendIndexInfo(indexInfos, newInfo, union2) {
+        function appendIndexInfo(indexInfos, newInfo, union3) {
           if (indexInfos) {
             for (let i = 0; i < indexInfos.length; i++) {
               const info = indexInfos[i];
               if (info.keyType === newInfo.keyType) {
-                indexInfos[i] = createIndexInfo(info.keyType, union2 ? getUnionType([info.type, newInfo.type]) : getIntersectionType([info.type, newInfo.type]), union2 ? info.isReadonly || newInfo.isReadonly : info.isReadonly && newInfo.isReadonly);
+                indexInfos[i] = createIndexInfo(info.keyType, union3 ? getUnionType([info.type, newInfo.type]) : getIntersectionType([info.type, newInfo.type]), union3 ? info.isReadonly || newInfo.isReadonly : info.isReadonly && newInfo.isReadonly);
                 return indexInfos;
               }
             }
@@ -80347,14 +80347,14 @@ ${lanes.join("\n")}
             addNamedUnions(namedUnions, types2);
             const reducedTypes = [];
             for (const t of typeSet) {
-              if (!some(namedUnions, (union2) => containsType(union2.types, t))) {
+              if (!some(namedUnions, (union3) => containsType(union3.types, t))) {
                 reducedTypes.push(t);
               }
             }
             if (!aliasSymbol && namedUnions.length === 1 && reducedTypes.length === 0) {
               return namedUnions[0];
             }
-            const namedTypesCount = reduceLeft(namedUnions, (sum, union2) => sum + union2.types.length, 0);
+            const namedTypesCount = reduceLeft(namedUnions, (sum, union3) => sum + union3.types.length, 0);
             if (namedTypesCount + reducedTypes.length === typeSet.length) {
               for (const t of namedUnions) {
                 insertType(reducedTypes, t);
@@ -127151,9 +127151,9 @@ ${lanes.join("\n")}
             case 179:
             case 175:
             case 173: {
-              const named = node2;
-              if (isComputedPropertyName(named.name)) {
-                return !!forEachChild(named.name, containsSuperCall);
+              const named2 = node2;
+              if (isComputedPropertyName(named2.name)) {
+                return !!forEachChild(named2.name, containsSuperCall);
               }
               return false;
             }
@@ -127367,10 +127367,10 @@ ${lanes.join("\n")}
             case 179:
             case 175:
             case 173: {
-              const named = node2;
-              if (isComputedPropertyName(named.name)) {
-                return factory2.replacePropertyName(named, visitEachChild(
-                  named.name,
+              const named2 = node2;
+              if (isComputedPropertyName(named2.name)) {
+                return factory2.replacePropertyName(named2, visitEachChild(
+                  named2.name,
                   elideUnusedThisCaptureWorker,
                   /*context*/
                   void 0
@@ -127420,10 +127420,10 @@ ${lanes.join("\n")}
             case 179:
             case 175:
             case 173: {
-              const named = node2;
-              if (isComputedPropertyName(named.name)) {
-                return factory2.replacePropertyName(named, visitEachChild(
-                  named.name,
+              const named2 = node2;
+              if (isComputedPropertyName(named2.name)) {
+                return factory2.replacePropertyName(named2, visitEachChild(
+                  named2.name,
                   injectSuperPresenceCheckWorker,
                   /*context*/
                   void 0
@@ -178672,9 +178672,9 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           if (defaultInfo && skipAlias(defaultInfo.symbol, checker) === symbol) {
             return { symbol: defaultInfo.symbol, moduleSymbol, moduleFileName: void 0, exportKind: defaultInfo.exportKind, targetFlags: skipAlias(symbol, checker).flags, isFromPackageJson };
           }
-          const named = checker.tryGetMemberInModuleExportsAndProperties(symbolName2, moduleSymbol);
-          if (named && skipAlias(named, checker) === symbol) {
-            return { symbol: named, moduleSymbol, moduleFileName: void 0, exportKind: 0, targetFlags: skipAlias(symbol, checker).flags, isFromPackageJson };
+          const named2 = checker.tryGetMemberInModuleExportsAndProperties(symbolName2, moduleSymbol);
+          if (named2 && skipAlias(named2, checker) === symbol) {
+            return { symbol: named2, moduleSymbol, moduleFileName: void 0, exportKind: 0, targetFlags: skipAlias(symbol, checker).flags, isFromPackageJson };
           }
         }
       }
@@ -191273,8 +191273,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             return node2;
         }
       }
-      function getAlreadyUsedTypesInStringLiteralUnion(union2, current) {
-        return mapDefined(union2.types, (type) => type !== current && isLiteralTypeNode(type) && isStringLiteral(type.literal) ? type.literal.text : void 0);
+      function getAlreadyUsedTypesInStringLiteralUnion(union3, current) {
+        return mapDefined(union3.types, (type) => type !== current && isLiteralTypeNode(type) && isStringLiteral(type.literal) ? type.literal.text : void 0);
       }
       function getStringLiteralCompletionsFromSignature(call, arg, argumentInfo, checker) {
         let isNewIdentifier = false;
@@ -220260,9 +220260,9 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         };
       }
     })({ get exports() {
-      return ts3;
+      return ts4;
     }, set exports(v) {
-      ts3 = v;
+      ts4 = v;
       if (typeof module !== "undefined" && module.exports) {
         module.exports = v;
       }
@@ -225423,12 +225423,12 @@ function foldIntersection(json2) {
   if (!unions.length) {
     folded = foldObjects(allOf);
   } else {
-    const union2 = unions[0];
-    const keyword = UNION_KEYS.find((k) => Array.isArray(union2[k]));
-    if (Object.keys(union2).length !== 1)
+    const union3 = unions[0];
+    const keyword = UNION_KEYS.find((k) => Array.isArray(union3[k]));
+    if (Object.keys(union3).length !== 1)
       return;
-    const rest = allOf.filter((m) => m !== union2);
-    const branches = union2[keyword].map((branch) => foldObjects([...rest, branch]));
+    const rest = allOf.filter((m) => m !== union3);
+    const branches = union3[keyword].map((branch) => foldObjects([...rest, branch]));
     if (branches.some((b) => !b))
       return;
     folded = { [keyword]: branches };
@@ -230621,7 +230621,7 @@ import * as vm from "node:vm";
 import { EventEmitter } from "node:events";
 
 // dist/compiler.js
-var import_typescript = __toESM(require_typescript(), 1);
+var import_typescript2 = __toESM(require_typescript(), 1);
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230690,6 +230690,390 @@ function facadeSource(mode) {
   return mode === "run" ? COMMON + RUN_ONLY : COMMON;
 }
 
+// dist/graph.js
+var import_typescript = __toESM(require_typescript(), 1);
+
+// dist/util.js
+import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+function sha256(text) {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+function shortHash(text, len = 8) {
+  return sha256(text).slice(0, len);
+}
+function newId(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+}
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+function extractJson(text) {
+  const trimmed = text.trim();
+  const direct = tryParse(trimmed);
+  if (direct !== void 0)
+    return direct;
+  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed);
+  if (fence?.[1]) {
+    const inner = tryParse(fence[1].trim());
+    if (inner !== void 0)
+      return inner;
+  }
+  for (const open2 of ["{", "["]) {
+    const start = trimmed.indexOf(open2);
+    if (start === -1)
+      continue;
+    let depth = 0;
+    let inStr = false;
+    let esc2 = false;
+    for (let i = start; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (esc2) {
+        esc2 = false;
+        continue;
+      }
+      if (ch === "\\") {
+        if (inStr)
+          esc2 = true;
+        continue;
+      }
+      if (ch === '"')
+        inStr = !inStr;
+      if (inStr)
+        continue;
+      if (ch === open2)
+        depth++;
+      else if (ch === (open2 === "{" ? "}" : "]")) {
+        depth--;
+        if (depth === 0) {
+          const candidate = trimmed.slice(start, i + 1);
+          const parsed = tryParse(candidate);
+          if (parsed !== void 0)
+            return parsed;
+          break;
+        }
+      }
+    }
+  }
+  return void 0;
+}
+function tryParse(s) {
+  if (!s)
+    return void 0;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return void 0;
+  }
+}
+var Pool = class {
+  limit;
+  active = 0;
+  queue = [];
+  constructor(limit) {
+    this.limit = limit;
+  }
+  async run(task) {
+    if (this.active >= this.limit) {
+      await new Promise((resolve4) => this.queue.push(resolve4));
+    }
+    this.active++;
+    try {
+      return await task();
+    } finally {
+      this.active--;
+      const next = this.queue.shift();
+      if (next)
+        next();
+    }
+  }
+};
+var Deferred = class {
+  promise;
+  resolve;
+  reject;
+  settled = false;
+  constructor() {
+    this.promise = new Promise((resolve4, reject) => {
+      this.resolve = (v) => {
+        this.settled = true;
+        resolve4(v);
+      };
+      this.reject = (r) => {
+        this.settled = true;
+        reject(r);
+      };
+    });
+    this.promise.catch(() => {
+    });
+  }
+};
+function truncate(s, max) {
+  if (s.length <= max)
+    return s;
+  return `${s.slice(0, max)}\u2026[+${s.length - max} chars]`;
+}
+function killProcessTree(child) {
+  if (typeof child.pid === "number" && child.pid > 0 && process.platform === "win32") {
+    try {
+      const res = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      if (res.status === 0)
+        return;
+    } catch {
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {
+  }
+}
+
+// dist/graph.js
+var union2 = (...sets) => new Set(sets.flatMap((s) => [...s]));
+var fork = (f) => ({ ...f, frontier: new Set(f.frontier), values: new Map(f.values), returned: /* @__PURE__ */ new Set() });
+var named = (node2, name) => !!node2 && import_typescript.default.isIdentifier(node2) && node2.text === name;
+function analyzePhases(source) {
+  const sf = import_typescript.default.createSourceFile("workflow.ts", source, import_typescript.default.ScriptTarget.ES2022, true, import_typescript.default.ScriptKind.TS);
+  const graph = { nodes: [], edges: [], warnings: [] };
+  const sites = /* @__PURE__ */ new Map();
+  const edgeKeys = /* @__PURE__ */ new Set();
+  const siteCounts = /* @__PURE__ */ new Map();
+  const channels = /* @__PURE__ */ new Map();
+  const helpers = /* @__PURE__ */ new Map();
+  const visiting = /* @__PURE__ */ new Set();
+  const line = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  function warning(n, message) {
+    if (!graph.warnings.some((w) => w.line === line(n) && w.message === message))
+      graph.warnings.push({ line: line(n), message });
+  }
+  function edge(from, to, kind) {
+    if (!from || !to || from === to && kind !== "loop")
+      return;
+    const key = JSON.stringify([from, to, kind]);
+    if (!edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      graph.edges.push({ from, to, kind });
+    }
+  }
+  function stamp(n, phase) {
+    if (sites.has(n.getStart(sf)))
+      return;
+    const key = `${phase}|${n.getText(sf)}`;
+    const occurrence = siteCounts.get(key) ?? 0;
+    siteCounts.set(key, occurrence + 1);
+    sites.set(n.getStart(sf), { phase, id: `site-${shortHash(key, 16)}-${occurrence}` });
+  }
+  function unwrap(n) {
+    while (import_typescript.default.isAsExpression(n) || import_typescript.default.isSatisfiesExpression(n) || import_typescript.default.isParenthesizedExpression(n))
+      n = n.expression;
+    return n;
+  }
+  function addNode(n, kind) {
+    const arg = n.arguments[0];
+    if (!arg || !import_typescript.default.isStringLiteral(arg))
+      return "";
+    if (!graph.nodes.some((v) => v.id === arg.text))
+      graph.nodes.push({ id: arg.text, label: arg.text, line: line(n), kind });
+    return arg.text;
+  }
+  function collect(n) {
+    if (import_typescript.default.isFunctionDeclaration(n) && n.name)
+      helpers.set(n.name.text, n);
+    if (import_typescript.default.isVariableDeclaration(n) && import_typescript.default.isIdentifier(n.name) && n.initializer) {
+      const init = unwrap(n.initializer);
+      if (import_typescript.default.isArrowFunction(init) || import_typescript.default.isFunctionExpression(init))
+        helpers.set(n.name.text, init);
+      if (import_typescript.default.isCallExpression(init) && named(init.expression, "channel"))
+        channels.set(n.name.text, { producers: /* @__PURE__ */ new Set(), consumers: /* @__PURE__ */ new Set() });
+    }
+    if (import_typescript.default.isCallExpression(n) && (named(n.expression, "phase") || named(n.expression, "hole")))
+      addNode(n, named(n.expression, "phase") ? "phase" : "hole");
+    n.forEachChild(collect);
+  }
+  collect(sf);
+  function body(n, f) {
+    if (!n)
+      return;
+    if (import_typescript.default.isSourceFile(n) || import_typescript.default.isBlock(n)) {
+      for (const s of n.statements)
+        statement(s, f);
+    } else if (import_typescript.default.isStatement(n))
+      statement(n, f);
+    else
+      expression(n, f);
+  }
+  function closure(n, f, args = []) {
+    const child = fork(f);
+    for (let i = 0; i < n.parameters.length; i++)
+      bind(n.parameters[i].name, args[i] ?? /* @__PURE__ */ new Set(), child);
+    if (n.body && !import_typescript.default.isBlock(n.body))
+      return expression(n.body, child);
+    body(n.body, child);
+    return union2(child.frontier, child.returned);
+  }
+  function bind(n, sources, f) {
+    if (import_typescript.default.isIdentifier(n))
+      f.values.set(n.text, sources);
+    else
+      for (const part of n.elements)
+        if (import_typescript.default.isBindingElement(part))
+          bind(part.name, sources, f);
+  }
+  function statement(n, f) {
+    if (import_typescript.default.isVariableStatement(n)) {
+      for (const d of n.declarationList.declarations) {
+        const init = d.initializer && unwrap(d.initializer);
+        if (init && (import_typescript.default.isArrowFunction(init) || import_typescript.default.isFunctionExpression(init)))
+          continue;
+        bind(d.name, init ? expression(init, f) : /* @__PURE__ */ new Set(), f);
+      }
+    } else if (import_typescript.default.isExpressionStatement(n))
+      expression(n.expression, f);
+    else if (import_typescript.default.isReturnStatement(n) || import_typescript.default.isThrowStatement(n)) {
+      f.returned = union2(f.returned, n.expression ? expression(n.expression, f) : /* @__PURE__ */ new Set());
+    } else if (import_typescript.default.isBlock(n))
+      body(n, f);
+    else if (import_typescript.default.isIfStatement(n)) {
+      const condition = expression(n.expression, f);
+      const a = fork(f), b = fork(f);
+      a.frontier = union2(a.frontier, condition);
+      b.frontier = union2(b.frontier, condition);
+      body(n.thenStatement, a);
+      body(n.elseStatement, b);
+      f.frontier = union2(a.frontier, b.frontier);
+      f.returned = union2(f.returned, a.returned, b.returned);
+      for (const key of /* @__PURE__ */ new Set([...a.values.keys(), ...b.values.keys()]))
+        f.values.set(key, union2(a.values.get(key) ?? /* @__PURE__ */ new Set(), b.values.get(key) ?? /* @__PURE__ */ new Set()));
+    } else if (import_typescript.default.isForStatement(n) || import_typescript.default.isForOfStatement(n) || import_typescript.default.isForInStatement(n) || import_typescript.default.isWhileStatement(n) || import_typescript.default.isDoStatement(n)) {
+      const loop = fork(f);
+      const start = sites.size;
+      if (import_typescript.default.isForOfStatement(n) && import_typescript.default.isIdentifier(n.expression)) {
+        const ch = channels.get(n.expression.text);
+        if (ch && f.phase)
+          ch.consumers.add(f.phase);
+      }
+      body(n.statement, loop);
+      const first = [...sites.values()].slice(start).find((s) => !!s.phase)?.phase;
+      if (first)
+        for (const last of loop.frontier)
+          edge(last, first, "loop");
+      f.frontier = union2(f.frontier, loop.frontier);
+      f.returned = union2(f.returned, loop.returned);
+    } else if (import_typescript.default.isTryStatement(n)) {
+      const attempt = fork(f), caught = fork(f);
+      body(n.tryBlock, attempt);
+      body(n.catchClause?.block, caught);
+      f.frontier = union2(attempt.frontier, caught.frontier);
+      f.returned = union2(f.returned, attempt.returned, caught.returned);
+      body(n.finallyBlock, f);
+    } else if (!import_typescript.default.isInterfaceDeclaration(n) && !import_typescript.default.isTypeAliasDeclaration(n) && !import_typescript.default.isFunctionDeclaration(n) && !import_typescript.default.isBreakStatement(n) && !import_typescript.default.isContinueStatement(n)) {
+      warning(n, "This statement's phase dependencies are not fully inferred.");
+    }
+  }
+  function expression(n, f) {
+    if (import_typescript.default.isIdentifier(n))
+      return f.values.get(n.text) ?? /* @__PURE__ */ new Set();
+    if (import_typescript.default.isAwaitExpression(n)) {
+      const result2 = expression(n.expression, f);
+      if (result2.size)
+        f.frontier = new Set(result2);
+      return result2;
+    }
+    if (import_typescript.default.isArrowFunction(n) || import_typescript.default.isFunctionExpression(n))
+      return closure(n, f);
+    if (import_typescript.default.isBinaryExpression(n) && n.operatorToken.kind === import_typescript.default.SyntaxKind.EqualsToken) {
+      const result2 = expression(n.right, f);
+      if (import_typescript.default.isIdentifier(n.left))
+        f.values.set(n.left.text, result2);
+      else
+        warning(n, "Indirect/container assignment hides phase data flow.");
+      return result2;
+    }
+    if (import_typescript.default.isCallExpression(n)) {
+      if (named(n.expression, "phase")) {
+        const id = addNode(n, "phase");
+        for (const from of f.frontier)
+          edge(from, id, "control");
+        f.phase = id;
+        f.frontier = /* @__PURE__ */ new Set();
+        stamp(n, id);
+        return /* @__PURE__ */ new Set();
+      }
+      if (named(n.expression, "future")) {
+        const callback = n.arguments[0];
+        if (callback && (import_typescript.default.isArrowFunction(callback) || import_typescript.default.isFunctionExpression(callback)))
+          return closure(callback, f);
+        warning(n, "An indirect future callback hides phase dependencies.");
+        return /* @__PURE__ */ new Set();
+      }
+      if (named(n.expression, "hole")) {
+        const id = addNode(n, "hole");
+        for (const from of union2(f.frontier, new Set(f.phase ? [f.phase] : [])))
+          edge(from, id, "control");
+        stamp(n, id);
+        const fill = n.arguments[2];
+        if (fill && (import_typescript.default.isArrowFunction(fill) || import_typescript.default.isFunctionExpression(fill))) {
+          const child = fork(f);
+          child.frontier = /* @__PURE__ */ new Set([id]);
+          return closure(fill, child);
+        }
+        return /* @__PURE__ */ new Set([id]);
+      }
+      const args = n.arguments.map((a) => expression(a, f));
+      const inputs = union2(...args);
+      if (import_typescript.default.isPropertyAccessExpression(n.expression)) {
+        const prop = n.expression;
+        if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
+          stamp(n, f.phase);
+          for (const from of inputs)
+            edge(from, f.phase, "data");
+          return new Set(f.phase ? [f.phase] : []);
+        }
+        if (import_typescript.default.isIdentifier(prop.expression)) {
+          const ch = channels.get(prop.expression.text);
+          if (ch && prop.name.text === "send") {
+            if (f.phase)
+              ch.producers.add(f.phase);
+            return inputs;
+          }
+          if (["push", "unshift", "set", "add", "splice"].includes(prop.name.text))
+            warning(n, `Mutation of container "${prop.expression.text}" hides phase data flow.`);
+        }
+        return union2(inputs, expression(prop.expression, f));
+      }
+      if (named(n.expression, "report"))
+        stamp(n, f.phase);
+      const helper = import_typescript.default.isIdentifier(n.expression) && helpers.get(n.expression.text);
+      if (helper) {
+        const key = n.expression.getText(sf);
+        if (visiting.has(key)) {
+          warning(n, "Recursive helper dependencies are not inferred.");
+          return inputs;
+        }
+        visiting.add(key);
+        const result2 = closure(helper, f, args);
+        visiting.delete(key);
+        return result2;
+      }
+      if (import_typescript.default.isIdentifier(n.expression) && !["agent", "channel", "report", "log", "model", "Number", "String", "Boolean", "Error"].includes(n.expression.text))
+        warning(n, `Opaque call "${n.expression.text}" may hide phase dependencies.`);
+      return inputs;
+    }
+    let result = /* @__PURE__ */ new Set();
+    n.forEachChild((child) => {
+      result = union2(result, expression(child, f));
+    });
+    return result;
+  }
+  body(sf, { phase: "", frontier: /* @__PURE__ */ new Set(), values: /* @__PURE__ */ new Map(), returned: /* @__PURE__ */ new Set() });
+  for (const ch of channels.values())
+    for (const from of ch.producers)
+      for (const to of ch.consumers)
+        edge(from, to, "stream");
+  return { graph, sites };
+}
+
 // dist/compiler.js
 var FORBIDDEN_GLOBALS = /* @__PURE__ */ new Set([
   "Date",
@@ -230741,15 +231125,15 @@ function isNamePosition(node2) {
   const p = node2.parent;
   if (!p)
     return false;
-  if (import_typescript.default.isPropertyAccessExpression(p) || import_typescript.default.isPropertySignature(p) || import_typescript.default.isPropertyDeclaration(p))
+  if (import_typescript2.default.isPropertyAccessExpression(p) || import_typescript2.default.isPropertySignature(p) || import_typescript2.default.isPropertyDeclaration(p))
     return p.name === node2;
-  if (import_typescript.default.isPropertyAssignment(p) || import_typescript.default.isShorthandPropertyAssignment(p) || import_typescript.default.isMethodDeclaration(p) || import_typescript.default.isMethodSignature(p))
+  if (import_typescript2.default.isPropertyAssignment(p) || import_typescript2.default.isShorthandPropertyAssignment(p) || import_typescript2.default.isMethodDeclaration(p) || import_typescript2.default.isMethodSignature(p))
     return p.name === node2;
-  if (import_typescript.default.isVariableDeclaration(p) || import_typescript.default.isParameter(p) || import_typescript.default.isFunctionDeclaration(p) || import_typescript.default.isInterfaceDeclaration(p) || import_typescript.default.isTypeAliasDeclaration(p))
+  if (import_typescript2.default.isVariableDeclaration(p) || import_typescript2.default.isParameter(p) || import_typescript2.default.isFunctionDeclaration(p) || import_typescript2.default.isInterfaceDeclaration(p) || import_typescript2.default.isTypeAliasDeclaration(p))
     return p.name === node2;
-  if (import_typescript.default.isBindingElement(p))
+  if (import_typescript2.default.isBindingElement(p))
     return p.name === node2;
-  if (import_typescript.default.isQualifiedName(p))
+  if (import_typescript2.default.isQualifiedName(p))
     return p.right === node2;
   return false;
 }
@@ -230764,16 +231148,16 @@ function compileWorkflow(scriptPath, source, mode) {
   const models = /* @__PURE__ */ new Set();
   const constTables = /* @__PURE__ */ new Map();
   const typeUses = /* @__PURE__ */ new Set();
-  const sf = import_typescript.default.createSourceFile(scriptPath, source, import_typescript.default.ScriptTarget.ES2022, true, import_typescript.default.ScriptKind.TS);
+  const sf = import_typescript2.default.createSourceFile(scriptPath, source, import_typescript2.default.ScriptTarget.ES2022, true, import_typescript2.default.ScriptKind.TS);
   const typeCheckerNames = collectTypeDeclarations(sf, source, typeDecls, typeShapes);
   const visit = (node2) => {
-    if (import_typescript.default.isImportDeclaration(node2) || import_typescript.default.isExportDeclaration(node2)) {
+    if (import_typescript2.default.isImportDeclaration(node2) || import_typescript2.default.isExportDeclaration(node2)) {
       diag(node2, "a workflow script cannot import or export; the facade (agent, world, files, \u2026) is ambient");
     }
-    if (import_typescript.default.isCallExpression(node2) && node2.expression.kind === import_typescript.default.SyntaxKind.ImportKeyword) {
+    if (import_typescript2.default.isCallExpression(node2) && node2.expression.kind === import_typescript2.default.SyntaxKind.ImportKeyword) {
       diag(node2, "dynamic import is not allowed in a workflow script");
     }
-    if (import_typescript.default.isIdentifier(node2) && !isNamePosition(node2)) {
+    if (import_typescript2.default.isIdentifier(node2) && !isNamePosition(node2)) {
       const name = node2.text;
       if (FORBIDDEN_GLOBALS.has(name)) {
         diag(node2, `\`${name}\` is not available in a workflow script: a replayable run cannot read the clock, randomness, or the filesystem directly (use files.* / world.run)`);
@@ -230782,35 +231166,35 @@ function compileWorkflow(scriptPath, source, mode) {
         diag(node2, `\`${name}\` is not available in a snippet: snippets have files.*, git.*, world.run and log only`);
       }
     }
-    if (import_typescript.default.isPropertyAccessExpression(node2) && import_typescript.default.isIdentifier(node2.expression) && node2.expression.text === "Math" && import_typescript.default.isIdentifier(node2.name) && node2.name.text === "random") {
+    if (import_typescript2.default.isPropertyAccessExpression(node2) && import_typescript2.default.isIdentifier(node2.expression) && node2.expression.text === "Math" && import_typescript2.default.isIdentifier(node2.name) && node2.name.text === "random") {
       diag(node2, "Math.random() is not allowed: a replayed run must be deterministic");
     }
-    if (import_typescript.default.isCallExpression(node2) && import_typescript.default.isIdentifier(node2.expression)) {
+    if (import_typescript2.default.isCallExpression(node2) && import_typescript2.default.isIdentifier(node2.expression)) {
       const callee = node2.expression.text;
       if (callee === "phase") {
         const arg = node2.arguments[0];
-        if (arg && import_typescript.default.isStringLiteral(arg))
+        if (arg && import_typescript2.default.isStringLiteral(arg))
           phases.push(arg.text);
         else
           diag(node2, "phase() takes a compile-time string literal name");
       } else if (callee === "agent") {
         const arg = node2.arguments[0];
-        if (arg && import_typescript.default.isStringLiteral(arg))
+        if (arg && import_typescript2.default.isStringLiteral(arg))
           agentNames.push(arg.text);
       } else if (callee === "hole") {
         const arg = node2.arguments[0];
-        if (arg && import_typescript.default.isStringLiteral(arg))
+        if (arg && import_typescript2.default.isStringLiteral(arg))
           holes.push({ name: arg.text, line: sf.getLineAndCharacterOfPosition(arg.getStart(sf)).line + 1 });
         else
           diag(node2, "the hole name is a phase name: a compile-time string literal, unique among holes and phase markers");
       } else if (callee === "model") {
         const table = node2.arguments[1];
-        const resolved = table && import_typescript.default.isObjectLiteralExpression(table) ? table : table && import_typescript.default.isIdentifier(table) ? constTables.get(table.text) : void 0;
+        const resolved = table && import_typescript2.default.isObjectLiteralExpression(table) ? table : table && import_typescript2.default.isIdentifier(table) ? constTables.get(table.text) : void 0;
         if (!resolved) {
           diag(node2, "model(key, table) takes an inline object literal or a const object of model ids");
         } else {
           for (const prop of resolved.properties) {
-            if (import_typescript.default.isPropertyAssignment(prop) && import_typescript.default.isStringLiteral(prop.initializer)) {
+            if (import_typescript2.default.isPropertyAssignment(prop) && import_typescript2.default.isStringLiteral(prop.initializer)) {
               models.add(prop.initializer.text);
             } else {
               diag(prop, "a model table value is a string literal \u2014 the model id exactly as the user names it");
@@ -230819,52 +231203,52 @@ function compileWorkflow(scriptPath, source, mode) {
         }
       } else if (callee === "report") {
         const tag = node2.arguments[1];
-        if (tag && !import_typescript.default.isStringLiteral(tag))
+        if (tag && !import_typescript2.default.isStringLiteral(tag))
           diag(tag, "a report tag is a compile-time string literal");
       } else if (callee === "require") {
         diag(node2, "require is not available in a workflow script");
       }
     }
-    if (import_typescript.default.isCallExpression(node2) && node2.typeArguments?.length === 1 && import_typescript.default.isPropertyAccessExpression(node2.expression) && import_typescript.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "ask") {
+    if (import_typescript2.default.isCallExpression(node2) && node2.typeArguments?.length === 1 && import_typescript2.default.isPropertyAccessExpression(node2.expression) && import_typescript2.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "ask") {
       const t = node2.typeArguments[0];
-      if (import_typescript.default.isTypeReferenceNode(t) && import_typescript.default.isIdentifier(t.typeName)) {
+      if (import_typescript2.default.isTypeReferenceNode(t) && import_typescript2.default.isIdentifier(t.typeName)) {
         typeUses.add(t.typeName.text);
-      } else if (t.kind === import_typescript.default.SyntaxKind.StringKeyword || t.kind === import_typescript.default.SyntaxKind.NumberKeyword || t.kind === import_typescript.default.SyntaxKind.BooleanKeyword || t.kind === import_typescript.default.SyntaxKind.UnknownKeyword) {
+      } else if (t.kind === import_typescript2.default.SyntaxKind.StringKeyword || t.kind === import_typescript2.default.SyntaxKind.NumberKeyword || t.kind === import_typescript2.default.SyntaxKind.BooleanKeyword || t.kind === import_typescript2.default.SyntaxKind.UnknownKeyword) {
       } else {
         diag(t, "pass a named interface, type alias, or primitive to ask<T> \u2014 extract the inline type to a declaration (JSDoc on its properties is what the subagent reads)");
       }
     }
-    if (import_typescript.default.isCallExpression(node2) && import_typescript.default.isPropertyAccessExpression(node2.expression) && import_typescript.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && import_typescript.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "run") {
+    if (import_typescript2.default.isCallExpression(node2) && import_typescript2.default.isPropertyAccessExpression(node2.expression) && import_typescript2.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && import_typescript2.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "run") {
       const cmd = node2.arguments[0];
-      if (cmd && import_typescript.default.isStringLiteral(cmd))
+      if (cmd && import_typescript2.default.isStringLiteral(cmd))
         commands.push(cmd.text);
       else
         diag(node2, "the world.run command must be a compile-time string literal: the user approves the script's command set; interpolate values into the args array");
     }
-    if (import_typescript.default.isVariableDeclaration(node2) && import_typescript.default.isIdentifier(node2.name) && node2.initializer) {
+    if (import_typescript2.default.isVariableDeclaration(node2) && import_typescript2.default.isIdentifier(node2.name) && node2.initializer) {
       let init = node2.initializer;
-      while (import_typescript.default.isAsExpression(init) || import_typescript.default.isSatisfiesExpression(init) || import_typescript.default.isTypeAssertionExpression(init)) {
+      while (import_typescript2.default.isAsExpression(init) || import_typescript2.default.isSatisfiesExpression(init) || import_typescript2.default.isTypeAssertionExpression(init)) {
         init = init.expression;
       }
-      if (import_typescript.default.isObjectLiteralExpression(init))
+      if (import_typescript2.default.isObjectLiteralExpression(init))
         constTables.set(node2.name.text, init);
     }
-    if (import_typescript.default.isCallExpression(node2) && import_typescript.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
+    if (import_typescript2.default.isCallExpression(node2) && import_typescript2.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
       const opts = node2.arguments[1];
-      const modelProp = opts && import_typescript.default.isObjectLiteralExpression(opts) ? opts.properties.find((pr) => import_typescript.default.isPropertyAssignment(pr) && pr.name.getText(sf) === "model") : void 0;
+      const modelProp = opts && import_typescript2.default.isObjectLiteralExpression(opts) ? opts.properties.find((pr) => import_typescript2.default.isPropertyAssignment(pr) && pr.name.getText(sf) === "model") : void 0;
       if (modelProp) {
         const init = modelProp.initializer;
-        if (import_typescript.default.isStringLiteral(init))
+        if (import_typescript2.default.isStringLiteral(init))
           models.add(init.text);
-        else if (init && import_typescript.default.isCallExpression(init) && import_typescript.default.isIdentifier(init.expression) && init.expression.text === "model")
+        else if (init && import_typescript2.default.isCallExpression(init) && import_typescript2.default.isIdentifier(init.expression) && init.expression.text === "model")
           ;
         else
           diag(modelProp, "the agent model is a string literal or model(key, table) \u2014 extract computed ids into a routing table");
       }
     }
-    if (import_typescript.default.isCallExpression(node2) && import_typescript.default.isPropertyAccessExpression(node2.expression) && import_typescript.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "artifact") {
+    if (import_typescript2.default.isCallExpression(node2) && import_typescript2.default.isPropertyAccessExpression(node2.expression) && import_typescript2.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "artifact") {
       const id = node2.arguments[0];
-      if (id && !import_typescript.default.isStringLiteral(id))
+      if (id && !import_typescript2.default.isStringLiteral(id))
         diag(id, "an artifact id is a compile-time string literal");
     }
     node2.forEachChild(visit);
@@ -230928,8 +231312,8 @@ function compileWorkflow(scriptPath, source, mode) {
       file: td.file?.fileName ?? scriptPath,
       line,
       col,
-      message: import_typescript.default.flattenDiagnosticMessageText(d.messageText, " "),
-      category: d.category === import_typescript.default.DiagnosticCategory.Error ? "error" : "warning"
+      message: import_typescript2.default.flattenDiagnosticMessageText(d.messageText, " "),
+      category: d.category === import_typescript2.default.DiagnosticCategory.Error ? "error" : "warning"
     });
   }
   const typeText = {};
@@ -230942,11 +231326,17 @@ function compileWorkflow(scriptPath, source, mode) {
     if (shape)
       typeShape[used] = shape;
   }
+  const phaseGraph = analyzePhases(source).graph;
+  if (mode === "run")
+    for (const warning of phaseGraph.warnings) {
+      diagnostics.push({ file: scriptPath, line: warning.line, col: 1, category: "warning", message: warning.message });
+    }
   const errors = diagnostics.filter((d) => d.category === "error");
   return {
     ok: errors.length === 0,
     diagnostics,
     phases: [...new Set(phases)],
+    phaseGraph,
     agentNames: [...new Set(agentNames)],
     commands: [...new Set(commands)],
     holes,
@@ -230962,18 +231352,18 @@ function compileWorkflow(scriptPath, source, mode) {
 function collectTypeDeclarations(sf, source, out, shapes) {
   const names = /* @__PURE__ */ new Set();
   const visit = (node2) => {
-    if (import_typescript.default.isInterfaceDeclaration(node2) && node2.name.text) {
+    if (import_typescript2.default.isInterfaceDeclaration(node2) && node2.name.text) {
       out.set(node2.name.text, source.slice(node2.getStart(sf), node2.end));
       names.add(node2.name.text);
       const required2 = [];
       const optional2 = [];
       for (const member of node2.members) {
-        if (import_typescript.default.isPropertySignature(member) && import_typescript.default.isIdentifier(member.name)) {
+        if (import_typescript2.default.isPropertySignature(member) && import_typescript2.default.isIdentifier(member.name)) {
           (member.questionToken ? optional2 : required2).push(member.name.text);
         }
       }
       shapes.set(node2.name.text, { required: required2, optional: optional2 });
-    } else if (import_typescript.default.isTypeAliasDeclaration(node2) && node2.name.text) {
+    } else if (import_typescript2.default.isTypeAliasDeclaration(node2) && node2.name.text) {
       out.set(node2.name.text, source.slice(node2.getStart(sf), node2.end));
       names.add(node2.name.text);
     }
@@ -231004,9 +231394,9 @@ function makeProgram(scriptPath, wrappedSource, facade) {
   ]);
   const options = {
     strict: true,
-    target: import_typescript.default.ScriptTarget.ES2022,
-    module: import_typescript.default.ModuleKind.ESNext,
-    moduleResolution: import_typescript.default.ModuleResolutionKind.Classic,
+    target: import_typescript2.default.ScriptTarget.ES2022,
+    module: import_typescript2.default.ModuleKind.ESNext,
+    moduleResolution: import_typescript2.default.ModuleResolutionKind.Classic,
     lib: ["lib.es2023.d.ts"],
     types: [],
     noEmit: true,
@@ -231018,8 +231408,8 @@ function makeProgram(scriptPath, wrappedSource, facade) {
       const text = host.readFile(fileName);
       if (text === void 0)
         return void 0;
-      const version2 = typeof languageVersionOrOptions === "number" ? languageVersionOrOptions : import_typescript.default.ScriptTarget.ES2022;
-      return import_typescript.default.createSourceFile(fileName, text, version2, true, import_typescript.default.ScriptKind.TS);
+      const version2 = typeof languageVersionOrOptions === "number" ? languageVersionOrOptions : import_typescript2.default.ScriptTarget.ES2022;
+      return import_typescript2.default.createSourceFile(fileName, text, version2, true, import_typescript2.default.ScriptKind.TS);
     },
     getDefaultLibFileName: () => "lib.es2023.d.ts",
     writeFile: () => void 0,
@@ -231042,7 +231432,7 @@ function makeProgram(scriptPath, wrappedSource, facade) {
     getDirectories: () => [],
     realpath: (p) => p
   };
-  return import_typescript.default.createProgram({
+  return import_typescript2.default.createProgram({
     options,
     rootNames: ["/__wf_script__.ts", "/__wf_facade__.d.ts"],
     host
@@ -231057,14 +231447,14 @@ function formatDiagnostics(diags) {
 }
 
 // dist/transform.js
-var import_typescript2 = __toESM(require_typescript(), 1);
+var import_typescript3 = __toESM(require_typescript(), 1);
 function spliceHoleFills(source, fills) {
-  const sf = import_typescript2.default.createSourceFile("wf.ts", source, import_typescript2.default.ScriptTarget.ES2022, true, import_typescript2.default.ScriptKind.TS);
+  const sf = import_typescript3.default.createSourceFile("wf.ts", source, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
   const sites = [];
   const visit = (node2) => {
-    if (import_typescript2.default.isCallExpression(node2) && import_typescript2.default.isIdentifier(node2.expression) && node2.expression.text === "hole" && node2.arguments.length < 3) {
+    if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "hole" && node2.arguments.length < 3) {
       const nameArg = node2.arguments[0];
-      if (nameArg && import_typescript2.default.isStringLiteral(nameArg) && fills[nameArg.text] !== void 0) {
+      if (nameArg && import_typescript3.default.isStringLiteral(nameArg) && fills[nameArg.text] !== void 0) {
         sites.push({ start: node2.getStart(sf), end: node2.end, name: nameArg.text });
       }
     }
@@ -231084,32 +231474,43 @@ ${indent(fill, 2)}
   return { source: out, spliced };
 }
 function buildExecSource(effectiveSource) {
-  const sf = import_typescript2.default.createSourceFile("wf.ts", effectiveSource, import_typescript2.default.ScriptTarget.ES2022, true, import_typescript2.default.ScriptKind.TS);
+  const sf = import_typescript3.default.createSourceFile("wf.ts", effectiveSource, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
+  const sites = analyzePhases(effectiveSource).sites;
   const transformer = (context) => (root) => {
     const visit = (node2) => {
-      if (import_typescript2.default.isCallExpression(node2) && node2.typeArguments?.length === 1 && import_typescript2.default.isPropertyAccessExpression(node2.expression) && import_typescript2.default.isIdentifier(node2.expression.name) && node2.expression.name.text === "ask" && node2.arguments.length === 1) {
-        const t = node2.typeArguments[0];
-        let typeName = "";
-        if (import_typescript2.default.isTypeReferenceNode(t) && import_typescript2.default.isIdentifier(t.typeName))
-          typeName = t.typeName.text;
-        else if ([import_typescript2.default.SyntaxKind.StringKeyword, import_typescript2.default.SyntaxKind.NumberKeyword, import_typescript2.default.SyntaxKind.BooleanKeyword, import_typescript2.default.SyntaxKind.UnknownKeyword].includes(t.kind)) {
-          typeName = t.getText(sf);
+      if (import_typescript3.default.isCallExpression(node2)) {
+        const site = sites.get(node2.getStart(sf));
+        const args = node2.arguments.map((a) => import_typescript3.default.visitNode(a, visit));
+        const phase = import_typescript3.default.factory.createStringLiteral(site?.phase ?? "");
+        if (import_typescript3.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && args.length === 1) {
+          const t = node2.typeArguments?.[0];
+          const typeName = t ? import_typescript3.default.isTypeReferenceNode(t) ? t.typeName.getText(sf) : t.getText(sf) : void 0;
+          return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [args[0], typeName ? import_typescript3.default.factory.createStringLiteral(typeName) : import_typescript3.default.factory.createVoidZero(), phase]);
         }
-        return import_typescript2.default.factory.updateCallExpression(node2, node2.expression, void 0, [...node2.arguments, import_typescript2.default.factory.createStringLiteral(typeName)]);
+        if (import_typescript3.default.isPropertyAccessExpression(node2.expression) && import_typescript3.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && node2.expression.name.text === "run") {
+          while (args.length < 3)
+            args.push(import_typescript3.default.factory.createVoidZero());
+          return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, phase]);
+        }
+        if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "report") {
+          while (args.length < 2)
+            args.push(import_typescript3.default.factory.createVoidZero());
+          return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, import_typescript3.default.factory.createStringLiteral(site?.id ?? ""), phase]);
+        }
       }
-      return import_typescript2.default.visitEachChild(node2, visit, context);
+      return import_typescript3.default.visitEachChild(node2, visit, context);
     };
-    return import_typescript2.default.visitEachChild(root, visit, context);
+    return import_typescript3.default.visitEachChild(root, visit, context);
   };
-  const printed = import_typescript2.default.transform(sf, [transformer]).transformed[0];
-  const code = import_typescript2.default.createPrinter({ newLine: import_typescript2.default.NewLineKind.LineFeed }).printFile(printed);
+  const printed = import_typescript3.default.transform(sf, [transformer]).transformed[0];
+  const code = import_typescript3.default.createPrinter({ newLine: import_typescript3.default.NewLineKind.LineFeed }).printFile(printed);
   const wrapped = `(async () => {
 ${code}
 })();`;
-  const transpiled = import_typescript2.default.transpileModule(wrapped, {
+  const transpiled = import_typescript3.default.transpileModule(wrapped, {
     compilerOptions: {
-      target: import_typescript2.default.ScriptTarget.ES2020,
-      module: import_typescript2.default.ModuleKind.None,
+      target: import_typescript3.default.ScriptTarget.ES2020,
+      module: import_typescript3.default.ModuleKind.None,
       isolatedModules: true
     }
   });
@@ -233166,142 +233567,6 @@ minimatch.Minimatch = Minimatch;
 minimatch.escape = escape2;
 minimatch.unescape = unescape;
 
-// dist/util.js
-import { createHash } from "node:crypto";
-import { randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
-function sha256(text) {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
-function shortHash(text, len = 8) {
-  return sha256(text).slice(0, len);
-}
-function newId(prefix) {
-  return `${prefix}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
-}
-function clamp(n, min, max) {
-  return Math.min(max, Math.max(min, n));
-}
-function extractJson(text) {
-  const trimmed = text.trim();
-  const direct = tryParse(trimmed);
-  if (direct !== void 0)
-    return direct;
-  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed);
-  if (fence?.[1]) {
-    const inner = tryParse(fence[1].trim());
-    if (inner !== void 0)
-      return inner;
-  }
-  for (const open2 of ["{", "["]) {
-    const start = trimmed.indexOf(open2);
-    if (start === -1)
-      continue;
-    let depth = 0;
-    let inStr = false;
-    let esc2 = false;
-    for (let i = start; i < trimmed.length; i++) {
-      const ch = trimmed[i];
-      if (esc2) {
-        esc2 = false;
-        continue;
-      }
-      if (ch === "\\") {
-        if (inStr)
-          esc2 = true;
-        continue;
-      }
-      if (ch === '"')
-        inStr = !inStr;
-      if (inStr)
-        continue;
-      if (ch === open2)
-        depth++;
-      else if (ch === (open2 === "{" ? "}" : "]")) {
-        depth--;
-        if (depth === 0) {
-          const candidate = trimmed.slice(start, i + 1);
-          const parsed = tryParse(candidate);
-          if (parsed !== void 0)
-            return parsed;
-          break;
-        }
-      }
-    }
-  }
-  return void 0;
-}
-function tryParse(s) {
-  if (!s)
-    return void 0;
-  try {
-    return JSON.parse(s);
-  } catch {
-    return void 0;
-  }
-}
-var Pool = class {
-  limit;
-  active = 0;
-  queue = [];
-  constructor(limit) {
-    this.limit = limit;
-  }
-  async run(task) {
-    if (this.active >= this.limit) {
-      await new Promise((resolve4) => this.queue.push(resolve4));
-    }
-    this.active++;
-    try {
-      return await task();
-    } finally {
-      this.active--;
-      const next = this.queue.shift();
-      if (next)
-        next();
-    }
-  }
-};
-var Deferred = class {
-  promise;
-  resolve;
-  reject;
-  settled = false;
-  constructor() {
-    this.promise = new Promise((resolve4, reject) => {
-      this.resolve = (v) => {
-        this.settled = true;
-        resolve4(v);
-      };
-      this.reject = (r) => {
-        this.settled = true;
-        reject(r);
-      };
-    });
-    this.promise.catch(() => {
-    });
-  }
-};
-function truncate(s, max) {
-  if (s.length <= max)
-    return s;
-  return `${s.slice(0, max)}\u2026[+${s.length - max} chars]`;
-}
-function killProcessTree(child) {
-  if (typeof child.pid === "number" && child.pid > 0 && process.platform === "win32") {
-    try {
-      const res = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      if (res.status === 0)
-        return;
-    } catch {
-    }
-  }
-  try {
-    child.kill("SIGKILL");
-  } catch {
-  }
-}
-
 // dist/world.js
 var WorldError = class extends Error {
   code;
@@ -233683,10 +233948,10 @@ var REALM_BOOTSTRAP = String.raw`
 
   globalThis.phase = (name) => wf.phase(name);
   globalThis.log = (...values) => wf.log(...values);
-  globalThis.report = (item, tag) => wf.report(pass(item), tag);
+  globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    return { ask: (prompt, typeName) => wrap(handle.ask(prompt, typeName)) };
+    return { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
   };
   globalThis.hole = (name, prompt, body) =>
     body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
@@ -233712,7 +233977,7 @@ var REALM_BOOTSTRAP = String.raw`
   };
   globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
   globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
-  globalThis.world = { run: (cmd, args, o) => wrap(wf.worldRun(cmd, pass(args), pass(o))) };
+  globalThis.world = { run: (cmd, args, o, phase) => wrap(wf.worldRun(cmd, pass(args), pass(o), phase)) };
   globalThis.files = {
     glob: (pattern) => wrap(wf.filesGlob(pattern)),
     read: (file, o) => wrap(wf.filesRead(file, pass(o))),
@@ -233753,6 +234018,8 @@ var WfRun = class _WfRun {
   mainPending = false;
   opSeq = 0;
   pendingOps = /* @__PURE__ */ new Map();
+  graphSource = "";
+  graphCache;
   askPool;
   agentNames = /* @__PURE__ */ new Set();
   anonCounter = 0;
@@ -234000,6 +234267,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           this.phaseNames.add(name);
         this.currentPhase = name;
         this.live(`phase: ${name}`);
+        this.notify();
       },
       log: (...values) => {
         const line = values.map((v) => typeof v === "string" ? v : stringify(v)).join(" ");
@@ -234024,7 +234292,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       artifactChart: (id, spec, o) => this.artifactChart(id, spec, o),
       runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
       argsValue: () => this.meta.args,
-      worldRun: (cmd, args, o) => this.worldRun(cmd, args ?? [], o),
+      worldRun: (cmd, args, o, phase) => this.worldRun(cmd, args ?? [], o, phase),
       filesGlob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result })),
       filesRead: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result })),
       filesGrep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result })),
@@ -234051,7 +234319,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     const modelId = typeof rawModel === "string" ? rawModel : rawModel && typeof rawModel === "object" && typeof rawModel.__wfModel === "string" ? rawModel.__wfModel : void 0;
     const askModel = () => modelId ?? this.meta.model ?? "";
     return {
-      ask: (prompt, typeName) => {
+      ask: (prompt, typeName, phaseName) => {
+        const phase = phaseName ?? this.currentPhase;
         if (typeof prompt !== "string" || prompt.length === 0) {
           return Promise.reject(new Error(`ask() needs a non-empty prompt`));
         }
@@ -234063,7 +234332,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             sessionId = cached2.sessionId;
           return Promise.resolve(cached2.result);
         }
-        this.attributeToPhase("asks");
+        this.attributeToPhase("asks", phase);
         const generation = this.execGeneration;
         return this.facadeOp(`ask ${agentName}#${seq}`, (resolve4, reject) => {
           void this.askPool.run(async () => {
@@ -234111,6 +234380,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                 this.journal.append({
                   k: "ask",
                   key,
+                  phase,
                   agent: agentName,
                   seq,
                   prompt,
@@ -234134,6 +234404,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
               this.journal.append({
                 k: "ask",
                 key,
+                phase,
                 agent: agentName,
                 seq,
                 prompt,
@@ -234152,7 +234423,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
               reject(errLike(err));
             }
           }).catch(() => void 0);
-        });
+        }, phase);
       }
     };
   }
@@ -234209,12 +234480,12 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.stop(`budget_exceeded (${spent}/${cap} tokens)`);
   }
   /** Attribute a dispatched ask/world.run to the phase marker seen last (approximate timeline). */
-  attributeToPhase(kind) {
-    if (!this.currentPhase)
+  attributeToPhase(kind, phase = this.currentPhase) {
+    if (!phase)
       return;
-    const stats = this.phaseStats.get(this.currentPhase) ?? { asks: 0, worldRuns: 0 };
+    const stats = this.phaseStats.get(phase) ?? { asks: 0, worldRuns: 0 };
     stats[kind]++;
-    this.phaseStats.set(this.currentPhase, stats);
+    this.phaseStats.set(phase, stats);
   }
   parkQuestion(key, agent, esc2) {
     const id = `dwfq-${newId("q")}`;
@@ -234312,7 +234583,8 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.channels.add(channel);
     return channel;
   }
-  worldRun(cmd, args, o) {
+  worldRun(cmd, args, o, phaseName) {
+    const phase = phaseName ?? this.currentPhase;
     const key = `w|${cmd}|${sha256(JSON.stringify(args))}|${o?.cwd ?? "."}`;
     const cached2 = this.lookup(key);
     if (cached2 && cached2.k === "run") {
@@ -234321,7 +234593,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         return Promise.reject(new WorldError(r.__error.code, r.__error.message));
       return Promise.resolve(cached2.result);
     }
-    this.attributeToPhase("worldRuns");
+    this.attributeToPhase("worldRuns", phase);
     const generation = this.execGeneration;
     return this.facadeOp(`world.run ${cmd}`, (resolve4, reject) => {
       runCommand(path6.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o).then((result) => {
@@ -234329,7 +234601,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
           resolve4(result);
           return;
         }
-        this.journal.append({ k: "run", key, cmd, args, result });
+        this.journal.append({ k: "run", key, phase, cmd, args, result });
         this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
         resolve4(result);
       }).catch((err) => {
@@ -234345,7 +234617,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         }
         reject(err);
       });
-    });
+    }, phase);
   }
   cachedRead(key, label, compute, toEntry) {
     const cached2 = this.lookup(key);
@@ -234372,19 +234644,22 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       }
     });
   }
-  facadeOp(label, run) {
+  facadeOp(label, run, phase) {
     const opId = ++this.opSeq;
     if (!this.executing || this.stopped) {
       return Promise.reject(new Error(`the run is no longer executing; ${label} was refused`));
     }
-    this.pendingOps.set(opId, { label });
+    this.pendingOps.set(opId, { label, phase });
+    this.notify();
     const promise = new Promise((resolve4, reject) => {
       run((v) => {
         this.pendingOps.delete(opId);
+        this.notify();
         resolve4(v);
         this.scheduleSettlementCheck();
       }, (e) => {
         this.pendingOps.delete(opId);
+        this.notify();
         reject(e);
         this.scheduleSettlementCheck();
       });
@@ -234528,8 +234803,27 @@ Your previous reply was not valid JSON for the required type. Reply again with O
         this.phaseNames.add(e.name);
       } else if (e.k === "warning") {
         this.warnings.add(e.message);
+      } else if ((e.k === "ask" || e.k === "run") && e.phase) {
+        this.attributeToPhase(e.k === "ask" ? "asks" : "worldRuns", e.phase);
       }
     }
+  }
+  graphSnapshot() {
+    const source = fs5.readFileSync(this.meta.scriptPath, "utf8");
+    if (!this.graphCache || this.graphSource !== source) {
+      this.graphSource = source;
+      this.graphCache = analyzePhases(source).graph;
+    }
+    const active = new Set([...this.pendingOps.values()].map((op) => op.phase));
+    const waiting = new Set([...this.holesPending.values()].map((h) => h.name));
+    return {
+      ...this.graphCache,
+      nodes: this.graphCache.nodes.map((n) => ({
+        ...n,
+        state: waiting.has(n.id) ? "waiting" : active.has(n.id) ? this.stopped ? "stopped" : "active" : this.phaseNames.has(n.id) ? "settled" : "pending",
+        ...this.phaseStats.get(n.id) ?? { asks: 0, worldRuns: 0 }
+      }))
+    };
   }
   snapshot() {
     const askEntries = this.journal.all().filter((e) => e.k === "ask");
@@ -234554,6 +234848,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       stopReason: this.meta.stopReason,
       createdAt: this.meta.createdAt,
       scriptPath: this.meta.scriptPath,
+      phaseGraph: this.graphSnapshot(),
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 } })),
       agents: [...agents.values()],

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { facadeSource, type FacadeMode } from "./facade.js";
+import { analyzePhases, type PhaseGraph } from "./graph.js";
 
 export interface Diagnostic {
   file: string;
@@ -22,6 +23,7 @@ export interface CompileResult {
   diagnostics: Diagnostic[];
   /** Phase names in source order (duplicates collapse — two markers with one name are one node). */
   phases: string[];
+  phaseGraph: PhaseGraph;
   /** Literal agent names (runtime-computed names are checked by the engine instead). */
   agentNames: string[];
   /** Literal world.run command names — the allowlist the user confirms. */
@@ -308,11 +310,16 @@ export function compileWorkflow(
     if (shape) typeShape[used] = shape;
   }
 
+  const phaseGraph = analyzePhases(source).graph;
+  if (mode === "run") for (const warning of phaseGraph.warnings) {
+    diagnostics.push({ file: scriptPath, line: warning.line, col: 1, category: "warning", message: warning.message });
+  }
   const errors = diagnostics.filter((d) => d.category === "error");
   return {
     ok: errors.length === 0,
     diagnostics,
     phases: [...new Set(phases)],
+    phaseGraph,
     agentNames: [...new Set(agentNames)],
     commands: [...new Set(commands)],
     holes,
