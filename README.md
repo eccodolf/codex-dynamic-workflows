@@ -204,12 +204,23 @@ the test gate only when `args.runTests` is true.
 Run these commands from the installed plugin folder.
 
 ```bash
+node dist/index.js check examples/review-changes.ts
 node dist/index.js list --project <absolute-path> --status completed --limit 25
 node dist/index.js status <run-id>
 node dist/index.js watch <run-id> --timeout-ms 30000
 node dist/index.js export <run-id> --format markdown
 node dist/index.js prune-logs --project <absolute-path> --before 2026-01-01
 ```
+
+`check PATH` resolves the path from your current directory and compiles the file
+offline. It prints a JSON summary and exits with status 1 on an input or compile
+error. It never starts Codex, runs commands from the script, or writes history,
+saved workflows or drafts. The input must be a regular file up to 1 MiB.
+
+For a ZCode `.dwf.ts` file, `check` skips the `/* zcode-workflow … */` metadata
+block and checks the TypeScript body against the Codex workflow API. Diagnostics
+retain the source file's line numbers. Metadata is ignored and any ZCode-only DSL
+calls require adaptation before the body can pass the check.
 
 Use `--after <nextCursor>` to page through matches, and `--saved-workflow-id`
 to see runs of a saved template. The monitor streams NDJSON. Exports omit agent

@@ -3443,7 +3443,7 @@ function isRef(value) {
 function cloneIssues(issues) {
   return issues.map((iss) => iss.path ? { ...iss, path: iss.path.slice() } : { ...iss });
 }
-function isRecursive(inst, stack, resolve11) {
+function isRecursive(inst, stack, resolve12) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -3453,7 +3453,7 @@ function isRecursive(inst, stack, resolve11) {
   let result = NONE;
   const check = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve11);
+      const answer = isRecursive(child, stack, resolve12);
       if (answer > result)
         result = answer;
     }
@@ -3464,7 +3464,7 @@ function isRecursive(inst, stack, resolve11) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve11) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -3528,7 +3528,7 @@ function isRecursive(inst, stack, resolve11) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve11 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -9249,7 +9249,7 @@ var init_protocol = __esm({
               return;
             }
             const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-            await new Promise((resolve11) => setTimeout(resolve11, pollInterval));
+            await new Promise((resolve12) => setTimeout(resolve12, pollInterval));
             options?.signal?.throwIfAborted();
           }
         } catch (error2) {
@@ -9266,7 +9266,7 @@ var init_protocol = __esm({
        */
       request(request, resultSchema, options) {
         const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-        return new Promise((resolve11, reject) => {
+        return new Promise((resolve12, reject) => {
           const earlyReject = (error2) => {
             reject(error2);
           };
@@ -9344,7 +9344,7 @@ var init_protocol = __esm({
               if (!parseResult.success) {
                 reject(parseResult.error);
               } else {
-                resolve11(parseResult.data);
+                resolve12(parseResult.data);
               }
             } catch (error2) {
               reject(error2);
@@ -9606,12 +9606,12 @@ var init_protocol = __esm({
           }
         } catch {
         }
-        return new Promise((resolve11, reject) => {
+        return new Promise((resolve12, reject) => {
           if (signal.aborted) {
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
             return;
           }
-          const timeoutId = setTimeout(resolve11, interval);
+          const timeoutId = setTimeout(resolve12, interval);
           signal.addEventListener("abort", () => {
             clearTimeout(timeoutId);
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -10064,11 +10064,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants4);
+          this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -10085,10 +10085,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants4);
+        this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -10149,8 +10149,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants4) {
-        this.code = optimizeExpr(this.code, names, constants4);
+      optimizeNames(names, constants5) {
+        this.code = optimizeExpr(this.code, names, constants5);
         return this;
       }
       get names() {
@@ -10179,12 +10179,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants4))
+          if (n.optimizeNames(names, constants5))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -10237,12 +10237,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
-        if (!(super.optimizeNames(names, constants4) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        if (!(super.optimizeNames(names, constants5) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants4);
+        this.condition = optimizeExpr(this.condition, names, constants5);
         return this;
       }
       get names() {
@@ -10265,10 +10265,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants4) {
-        if (!super.optimizeNames(names, constants4))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants4);
+        this.iteration = optimizeExpr(this.iteration, names, constants5);
         return this;
       }
       get names() {
@@ -10304,10 +10304,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants4) {
-        if (!super.optimizeNames(names, constants4))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants4);
+        this.iterable = optimizeExpr(this.iterable, names, constants5);
         return this;
       }
       get names() {
@@ -10349,11 +10349,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         var _a3, _b;
-        super.optimizeNames(names, constants4);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants4);
+        super.optimizeNames(names, constants5);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants5);
         return this;
       }
       get names() {
@@ -10654,7 +10654,7 @@ var require_codegen = __commonJS({
     function addExprNames(names, from) {
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
-    function optimizeExpr(expr, names, constants4) {
+    function optimizeExpr(expr, names, constants5) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -10669,14 +10669,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants4[n.str];
+        const c = constants5[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants4[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants5[c.str] !== void 0);
       }
     }
     function subtractNames(names, from) {
@@ -12638,7 +12638,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve11.call(this, root, ref);
+      let _sch = resolve12.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -12665,7 +12665,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve11(root, ref) {
+    function resolve12(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -13529,7 +13529,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve11(baseURI, relativeURI, options) {
+    function resolve12(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -13920,7 +13920,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize2,
-      resolve: resolve11,
+      resolve: resolve12,
       resolveComponent,
       equal,
       serialize,
@@ -14764,8 +14764,8 @@ var require_multipleOf = __commonJS({
         const { gen, data, schemaCode, it } = cxt;
         const prec = it.opts.multipleOfPrecision;
         const res = gen.let("res");
-        const invalid = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid}))`);
+        const invalid2 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid2}))`);
       }
     };
     exports.default = def;
@@ -25703,7 +25703,7 @@ ${lanes.join("\n")}
               return process.memoryUsage().heapUsed;
             },
             getFileSize(path23) {
-              const stat = statSync10(path23);
+              const stat = statSync11(path23);
               if (stat == null ? void 0 : stat.isFile()) {
                 return stat.size;
               }
@@ -25747,7 +25747,7 @@ ${lanes.join("\n")}
             }
           };
           return nodeSystem;
-          function statSync10(path23) {
+          function statSync11(path23) {
             try {
               return _fs.statSync(path23, statSyncOptions);
             } catch {
@@ -25806,7 +25806,7 @@ ${lanes.join("\n")}
               activeSession.post("Profiler.stop", (err, { profile }) => {
                 var _a3;
                 if (!err) {
-                  if ((_a3 = statSync10(profilePath)) == null ? void 0 : _a3.isDirectory()) {
+                  if ((_a3 = statSync11(profilePath)) == null ? void 0 : _a3.isDirectory()) {
                     profilePath = _path.join(profilePath, `${(/* @__PURE__ */ new Date()).toISOString().replace(/:/g, "-")}+P${process.pid}.cpuprofile`);
                   }
                   try {
@@ -25926,7 +25926,7 @@ ${lanes.join("\n")}
                 let stat;
                 if (typeof dirent === "string" || dirent.isSymbolicLink()) {
                   const name = combinePaths(path23, entry);
-                  stat = statSync10(name);
+                  stat = statSync11(name);
                   if (!stat) {
                     continue;
                   }
@@ -25950,7 +25950,7 @@ ${lanes.join("\n")}
             return matchFiles(path23, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
           }
           function fileSystemEntryExists(path23, entryKind) {
-            const stat = statSync10(path23);
+            const stat = statSync11(path23);
             if (!stat) {
               return false;
             }
@@ -25992,7 +25992,7 @@ ${lanes.join("\n")}
           }
           function getModifiedTime3(path23) {
             var _a3;
-            return (_a3 = statSync10(path23)) == null ? void 0 : _a3.mtime;
+            return (_a3 = statSync11(path23)) == null ? void 0 : _a3.mtime;
           }
           function setModifiedTime(path23, time3) {
             try {
@@ -140778,7 +140778,7 @@ ${lanes.join("\n")}
           }
         }
         function createImportCallExpressionAMD(arg, containsLexicalThis) {
-          const resolve11 = factory2.createUniqueName("resolve");
+          const resolve12 = factory2.createUniqueName("resolve");
           const reject = factory2.createUniqueName("reject");
           const parameters = [
             factory2.createParameterDeclaration(
@@ -140787,7 +140787,7 @@ ${lanes.join("\n")}
               /*dotDotDotToken*/
               void 0,
               /*name*/
-              resolve11
+              resolve12
             ),
             factory2.createParameterDeclaration(
               /*modifiers*/
@@ -140804,7 +140804,7 @@ ${lanes.join("\n")}
                 factory2.createIdentifier("require"),
                 /*typeArguments*/
                 void 0,
-                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve11, reject]
+                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve12, reject]
               )
             )
           ]);
@@ -227522,8 +227522,8 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         installPackage(options) {
           this.packageInstallId++;
           const request = { kind: "installPackage", ...options, id: this.packageInstallId };
-          const promise = new Promise((resolve11, reject) => {
-            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve11, reject });
+          const promise = new Promise((resolve12, reject) => {
+            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve12, reject });
           });
           this.installer.send(request);
           return promise;
@@ -228033,10 +228033,10 @@ var init_util2 = __esm({
       reject;
       settled = false;
       constructor() {
-        this.promise = new Promise((resolve11, reject) => {
+        this.promise = new Promise((resolve12, reject) => {
           this.resolve = (v) => {
             this.settled = true;
-            resolve11(v);
+            resolve12(v);
           };
           this.reject = (r) => {
             this.settled = true;
@@ -229756,12 +229756,12 @@ var require_isexe = __commonJS({
         if (typeof Promise !== "function") {
           throw new TypeError("callback not provided");
         }
-        return new Promise(function(resolve11, reject) {
+        return new Promise(function(resolve12, reject) {
           isexe(path23, options || {}, function(er, is) {
             if (er) {
               reject(er);
             } else {
-              resolve11(is);
+              resolve12(is);
             }
           });
         });
@@ -229827,27 +229827,27 @@ var require_which = __commonJS({
         opt = {};
       const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
       const found = [];
-      const step = (i) => new Promise((resolve11, reject) => {
+      const step = (i) => new Promise((resolve12, reject) => {
         if (i === pathEnv.length)
-          return opt.all && found.length ? resolve11(found) : reject(getNotFoundError(cmd));
+          return opt.all && found.length ? resolve12(found) : reject(getNotFoundError(cmd));
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
         const pCmd = path23.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
-        resolve11(subStep(p, i, 0));
+        resolve12(subStep(p, i, 0));
       });
-      const subStep = (p, i, ii) => new Promise((resolve11, reject) => {
+      const subStep = (p, i, ii) => new Promise((resolve12, reject) => {
         if (ii === pathExt.length)
-          return resolve11(step(i + 1));
+          return resolve12(step(i + 1));
         const ext2 = pathExt[ii];
         isexe(p + ext2, { pathExt: pathExtExe }, (er, is) => {
           if (!er && is) {
             if (opt.all)
               found.push(p + ext2);
             else
-              return resolve11(p + ext2);
+              return resolve12(p + ext2);
           }
-          return resolve11(subStep(p, i, ii + 1));
+          return resolve12(subStep(p, i, ii + 1));
         });
       });
       return cb ? step(0).then((res) => cb(null, res), cb) : step(0);
@@ -232930,7 +232930,7 @@ function effectiveRunOptions(opts = {}) {
 }
 function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
   const { timeoutMs, output: mode } = effectiveRunOptions(opts);
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const child = (0, import_cross_spawn.default)(cmd, args, { cwd, shell: false, windowsHide: true });
     onSpawn?.(child);
     let settled = false;
@@ -232984,7 +232984,7 @@ function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
       if (err)
         reject(err);
       else
-        resolve11(result);
+        resolve12(result);
     }
   });
 }
@@ -233607,7 +233607,7 @@ function isAskTimeout(err) {
 }
 async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
   const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const outFile = path7.join(fs6.mkdtempSync(path7.join(os.tmpdir(), "wf-ask-")), "last.txt");
     const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
     baseArgs.push("--json", "--skip-git-repo-check", ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
@@ -233718,7 +233718,7 @@ async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
         reject(failure2 ? new ModelTurnError(failure2) : new Error(problem));
         return;
       }
-      resolve11({
+      resolve12({
         runtime,
         text,
         sessionId: parser.sessionId,
@@ -234659,7 +234659,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             };
             if (!mightReplay)
               queue();
-            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve11, reject) => {
+            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve12, reject) => {
               void turns.run(async () => {
                 try {
                   if (generation !== this.execGeneration || this.stopped)
@@ -234674,7 +234674,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     if (cached2.sessionId)
                       sessionId = cached2.sessionId;
                     this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached2.model, tokens: cached2.tokens, cachedTokens: cached2.cachedTokens }, cached2.result);
-                    resolve11(await this.replayValue(cached2, () => cached2.result));
+                    resolve12(await this.replayValue(cached2, () => cached2.result));
                     this.notify();
                     return;
                   }
@@ -234705,7 +234705,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     first = await send(prompt);
                     text = first.text;
                     if (generation !== this.execGeneration) {
-                      resolve11(text);
+                      resolve12(text);
                       return;
                     }
                     sessionId = first.sessionId ?? sessionId;
@@ -234745,7 +234745,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
                     result = parsed.value;
                   }
                   if (generation !== this.execGeneration) {
-                    resolve11(result);
+                    resolve12(result);
                     return;
                   }
                   this.journal.append({
@@ -234767,7 +234767,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
                   this.notify();
                   this.live(`ask ${agentName}#${askSeq} settled${tokens ? ` (${tokens} tokens${cachedTokens ? `, ${cachedTokens} cached` : ""})` : ""}`);
                   this.enforceBudget();
-                  resolve11(result);
+                  resolve12(result);
                 } catch (err) {
                   if (generation === this.execGeneration) {
                     this.activity.transition(activityId, this.stopped ? "stopped" : "errored", "ask failed", { error: truncate(errLike(err).message, 1e3) });
@@ -235098,7 +235098,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
-        return this.facadeOp(`world.run ${cmd}`, (resolve11, reject) => {
+        return this.facadeOp(`world.run ${cmd}`, (resolve12, reject) => {
           let commandCwd;
           try {
             commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
@@ -235112,13 +235112,13 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             child.once("close", () => this.children.delete(child));
           }).then((result) => {
             if (generation !== this.execGeneration || this.stopped) {
-              resolve11(result);
+              resolve12(result);
               return;
             }
             this.journal.append({ k: "run", key, inputHash, phase, cmd, args, result });
             this.noteWorldState(inputHash, result.exitCode);
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
-            resolve11(result);
+            resolve12(result);
           }).catch((err) => {
             if (generation === this.execGeneration && !this.stopped && err instanceof WorldError) {
               this.journal.append({
@@ -235154,12 +235154,12 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           });
         }
         const generation = this.execGeneration;
-        return this.facadeOp(label, (resolve11, reject) => {
+        return this.facadeOp(label, (resolve12, reject) => {
           try {
             const result = compute();
             if (generation === this.execGeneration)
               this.journal.append({ ...toEntry(result), key: recordedKey });
-            resolve11(result);
+            resolve12(result);
           } catch (err) {
             const we = err;
             if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
@@ -235184,9 +235184,9 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           this.notify();
           this.scheduleSettlementCheck();
         };
-        const promise = new Promise((resolve11, reject) => {
+        const promise = new Promise((resolve12, reject) => {
           run((v) => {
-            resolve11(v);
+            resolve12(v);
             settled();
           }, (e) => {
             reject(e);
@@ -235222,7 +235222,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         });
       }
       artifactFile(id2, p, o) {
-        return this.facadeOp(`artifact.file ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.file ${id2}`, (resolve12, reject) => {
           try {
             const resolved = resolveInside(this.meta.workspace, p);
             if (!fs7.existsSync(resolved)) {
@@ -235230,33 +235230,33 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
               return;
             }
             this.recordArtifact({ k: "artifact", id: id2, kind: "file", path: p, title: o?.title, description: o?.description, primary: o?.primary, version: 0 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactMarkdown(id2, content, o) {
-        return this.facadeOp(`artifact.markdown ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.markdown ${id2}`, (resolve12, reject) => {
           try {
             const version3 = Number(this.artifacts.find((a) => a.id === id2)?.version ?? 0) + 1;
             const file = path8.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
             fs7.mkdirSync(path8.dirname(file), { recursive: true });
             fs7.writeFileSync(file, content, "utf8");
             this.recordArtifact({ k: "artifact", id: id2, kind: "markdown", path: file, title: o?.title, description: o?.description, primary: o?.primary, version: version3 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactChart(id2, spec, options) {
-        return this.facadeOp(`artifact.chart ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.chart ${id2}`, (resolve12, reject) => {
           try {
             const changed = this.dashboards.define(id2, spec, options);
             const previous = this.artifacts.find((a) => a.id === id2 && a.kind === "chart");
             if (!changed && previous) {
-              resolve11();
+              resolve12();
               return;
             }
             const version3 = Number(previous?.version ?? 0) + 1;
@@ -235266,7 +235266,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             fs7.writeFileSync(file, renderChart(chart), "utf8");
             this.journal.append({ k: "chart", id: id2, spec, options });
             this.recordArtifact({ k: "artifact", id: id2, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version: version3 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
@@ -235317,7 +235317,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         return this.journal.get(key) ?? (this.importedCache ??= Journal.loadImportedCache(this.dir)).get(key);
       }
       replayValue(entry, decode3) {
-        return this.facadeOp(`replay ${entry.k}`, (resolve11, reject) => {
+        return this.facadeOp(`replay ${entry.k}`, (resolve12, reject) => {
           this.importedReplayOrder ??= new Map([...this.importedCache?.keys() ?? []].map((key, index) => [key, index]));
           const localRank = this.journal.order(entry.key);
           const rank = localRank !== void 0 ? this.importedReplayOrder.size + localRank : this.importedReplayOrder.get(entry.key) ?? Number.MAX_SAFE_INTEGER;
@@ -235325,7 +235325,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             rank,
             deliver: () => {
               try {
-                resolve11(decode3());
+                resolve12(decode3());
               } catch (error2) {
                 reject(error2);
               }
@@ -235514,14 +235514,14 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         return this.activity.output(options);
       }
       waitChange(timeoutMs) {
-        return new Promise((resolve11) => {
+        return new Promise((resolve12) => {
           const changed = () => {
             clearTimeout(timer);
-            resolve11("change");
+            resolve12("change");
           };
           const timer = setTimeout(() => {
             this.events.removeListener("change", changed);
-            resolve11("timeout");
+            resolve12("timeout");
           }, timeoutMs);
           this.events.once("change", changed);
         });
@@ -235918,7 +235918,7 @@ var init_store = __esm({
       }
       list(scope) {
         const out = /* @__PURE__ */ new Map();
-        const invalid = [];
+        const invalid2 = [];
         const scopes = !scope || scope === "all" ? ["global", "project"] : [scope];
         for (const currentScope of scopes) {
           const dir = this.savedDir(currentScope);
@@ -235933,11 +235933,11 @@ var init_store = __esm({
               if (saved)
                 out.set(scope === "all" ? currentScope + "/" + saved.name : saved.name, saved);
             } catch (error2) {
-              invalid.push(file + ": " + error2.message);
+              invalid2.push(file + ": " + error2.message);
             }
           }
         }
-        return { workflows: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)), invalid };
+        return { workflows: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)), invalid: invalid2 };
       }
       get(name, scope, expected) {
         const scopes = scope ? [scope] : ["project", "global"];
@@ -237030,7 +237030,7 @@ function startPanel(environment) {
     if (!currentTemplate || !displayed)
       return;
     const args = [];
-    let invalid;
+    let invalid2;
     for (const [name2, { field: field2, arg }] of savedFields) {
       field2.removeAttribute("aria-invalid");
       const raw = field2.value ?? "";
@@ -237045,12 +237045,12 @@ function startPanel(environment) {
         args.push([name2, value]);
       } catch {
         field2.setAttribute("aria-invalid", "true");
-        invalid ??= { name: name2, field: field2 };
+        invalid2 ??= { name: name2, field: field2 };
       }
     }
-    if (invalid) {
-      text("saved-feedback", "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \xAB" + invalid.name + "\xBB.");
-      invalid.field.focus();
+    if (invalid2) {
+      text("saved-feedback", "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \xAB" + invalid2.name + "\xBB.");
+      invalid2.field.focus();
       return;
     }
     const { name, scope, id: id2, revision } = currentTemplate;
@@ -237542,7 +237542,7 @@ var init_viewer = __esm({
       start() {
         if (this.starting)
           return this.starting;
-        this.starting = new Promise((resolve11, reject) => {
+        this.starting = new Promise((resolve12, reject) => {
           const server2 = createServer((req, res) => this.handle(req, res));
           this.server = server2;
           server2.on("error", (err) => {
@@ -237557,7 +237557,7 @@ var init_viewer = __esm({
             }
             this.origin = `http://127.0.0.1:${address.port}`;
             server2.unref();
-            resolve11(this.origin);
+            resolve12(this.origin);
           });
         });
         return this.starting;
@@ -237875,7 +237875,7 @@ data: ${snapshot}
         this.server = void 0;
         this.starting = void 0;
         if (server2)
-          await new Promise((resolve11) => server2.close(() => resolve11()));
+          await new Promise((resolve12) => server2.close(() => resolve12()));
       }
     };
   }
@@ -240080,7 +240080,7 @@ var init_stdio2 = __esm({
         if (this._process) {
           throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
         }
-        return new Promise((resolve11, reject) => {
+        return new Promise((resolve12, reject) => {
           this._process = (0, import_cross_spawn3.default)(this._serverParams.command, this._serverParams.args ?? [], {
             // merge default env with server env because mcp server needs some env vars
             env: {
@@ -240097,7 +240097,7 @@ var init_stdio2 = __esm({
             this.onerror?.(error2);
           });
           this._process.on("spawn", () => {
-            resolve11();
+            resolve12();
           });
           this._process.on("close", (_code) => {
             this._process = void 0;
@@ -240162,22 +240162,22 @@ var init_stdio2 = __esm({
         if (this._process) {
           const processToClose = this._process;
           this._process = void 0;
-          const closePromise = new Promise((resolve11) => {
+          const closePromise = new Promise((resolve12) => {
             processToClose.once("close", () => {
-              resolve11();
+              resolve12();
             });
           });
           try {
             processToClose.stdin?.end();
           } catch {
           }
-          await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+          await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
           if (processToClose.exitCode === null) {
             try {
               processToClose.kill("SIGTERM");
             } catch {
             }
-            await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+            await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
           }
           if (processToClose.exitCode === null) {
             try {
@@ -240189,15 +240189,15 @@ var init_stdio2 = __esm({
         this._readBuffer.clear();
       }
       send(message) {
-        return new Promise((resolve11) => {
+        return new Promise((resolve12) => {
           if (!this._process?.stdin) {
             throw new Error("Not connected");
           }
           const json2 = serializeMessage(message);
           if (this._process.stdin.write(json2)) {
-            resolve11();
+            resolve12();
           } else {
-            this._process.stdin.once("drain", resolve11);
+            this._process.stdin.once("drain", resolve12);
           }
         });
       }
@@ -240902,6 +240902,90 @@ var init_remote = __esm({
   }
 });
 
+// dist/workflow-check.js
+var workflow_check_exports = {};
+__export(workflow_check_exports, {
+  checkWorkflow: () => checkWorkflow
+});
+import { closeSync as closeSync6, constants as constants4, fstatSync as fstatSync3, openSync as openSync7, readSync as readSync3, statSync as statSync10 } from "node:fs";
+import { resolve as resolve10 } from "node:path";
+function readWorkflow(file) {
+  const stats = statSync10(file);
+  if (!stats.isFile())
+    throw new Error("Expected a regular file.");
+  if (stats.size > MAX_WORKFLOW_BYTES)
+    throw new Error("Workflow source exceeds 1 MiB.");
+  const descriptor = openSync7(file, constants4.O_RDONLY | (constants4.O_NONBLOCK ?? 0));
+  try {
+    if (!fstatSync3(descriptor).isFile())
+      throw new Error("Expected a regular file.");
+    const buffer = Buffer.allocUnsafe(MAX_WORKFLOW_BYTES + 1);
+    let size = 0;
+    while (size < buffer.length) {
+      const count2 = readSync3(descriptor, buffer, size, buffer.length - size, null);
+      if (count2 === 0)
+        break;
+      size += count2;
+    }
+    if (size > MAX_WORKFLOW_BYTES)
+      throw new Error("Workflow source exceeds 1 MiB.");
+    return buffer.toString("utf8", 0, size);
+  } finally {
+    closeSync6(descriptor);
+  }
+}
+function invalid(file, format, message, line = 0) {
+  const diagnostic = { file, line, col: line === 0 ? 0 : 1, category: "error", message };
+  return { ok: false, file, format, diagnostics: [diagnostic] };
+}
+function checkWorkflow(input) {
+  const file = resolve10(input);
+  const format = file.toLowerCase().endsWith(".dwf.ts") ? "zcode-typescript-body" : "typescript";
+  let source;
+  try {
+    source = readWorkflow(file);
+  } catch (error2) {
+    return invalid(file, format, `Cannot read workflow file. ${error2.message}`);
+  }
+  if (format === "zcode-typescript-body") {
+    const lines = source.split("\n");
+    const start = lines.findIndex((line) => line.trim() !== "");
+    if (start < 0 || lines[start].trim() !== ZCODE_HEADER) {
+      return invalid(file, format, `Missing ZCode frontmatter. Expected ${ZCODE_HEADER} on the first nonblank line.`, Math.max(1, start + 1));
+    }
+    const end = lines.findIndex((line, index) => index > start && line.trim() === "*/");
+    if (end < 0)
+      return invalid(file, format, "Unterminated ZCode frontmatter. Close the metadata block with */ on its own line.", start + 1);
+    source = "\n".repeat(end + 1) + lines.slice(end + 1).join("\n");
+  }
+  try {
+    const result = compileWorkflow(file, source, "run");
+    return {
+      ok: result.ok,
+      file,
+      format,
+      diagnostics: result.diagnostics.map((diagnostic) => diagnostic.file === "/__wf_script__.ts" ? { ...diagnostic, file } : diagnostic),
+      phases: result.phases,
+      agents: result.agentNames,
+      commands: result.commands,
+      models: result.models,
+      holes: result.holes,
+      hint: !result.ok && format === "zcode-typescript-body" ? "Only the Codex-compatible TypeScript body is checked. Adapt unsupported ZCode DSL calls to the Codex workflow API." : void 0
+    };
+  } catch (error2) {
+    return invalid(file, format, `Cannot compile workflow. ${error2.message}`);
+  }
+}
+var MAX_WORKFLOW_BYTES, ZCODE_HEADER;
+var init_workflow_check = __esm({
+  "dist/workflow-check.js"() {
+    "use strict";
+    init_compiler();
+    MAX_WORKFLOW_BYTES = 1024 * 1024;
+    ZCODE_HEADER = "/* zcode-workflow";
+  }
+});
+
 // dist/history-cli.js
 var history_cli_exports = {};
 __export(history_cli_exports, {
@@ -240943,8 +241027,8 @@ function watchRecord(run) {
   };
 }
 function outputLine(record5) {
-  return new Promise((resolve11, reject) => {
-    process.stdout.write(record5 + "\n", (error2) => error2 ? reject(error2) : resolve11());
+  return new Promise((resolve12, reject) => {
+    process.stdout.write(record5 + "\n", (error2) => error2 ? reject(error2) : resolve12());
   });
 }
 async function watch(engine, id2, timeoutMs) {
@@ -240986,6 +241070,17 @@ async function historyCli(argv, workspace2, pluginRoot2) {
   }
   if (command === "help" || command === "--help" || args.includes("--help")) {
     console.log(USAGE2);
+    return;
+  }
+  if (command === "check") {
+    const { positionals: positionals2 } = parseArgs2({ args, allowPositionals: true });
+    if (positionals2.length !== 1 || !positionals2[0])
+      throw new Error("check requires exactly one PATH.");
+    const { checkWorkflow: checkWorkflow2 } = await Promise.resolve().then(() => (init_workflow_check(), workflow_check_exports));
+    const result = checkWorkflow2(positionals2[0]);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok)
+      process.exitCode = 1;
     return;
   }
   if (command === "schedule") {
@@ -241113,6 +241208,7 @@ var init_history_cli = __esm({
     init_tools();
     USAGE2 = [
       "Usage: codex-dynamic-workflows <command> [options]",
+      "  check PATH",
       "  list [--project PATH] [--name TEXT] [--status STATUS] [--saved-workflow-id ID] [--after CURSOR] [--limit N]",
       "  status RUN_ID [--project PATH]",
       "  watch RUN_ID [--project PATH] [--timeout-ms N]",
@@ -241786,12 +241882,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve11) => {
+    return new Promise((resolve12) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve11();
+        resolve12();
       } else {
-        this._stdout.once("drain", resolve11);
+        this._stdout.once("drain", resolve12);
       }
     });
   }
