@@ -449,8 +449,8 @@ async function workflowFillHole(ctx, args) {
 async function workflowAnswerQuestion(ctx, args) {
     const { engine } = ctx;
     const qid = String(args.question_id ?? "");
-    for (const run of engine.listRuns()) {
-        if (run.questionsPending.has(qid)) {
+    for (const run of engine.runs.values()) {
+        if (run.isLive() && run.questionsPending.has(qid)) {
             run.answerQuestion(qid, String(args.answer));
             return { text: json({ answered: qid, run_id: run.id, snapshot: run.snapshot() }) };
         }

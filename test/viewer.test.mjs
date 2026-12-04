@@ -104,6 +104,24 @@ test("agent output API is authenticated, read-only, cursor-paginated and never t
   assert.equal((await (await fetch(selected)).json()).events.length, 0);
 });
 
+test("refresh reads snapshots and public output updated by another engine", async () => {
+  const owner = new Engine(ws);
+  const shared = owner.createRun({ name: "external-view", script: "return 42;" });
+  const snapshot = api("/api/snapshot", { id: shared.id });
+  const output = api("/api/output", { id: shared.id });
+  assert.equal((await (await fetch(snapshot)).json()).status, "awaiting_confirmation");
+  assert.deepEqual((await (await fetch(output)).json()).events, []);
+
+  shared.journal.append({ k: "ask", key: "external-answer", agent: "worker", seq: 1, prompt: "task", result: "external result" });
+  await shared.startExecution();
+  shared.journal.close();
+
+  const refreshed = await (await fetch(snapshot)).json();
+  assert.equal(refreshed.status, "completed");
+  assert.equal(refreshed.result, 42);
+  assert.equal((await (await fetch(output)).json()).events[0].text, "external result");
+});
+
 test("SSE carries live projections and detaches listeners when the browser disconnects", async () => {
   const chartRun = ctx.engine.createRun({ name: "streaming-view", script: `
 await artifact.chart("perf", { x: { field: "round" }, y: { field: "ms" } });

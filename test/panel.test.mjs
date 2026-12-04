@@ -37,7 +37,10 @@ function mount(t,options={}){
   }
   const fetch=async(route)=>{
     const url=new URL(route,"http://127.0.0.1:49000");requests.push(url);
-    if(url.pathname==="/api/snapshot")return options.snapshotError?{ok:false,status:503,json:async()=>({error:options.snapshotError})}:{ok:true,json:async()=>structuredClone(state)};
+    if(url.pathname==="/api/snapshot"){
+      const response=await options.respondSnapshot?.(url);
+      return response??(options.snapshotError?{ok:false,status:503,json:async()=>({error:options.snapshotError})}:{ok:true,json:async()=>structuredClone(state)});
+    }
     assert.equal(url.pathname,"/api/output","the panel must not create execution or file-serving requests");
     if(options.respond){const response=await options.respond(url);if(response)return response;}
     const after=Number(url.searchParams.get("after")??0),ask=url.searchParams.get("ask"),limit=Number(url.searchParams.get("limit")??200);
@@ -102,6 +105,48 @@ test("agent selection, output filters, search and phase filtering operate on rea
   const hash=app.location.hash;app.click('nav a[href="#monitor-section"]');assert.equal(app.location.hash,hash);
 });
 
+test("agent state filters count requests within the current search and phase",async(t)=>{
+  const app=mount(t);await app.ready();
+  const state=structuredClone(app.state),[reader,checker,writer]=state.monitor.agents;
+  const failed="ask-"+"d".repeat(24),unknown="ask-"+"e".repeat(24);
+  const starting="ask-"+"f".repeat(24),retrying="ask-"+"0".repeat(24);
+  checker.state="waiting_question";
+  state.monitor.agents.push(
+    {...reader,id:failed,agent:"reader-error",state:"errored"},
+    {...reader,id:unknown,agent:"reader-unknown",state:"unknown"},
+    {...writer,id:starting,agent:"reader-start",state:"starting"},
+    {...reader,id:retrying,agent:"reader-retry",state:"retrying"},
+  );
+  app.emit(state);
+  const filter=app.document.querySelector("#agent-state-filter");
+  assert.ok(filter,"agents need a status filter");
+  const rows=()=>Array.from(app.document.querySelectorAll("#agents button[data-ask]"),(row)=>row.dataset.ask).sort();
+  const count=(value,expected)=>assert.match(filter.querySelector('option[value="'+value+'"]').textContent,new RegExp("\\b"+expected+"\\b"));
+  count("all",7);count("waiting_question",1);count("errored",1);count("active",4);
+  app.input("#agent-state-filter","waiting_question","change");assert.deepEqual(rows(),[B]);
+  app.input("#agent-state-filter","errored","change");assert.deepEqual(rows(),[failed]);
+  app.input("#agent-state-filter","active","change");assert.deepEqual(rows(),[A,C,starting,retrying].sort());
+  app.input("#agent-search","reader");
+  app.click('[data-phase="Work"]');await app.flush();
+  assert.deepEqual(rows(),[A,retrying].sort());
+  count("all",4);count("waiting_question",0);count("errored",1);count("active",2);
+});
+
+test("a selected agent exposes a jump that focuses the output heading",async(t)=>{
+  const app=mount(t);await app.ready();
+  const jump=app.document.getElementById("agent-output-link");
+  assert.ok(jump,"the agent list needs a jump to the output");
+  assert.equal(jump.hidden,true);
+  app.click('[data-ask="'+A+'"]');await app.flush();
+  assert.equal(jump.hidden,false);
+  assert.equal(jump.getAttribute("href"),"#output-title");
+  const heading=app.document.getElementById("output-title");
+  const focus=t.mock.method(heading,"focus");
+  app.click("#agent-output-link");
+  assert.equal(focus.mock.callCount(),1);
+  app.click("#all-agents");assert.equal(jump.hidden,true);
+});
+
 test("an in-flight output response cannot change the console while display is paused",async(t)=>{
   let release,requested=false;const gate=new Promise(resolve=>{release=resolve;});
   const late={id:5,askId:A,agent:"reader",seq:1,attempt:1,kind:"message",text:"late while paused"};
@@ -160,7 +205,7 @@ test("undefined reports and a zero workflow result remain renderable",async(t)=>
 });
 
 test("final results, untagged reports and artifact paths are visible as safe text without execution links",async(t)=>{
-  const state=snapshot();state.result={conclusion:"Workflow complete"};
+  const state=snapshot();state.status="completed";state.result={conclusion:"Workflow complete"};
   state.reports=[{item:{note:'<img src=x onerror="window.__unsafe=true">'}}];
   state.artifacts=[{id:"report",title:"Final report",kind:"file",path:"C:\\project\\report.html",primary:true,version:1}];
   const app=mount(t,{snapshot:state});await app.ready();
@@ -170,6 +215,51 @@ test("final results, untagged reports and artifact paths are visible as safe tex
   assert.equal(app.document.getElementById("reports").querySelector("img"),null);
   assert.equal(app.document.getElementById("artifacts").querySelector("a"),null);
   assert.equal(app.window.__unsafe,undefined);
+  const overview=app.document.getElementById("run-overview");
+  assert.ok(overview,"the workflow result belongs in the overview");
+  assert.match(overview.textContent,/Workflow complete/);
+  assert.match(overview.textContent,/Final report/);
+  assert.ok(overview.textContent.includes("C:\\project\\report.html"));
+  const failure=structuredClone(state);failure.status="errored";failure.error={message:"Workflow failed"};
+  app.emit(failure);
+  const error=overview.querySelector("#run-error");
+  assert.ok(error,"the workflow error belongs in the overview");
+  assert.equal(error.hidden,false);
+  assert.match(error.textContent,/Workflow failed/);
+});
+
+test("questions and continuation requests stay visible and copyable while the workflow runs",async(t)=>{
+  const state=snapshot();state.monitor.agents[1].state="waiting_question";
+  const question={id:"q-review-1",agent:"checker",question:"Which threshold should I use?\nKeep this second line."};
+  const hole={id:"hole-next-2",name:"Continue",prompt:"Review these inputs.\nSend the next decision."};
+  state.questions=[question];state.holes=[hole];
+  const app=mount(t,{snapshot:state});await app.ready();
+  const headings=app.document.querySelectorAll("#run-overview, #monitor-section");
+  assert.deepEqual(Array.from(headings,(section)=>section.id),["run-overview","monitor-section"]);
+  const pending=headings[0].querySelector("#pending-actions");
+  assert.ok(pending,"pending actions belong in the top overview");
+  assert.equal(pending.hidden,false);
+  assert.match(app.document.getElementById("run-status").textContent,/Выполняется/);
+  assert.equal(app.document.querySelector('[data-ask="'+A+'"]').dataset.state,"running");
+  assert.equal(app.document.querySelector('[data-ask="'+B+'"]').dataset.state,"waiting_question");
+  const buttons=Array.from(pending.querySelectorAll("button"));
+  for(const [label,id,message] of [
+    ["Скопировать вопрос для Codex",question.id,question.question],
+    ["Скопировать запрос для Codex",hole.id,hole.prompt],
+  ]){
+    const button=buttons.find((candidate)=>candidate.textContent.trim()===label);
+    assert.ok(button,label);button.click();await app.flush();
+    const copied=app.copied.at(-1);
+    const data=JSON.parse(copied.slice(copied.indexOf('\n\n')+2));
+    assert.equal(data.run_id,state.id);
+    assert.equal(data.action_id,id);
+    assert.equal(data.text,message);
+    assert.ok(!copied.includes(new URLSearchParams(app.location.hash.slice(1)).get("token")),"copied action must omit the viewer token");
+    assert.ok(Array.from(app.document.querySelectorAll('[role="status"]')).some((status)=>/скопирован/i.test(status.textContent)));
+  }
+  app.emit({...state,status:"stopped"});
+  assert.equal(pending.hidden,true,"questions from a stopped run are no longer actionable");
+  assert.equal(headings[0].hidden,true);
 });
 
 test("a late output response from an old selection cannot overwrite the newly selected agent",async(t)=>{
@@ -181,6 +271,34 @@ test("a late output response from an old selection cannot overwrite the newly se
   release();await app.flush();
   assert.match(app.document.getElementById("output").textContent,/checker final answer/);
   assert.ok(!app.document.getElementById("output").textContent.includes("Public progress"));
+});
+
+test("a missing selected request resets the console after display resumes",async(t)=>{
+  let release,requested=false;
+  const delayed=new Promise(resolve=>{release=resolve;});t.after(release);
+  const app=mount(t,{respond:async(url)=>{
+    if(url.searchParams.get("ask")===A&&url.searchParams.get("after")==="4"){
+      requested=true;await delayed;
+      return {ok:true,json:async()=>({events:[{...records()[0],id:5,text:"late output from removed request"}],nextCursor:5})};
+    }
+  }});
+  await app.ready();app.click('[data-ask="'+A+'"]');await app.flush();
+  const next=structuredClone(app.state);next.monitor.outputCursor=5;
+  app.output.push({...records()[3],id:5,text:"another agent is still running"});
+  app.emit(next);await waitFor(()=>requested);
+  app.click("#pause");
+  next.monitor.agents=next.monitor.agents.filter((agent)=>agent.id!==A);
+  app.emit(next);
+  assert.match(app.document.getElementById("output-title").textContent,/reader/);
+  app.click("#pause");await app.flush();
+  assert.equal(app.document.getElementById("all-agents").getAttribute("aria-pressed"),"true");
+  assert.equal(app.document.getElementById("agent-output-link").hidden,true);
+  assert.match(app.document.getElementById("output-title").textContent,/все агенты/);
+  assert.match(app.document.getElementById("output").textContent,/another agent is still running/);
+  assert.equal(app.requests.at(-1).searchParams.has("ask"),false);
+  assert.equal(app.requests.at(-1).searchParams.get("after"),"0");
+  release();await app.flush();
+  assert.doesNotMatch(app.document.getElementById("output").textContent,/late output from removed request/);
 });
 
 test("output failures retain the previous console and show an explicit retention warning",async(t)=>{
@@ -223,6 +341,23 @@ test("loop graph paths, keyboard selection and analysis warnings stay interactiv
   assert.equal(app.document.querySelector('#graph svg'),null);
 });
 
+test("a live graph update preserves keyboard focus on the same phase",async(t)=>{
+  const app=mount(t);await app.ready();
+  let focused;
+  t.mock.method(app.window.Element.prototype,"focus",function(){focused=this;});
+  Object.defineProperty(app.document,"activeElement",{get:()=>focused?.isConnected?focused:app.document.body});
+  const next=app.document.querySelector('[data-phase="Next"]');
+  next.focus();
+  const enter=new app.window.Event("keydown",{bubbles:true,cancelable:true});enter.key="Enter";
+  next.dispatchEvent(enter);
+  const state=structuredClone(app.state);state.phaseGraph.nodes[1].state="active";
+  app.emit(state);await app.flush();
+  const current=app.document.querySelector('[data-phase="Next"]');
+  assert.equal(current.classList.contains("active"),true);
+  assert.equal(current.classList.contains("selected"),true);
+  assert.ok(app.document.activeElement===current,"keyboard focus should stay on phase Next");
+});
+
 test("pagination drains output and explicitly bounds a large console instead of retaining it forever",async(t)=>{
   const output=Array.from({length:520},(_,i)=>({id:i+1,askId:A,agent:"reader",seq:1,attempt:1,kind:"message",text:"row-"+String(i+1).padStart(4,"0")+" "+"x".repeat(2200)}));
   const state=snapshot();state.monitor.outputCursor=520;
@@ -243,6 +378,42 @@ test("missing links, failed snapshots and malformed SSE preserve explicit errors
   assert.match(live.document.getElementById("notice-text").textContent,/Не удалось прочитать обновление/);
   live.click("#refresh");await live.flush();assert.equal(live.document.getElementById("notice").hidden,true);
   live.click('a.skip');assert.equal(live.document.getElementById('main').getAttribute('tabindex'),'-1');
+});
+
+test("rapid refresh clicks share one pending snapshot and leave one event stream",async(t)=>{
+  let delay=false,release;
+  const pending=new Promise(resolve=>{release=resolve;});t.after(release);
+  const app=mount(t,{respondSnapshot:()=>delay?pending:undefined});await app.ready();
+  delay=true;
+  const refresh=app.document.getElementById("refresh");
+  refresh.click();refresh.click();
+  const refreshRequests=app.requests.filter((url)=>url.pathname==="/api/snapshot");
+  release();await app.flush();
+  assert.equal(app.streams.filter((stream)=>!stream.closed).length,1,"only the new event stream should be open");
+  assert.equal(refreshRequests.length,2,"one startup snapshot and one manual refresh");
+});
+
+test("restoring a cached page reconnects and restarts the display clock without applying an old refresh",async(t)=>{
+  let delay=false,release;
+  const pending=new Promise(resolve=>{release=resolve;});t.after(release);
+  const app=mount(t,{respondSnapshot:()=>delay?pending:undefined});await app.ready();
+  app.click('[data-ask="'+A+'"]');await app.flush();
+  app.click("#pause");
+  delay=true;app.click("#refresh");
+  app.window.dispatchEvent(Object.assign(new app.window.Event("pagehide"),{persisted:true}));
+  delay=false;
+  app.window.dispatchEvent(Object.assign(new app.window.Event("pageshow"),{persisted:true}));
+  await app.flush();
+  assert.equal(app.streams.filter((stream)=>!stream.closed).length,1,"restored page should have an event stream");
+  app.emit({...app.state,name:"Restored workflow"});
+  release({ok:true,json:async()=>({...snapshot(),name:"Stale workflow"})});await app.flush();
+  assert.equal(app.streams.filter((stream)=>!stream.closed).length,1,"obsolete refresh must not open another stream");
+  assert.equal(app.document.getElementById("pause").getAttribute("aria-pressed"),"true");
+  assert.equal(app.document.getElementById("run-name").textContent,"Panel test");
+  app.click("#pause");
+  assert.equal(app.document.getElementById("run-name").textContent,"Restored workflow");
+  app.tick(60_000);
+  assert.match(app.document.getElementById("agent-detail").textContent,/длительность 1 мин 9 с/);
 });
 
 test("large results are visibly clipped, pending questions stay read-only and denied clipboard access is explained",async(t)=>{

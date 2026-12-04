@@ -139,6 +139,8 @@ const REALM_BOOTSTRAP = String.raw`
 `;
 
 const activeExecutions = new Set<WfRun>();
+const TERMINAL_STATUSES = new Set<RunStatus>(["completed", "errored", "superseded", "stopped"]);
+const RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
 function attributeUnhandledRejection(reason: unknown): void {
   // A raw promise the script created and never awaited: fail the run that owns it.
   for (const run of activeExecutions) {
@@ -165,6 +167,8 @@ export class WfRun {
   private compile: CompileResult | undefined;
   private runtimePromise: Promise<CodexRuntime> | undefined;
   private activity: ActivityStore;
+  private serializedMeta: string | undefined;
+  private readonly onStart: ((run: WfRun) => void) | undefined;
 
   private executing = false;
   private settled = false;
@@ -212,22 +216,25 @@ export class WfRun {
     meta: RunMeta;
     importedCache?: Map<string, CacheEntry>;
     readOnly?: boolean;
+    serializedMeta?: string;
+    onStart?: (run: WfRun) => void;
   }) {
     this.id = opts.meta.id;
     this.dir = opts.dir;
     this.readOnly = opts.readOnly ?? false;
     this.meta = opts.meta;
+    this.serializedMeta = opts.serializedMeta;
+    this.onStart = opts.onStart;
     this.askPool = new Pool(opts.meta.maxConcurrency);
-    this.journal = new Journal(opts.dir, this.readOnly);
+    this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === undefined);
     this.activity = new ActivityStore(opts.dir, this.readOnly);
     if (opts.importedCache) this.importedCache = opts.importedCache;
     this.rebuildLiveView();
     this.events.setMaxListeners(50);
   }
 
-  static load(dir: string, readOnly = false): WfRun {
-    const meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")) as RunMeta;
-    return new WfRun({ dir, meta, readOnly });
+  matchesStoredState(dir: string, serializedMeta: string): boolean {
+    return this.dir === dir && this.serializedMeta === serializedMeta && this.journal.isCurrent();
   }
 
   assertWritable(): void {
@@ -239,6 +246,7 @@ export class WfRun {
   async startExecution(): Promise<void> {
     this.assertWritable();
     if (this.executing) throw new Error(`run ${this.id} is already executing`);
+    this.onStart?.(this);
     this.executing = true;
     this.activity.beginExecution();
     this.runtimePromise = undefined;
@@ -246,7 +254,7 @@ export class WfRun {
     this.error = undefined;
     this.stopped = false;
     this.settled = false;
-    this.execGeneration++;
+    const generation = ++this.execGeneration;
     this.abandonedSignal = new Deferred<void>();
     this.mainPending = false;
     this.pendingOps.clear();
@@ -286,7 +294,7 @@ export class WfRun {
         ),
         this.abandonedSignal.promise.then(() => ({ settled: false as const })),
       ]);
-      if (!raced.settled) return; // finish() already recorded the outcome
+      if (!raced.settled || generation !== this.execGeneration) return; // finish() already recorded the outcome
       if ("error" in raced) this.failRun(serializeError(raced.error));
       else this.settleSuccess(raced.value);
     } catch (err) {
@@ -347,13 +355,13 @@ export class WfRun {
     this.killChildren();
     activeExecutions.delete(this);
     this.meta.status = status;
-    this.saveMeta();
     this.journal.append({ k: "outcome", result: this.result, error: this.error });
     this.journal.append({
       k: "status",
       status,
-      detail: status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
+      detail: status === "superseded" ? this.meta.supersededBy : status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
     });
+    this.saveMeta();
     this.live(
       status === "completed"
         ? `status: completed — ${truncate(stringify(this.result), 300)}`
@@ -369,7 +377,7 @@ export class WfRun {
 
   stop(reason: string): void {
     this.assertWritable();
-    if (["completed", "errored", "superseded", "stopped"].includes(this.meta.status)) return;
+    if (TERMINAL_STATUSES.has(this.meta.status)) return;
     this.stopped = true;
     this.meta.stopReason = reason;
     this.killChildren();
@@ -384,7 +392,9 @@ export class WfRun {
         ch.waiters = [];
       }
     }
-    if (!this.executing) {
+    if (this.meta.supersededBy) {
+      this.finish("superseded");
+    } else if (!this.executing) {
       this.finish("stopped");
     } else {
       // in-flight ops reject via killed children; if the main promise still cannot settle, force it
@@ -447,12 +457,9 @@ export class WfRun {
 
   supersede(successorId: string): void {
     this.assertWritable();
-    this.stop("superseded");
-    this.meta.status = "superseded";
     this.meta.supersededBy = successorId;
-    this.saveMeta();
-    this.journal.append({ k: "status", status: "superseded", detail: successorId });
-    this.notify();
+    if (TERMINAL_STATUSES.has(this.meta.status)) this.setStatus("superseded", successorId);
+    else this.stop("superseded");
   }
 
   // ------------------------------------------------------------------ sandbox
@@ -1084,17 +1091,19 @@ export class WfRun {
     this.children.clear();
   }
 
-  private setStatus(status: RunStatus): void {
+  private setStatus(status: RunStatus, detail?: string): void {
     this.meta.status = status;
     this.saveMeta();
-    this.journal.append({ k: "status", status });
+    this.journal.append({ k: "status", status, detail });
     this.live(`status: ${status}`);
     this.notify();
   }
 
   saveMeta(): void {
     this.assertWritable();
-    fs.writeFileSync(path.join(this.dir, "meta.json"), JSON.stringify(this.meta, null, 2), "utf8");
+    const serializedMeta = JSON.stringify(this.meta, null, 2);
+    fs.writeFileSync(path.join(this.dir, "meta.json"), serializedMeta, "utf8");
+    this.serializedMeta = serializedMeta;
   }
 
   notify(): void {
@@ -1280,6 +1289,12 @@ export interface EngineOptions {
   legacyRunDirs?: string[];
 }
 
+interface RunListEntry {
+  id: string;
+  meta: RunMeta;
+  readOnly: boolean;
+}
+
 export class Engine {
   readonly runs = new Map<string, WfRun>();
   private readonly legacyRunDirs: Set<string>;
@@ -1368,32 +1383,52 @@ export class Engine {
   }
 
   getRun(id: string): WfRun {
-    if (!/^wf-[a-z0-9]+-[a-z0-9]+$/.test(id)) throw new Error(`no workflow run "${id}": invalid run id`);
-    const live = this.runs.get(id);
-    if (live) return live;
-    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
+    if (!RUN_ID.test(id)) throw new Error(`no workflow run "${id}": invalid run id`);
+    const local = this.runs.get(id);
+    if (local?.isLive()) return local;
+    const runsDir = this.runsDir();
+    for (const root of [runsDir, ...this.legacyRunDirs]) {
       const dir = path.join(root, id);
-      if (!fs.existsSync(path.join(dir, "meta.json"))) continue;
-      const run = WfRun.load(dir, path.resolve(root) !== path.resolve(this.runsDir()));
-      this.runs.set(id, run);
-      return run;
+      const file = path.join(dir, "meta.json");
+      if (!fs.existsSync(file)) continue;
+      const serializedMeta = fs.readFileSync(file, "utf8");
+      if (local?.matchesStoredState(dir, serializedMeta)) return local;
+      const meta = JSON.parse(serializedMeta) as RunMeta;
+      local?.journal.close();
+      this.runs.delete(id);
+      return new WfRun({
+        dir, meta, serializedMeta,
+        readOnly: path.resolve(root) !== path.resolve(runsDir),
+        onStart: (run) => {
+          if (this.runs.get(id)?.isLive()) throw new Error(`run ${id} is already executing`);
+          this.runs.set(id, run);
+        },
+      });
     }
     throw new Error(`no workflow run "${id}" in the run store`);
   }
 
-  listRuns(): WfRun[] {
-    const out = new Map<string, WfRun>();
-    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
+  listRuns(): RunListEntry[] {
+    const out: RunListEntry[] = [];
+    const seen = new Set<string>();
+    const runsDir = this.runsDir();
+    for (const root of [runsDir, ...this.legacyRunDirs]) {
       if (!fs.existsSync(root)) continue;
+      const readOnly = path.resolve(root) !== path.resolve(runsDir);
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || out.has(entry.name)) continue;
+        const id = entry.name;
+        if (!entry.isDirectory() || !RUN_ID.test(id) || seen.has(id)) continue;
+        const file = path.join(root, id, "meta.json");
+        if (!fs.existsSync(file)) continue;
+        seen.add(id);
         try {
-          out.set(entry.name, this.getRun(entry.name));
+          const meta = JSON.parse(fs.readFileSync(file, "utf8")) as RunMeta;
+          if (typeof meta?.createdAt === "string") out.push({ id, meta, readOnly });
         } catch {
           // unreadable run dir: skip
         }
       }
     }
-    return [...out.values()].sort((a, b) => (a.meta.createdAt < b.meta.createdAt ? 1 : -1));
+    return out.sort((a, b) => (a.meta.createdAt < b.meta.createdAt ? 1 : -1));
   }
 }
