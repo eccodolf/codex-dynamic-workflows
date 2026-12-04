@@ -346,6 +346,21 @@ limit per MCP process (16 by default). Opt in to per-model adjustment with
 `CODEX_WF_ADAPT_CONCURRENCY=1` and set its starting bound with
 `CODEX_WF_MODEL_CONCURRENCY`.
 
+Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
+quota recovery for approved runs with `sandbox: "read-only"` and
+`world_commands: "deny"`. When Codex reports a usage limit, the server checks
+the account's Codex quota windows. If it can confirm a reset time and the
+run has token budget left, it saves the time. At least 60 seconds after the
+reset, the server checks that the same account can use its included quota
+again before resuming the run once from its journal. A restarted MCP server
+picks up pending runs with the same Codex home and launcher configuration
+while the setting is enabled.
+
+`workflow_status` shows `quotaResumeAt` in Unix milliseconds when a retry is
+scheduled. Call `workflow_stop` on the stopped run to cancel it, or
+`workflow_resume` to continue manually. Quota errors without a confirmed reset
+time leave the run stopped for manual recovery.
+
 ## The tool surface
 
 `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
