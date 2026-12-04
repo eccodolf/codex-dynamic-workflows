@@ -235210,16 +235210,16 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             return;
           if (this.pendingOps.size > 0 || this.questionsPending.size > 0)
             return;
+          if (this.holesPending.size > 0) {
+            this.finish("waiting_holes");
+            return;
+          }
           const stuck = [...this.channels.values()].find((c) => !c.closed && c.waiters.length > 0 && c.queue.length === 0);
           if (stuck) {
             this.failRun({
               name: "ChannelDeadlock",
               message: `channel "${stuck.name}" has a consumer waiting but nobody can send any more: close the channel in the producing stage's finally`
             });
-            return;
-          }
-          if (this.holesPending.size > 0) {
-            this.finish("waiting_holes");
           }
         });
       }
@@ -235446,6 +235446,18 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           }))
         };
       }
+      visibleQuestions(entries) {
+        if (this.isLive() || this.meta.status !== "running")
+          return this.questionsPending.values();
+        const pending = /* @__PURE__ */ new Map();
+        for (const entry of entries) {
+          if (entry.k === "question")
+            pending.set(entry.id, entry);
+          else if (entry.k === "question_answer")
+            pending.delete(entry.id);
+        }
+        return pending.values();
+      }
       snapshot() {
         const entries = this.journal.all();
         const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
@@ -235496,7 +235508,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           monitor: this.activity.snapshot(this.executing && !this.settled),
           replayedAsks: this.replayedAsks,
           holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2e3) })),
-          questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1e3) : void 0 })),
+          questions: [...this.visibleQuestions(entries)].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1e3) : void 0 })),
           log: this.logTail.slice(-30),
           reports: this.reports.slice(-20),
           artifacts: this.artifacts,
@@ -241093,7 +241105,7 @@ function watchRecord(run) {
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,
     pendingHoles: run.holesPending.size,
-    pendingQuestions: run.questionsPending.size,
+    pendingQuestions: snapshot.questions.length,
     outputCursor: snapshot.monitor?.outputCursor,
     stopReason: run.meta.stopReason?.slice(0, 256)
   };
