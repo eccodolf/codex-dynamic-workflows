@@ -6,6 +6,7 @@ import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource } from "./transform.js";
 import * as world from "./world.js";
 import { listCodexModels } from "./models.js";
+import { WorkflowViewer } from "./viewer.js";
 import { clamp, truncate } from "./util.js";
 
 export interface ToolDef {
@@ -62,6 +63,11 @@ export const TOOLS: ToolDef[] = [
       "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. " +
       "Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
     inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
+  },
+  {
+    name: "workflow_view",
+    description: "Open the read-only local viewer for a run: returns a private loopback link with its phase dependency graph, live report dashboards and progress. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
+    inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical).") }, required: ["run_id"], additionalProperties: false },
   },
   {
     name: "workflow_wait",
@@ -199,6 +205,7 @@ export const TOOLS: ToolDef[] = [
 export interface ToolContext {
   engine: Engine;
   store: Store;
+  viewer?: WorkflowViewer;
 }
 
 export async function callTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
@@ -215,6 +222,11 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
       }
       case "workflow_status":
         return { text: json(engine.getRun(reqRunId(args)).snapshot()) };
+      case "workflow_view": {
+        const runId = reqRunId(args);
+        ctx.viewer ??= new WorkflowViewer(engine);
+        return { text: json({ run_id: runId, url: await ctx.viewer.open(runId) }) };
+      }
       case "workflow_wait": {
         const run = engine.getRun(reqRunId(args));
         const timeoutMs = clamp(Number(args.timeout_ms ?? 120_000), 1000, 600_000);

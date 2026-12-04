@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Engine } from "./engine.js";
 import { Store } from "./store.js";
-import { TOOLS, callTool } from "./tools.js";
+import { TOOLS, callTool, type ToolContext } from "./tools.js";
 
 const workspace = path.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 
@@ -18,7 +18,8 @@ const server = new Server(
   { capabilities: { tools: {} } },
 );
 
-const ctx = { engine: new Engine(workspace), store: new Store(workspace) };
+const ctx: ToolContext = { engine: new Engine(workspace), store: new Store(workspace) };
+server.onclose = () => { void ctx.viewer?.close(); };
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 

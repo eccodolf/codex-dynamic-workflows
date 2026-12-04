@@ -35,6 +35,7 @@ test("the tool surface is complete", () => {
     "workflow_create",
     "workflow_start",
     "workflow_status",
+    "workflow_view",
     "workflow_wait",
     "workflow_stop",
     "workflow_resume",
