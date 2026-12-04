@@ -1,10 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vm from "node:vm";
+import { availableParallelism } from "node:os";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compiler.js";
-import { buildExecSource, spliceHoleFills } from "./transform.js";
+import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform.js";
+import { validateResult } from "./result-schema.js";
+import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
 import { Journal, type CacheEntry } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
 import { Dashboards, renderChart, type ChartSpec, type ChartOptions } from "./dashboards.js";
@@ -12,7 +16,9 @@ import { ActivityStore, askActivityId } from "./activity.js";
 import { prepareCodexRuntime, type CodexRuntime } from "./launcher.js";
 import * as world from "./world.js";
 import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
-import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate } from "./util.js";
+import { ModelTurnError, type ModelFailure } from "./model-failure.js";
+import { ModelSlots } from "./model-slots.js";
+import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate, writeFileAtomic } from "./util.js";
 
 export type RunStatus =
   | "awaiting_confirmation"
@@ -28,6 +34,16 @@ export interface RunMeta {
   name: string;
   status: RunStatus;
   createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  scriptDigest?: string;
+  savedWorkflow?: { id: string; revision: number; name: string; scope: "project" | "global" };
+  worldCommands?: "allow" | "deny";
+  workspaceFingerprint?: string | null;
+  modelFailure?: ModelFailure;
+  resumeCompletedModel?: string;
+  recomputeDefaultModel?: boolean;
+  logsPruned?: boolean;
   workspace: string;
   scriptPath: string;
   maxConcurrency: number;
@@ -39,6 +55,7 @@ export interface RunMeta {
   args: Record<string, unknown>;
   supersedes?: string;
   supersededBy?: string;
+  amendmentCandidate?: true;
   stopReason?: string;
 }
 
@@ -65,9 +82,9 @@ const REALM_BOOTSTRAP = String.raw`
   delete globalThis.__wf;
   const P = Promise;
   const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-  const wrap = (hostPromise) => {
+  const wrap = (hostPromise, receive = clone) => {
     const out = P.resolve(hostPromise).then(
-      (v) => clone(v),
+      receive,
       (e) => {
         throw new Error(String((e && e.message) || e));
       },
@@ -78,6 +95,11 @@ const REALM_BOOTSTRAP = String.raw`
     return out;
   };
   const pass = (v) => v; // realm values cross to the host by property reads, which are safe
+
+  Object.defineProperty(globalThis, "__wfCheckLoop", { value: () => {
+    const problem = wf.checkLoop();
+    if (problem !== undefined) throw new Error(problem);
+  }});
 
   globalThis.phase = (name) => wf.phase(name);
   globalThis.log = (...values) => wf.log(...values);
@@ -95,14 +117,25 @@ const REALM_BOOTSTRAP = String.raw`
     if (optionalMethod && method == null) return undefined;
     return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body) =>
-    body !== undefined ? (wf.phase?.(name), P.resolve().then(body)) : wrap(wf.hole(name, prompt));
+  globalThis.hole = (name, prompt, body, bindings) => {
+    if (body !== undefined) {
+      wf.phase?.(name);
+      return P.resolve().then(body);
+    }
+    return wrap(wf.hole(name, prompt, bindings), (resume) => {
+      wf.phase?.(name);
+      return resume();
+    });
+  };
   globalThis.future = (body) => P.resolve().then(body);
   globalThis.model = (key, table) => ({ __wfModel: table[key] });
   globalThis.channel = (name) => {
     const ch = wf.channel(name);
     return {
-      send: (item) => ch.send(pass(item)),
+      send: (item) => {
+        const problem = ch.send(pass(item));
+        if (problem !== undefined) throw new Error(problem);
+      },
       close: () => ch.close(),
       [Symbol.asyncIterator]: () => ({
         next: async () => {
@@ -119,13 +152,20 @@ const REALM_BOOTSTRAP = String.raw`
   };
   globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
   globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
-  globalThis.world = { run: (cmd, args, o, phase) => wrap(wf.worldRun(cmd, pass(args), pass(o), phase)) };
+  const deferWorld = (action) => wrap(P.resolve().then(action));
+  globalThis.world = { run: (cmd, args, o, phase, site) => deferWorld(() => wf.worldRun(cmd, pass(args), pass(o), phase, site)) };
   globalThis.files = {
-    glob: (pattern) => wrap(wf.filesGlob(pattern)),
-    read: (file, o) => wrap(wf.filesRead(file, pass(o))),
-    grep: (pattern, glob, o) => wrap(wf.filesGrep(pattern, glob, pass(o))),
+    glob: (pattern) => deferWorld(() => wf.filesGlob(pattern)),
+    read: (file, o) => deferWorld(() => wf.filesRead(file, pass(o))),
+    grep: (pattern, glob, o) => deferWorld(() => wf.filesGrep(pattern, glob, pass(o))),
+    grepMatches: (pattern, glob, o) => deferWorld(() => wf.filesGrepMatches(pattern, glob, pass(o))),
   };
-  globalThis.git = { changedFiles: (base) => wrap(wf.gitChanged(base)) };
+  globalThis.git = {
+    changedFiles: (base) => deferWorld(() => wf.gitChanged(base)),
+    status: () => deferWorld(() => wf.gitStatus()),
+    diff: (base) => deferWorld(() => wf.gitDiff(base)),
+    log: (o) => deferWorld(() => wf.gitLog(pass(o))),
+  };
 
   // determinism: no clock, no randomness
   globalThis.Date = undefined;
@@ -138,23 +178,92 @@ const REALM_BOOTSTRAP = String.raw`
 })();
 `;
 
-const activeExecutions = new Set<WfRun>();
+const onUnhandledWorkflowRejection = new AsyncLocalStorage<(reason: unknown) => void>();
 const TERMINAL_STATUSES = new Set<RunStatus>(["completed", "errored", "superseded", "stopped"]);
 const RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
-function attributeUnhandledRejection(reason: unknown): void {
-  // A raw promise the script created and never awaited: fail the run that owns it.
-  for (const run of activeExecutions) {
-    if (run.isLive()) {
-      run.failRun({ name: "UnhandledRejection", message: truncate(String(reason), 2000) });
-      return;
+const RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
+const AMEND_SUCCESSOR = "amend-successor";
+
+function committedAmendment(dir: string): { id: string; createdAt: string } | undefined {
+  const file = path.join(dir, AMEND_SUCCESSOR);
+  if (!fs.existsSync(file)) return;
+  const commit = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (typeof commit?.id !== "string" || !RUN_ID.test(commit.id) || typeof commit.createdAt !== "string") {
+    throw new Error(`Invalid amendment commit in ${dir}`);
+  }
+  return commit;
+}
+
+function loadRunMeta(dir: string, serializedMeta: string): RunMeta | undefined {
+  const meta = JSON.parse(serializedMeta) as RunMeta;
+  if (meta.amendmentCandidate) {
+    if (!meta.supersedes || !RUN_ID.test(meta.supersedes)) return;
+    const commit = committedAmendment(path.join(path.dirname(dir), meta.supersedes));
+    if (commit?.id !== meta.id) return;
+    delete meta.amendmentCandidate;
+  }
+  const successor = committedAmendment(dir);
+  if (successor) {
+    meta.supersededBy = successor.id;
+    meta.status = "superseded";
+    meta.finishedAt ??= successor.createdAt;
+  }
+  return meta;
+}
+
+export type ExecutionState = "local" | "other_session" | "interrupted" | "idle" | "unknown";
+
+export function executionState(dir: string, status: RunStatus, local: boolean, readOnly: boolean): ExecutionState {
+  if (local) return "local";
+  if (status !== "running" && status !== "waiting_holes") return "idle";
+  if (readOnly) return "unknown";
+  try {
+    let uncertain = false;
+    for (const entry of fs.readdirSync(dir)) {
+      const match = RUN_OWNER.exec(entry);
+      if (!match) continue;
+      try {
+        process.kill(Number(match[1]), 0);
+        return "other_session";
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EPERM") return "other_session";
+        if (code !== "ESRCH") uncertain = true;
+      }
     }
+    return uncertain ? "unknown" : "interrupted";
+  } catch {
+    return "unknown";
   }
 }
-process.on("unhandledRejection", attributeUnhandledRejection);
-/** Exposed for tests: fire the same attribution a raw vm rejection would. */
-export function __testUnhandledRejection(reason: unknown): void {
-  attributeUnhandledRejection(reason);
+
+function acquireRunOwner(dir: string, id: string): () => void {
+  const marker = `.${newId(`owner-${process.pid}`)}`;
+  const release = (): void => fs.rmSync(path.join(dir, marker), { force: true });
+  // Publish a unique marker before scanning. Contenders may both back off, but cannot both enter.
+  fs.writeFileSync(path.join(dir, marker), "", { flag: "wx", mode: 0o600 });
+  try {
+    for (const other of fs.readdirSync(dir)) {
+      const owner = RUN_OWNER.exec(other);
+      if (!owner || other === marker) continue;
+      try {
+        process.kill(Number(owner[1]), 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+          fs.rmSync(path.join(dir, other), { force: true });
+          continue;
+        }
+      }
+      throw new Error(`run ${id} is owned by another MCP session; retry after it releases the run`);
+    }
+    return release;
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
+
+process.on("unhandledRejection", (reason: unknown) => onUnhandledWorkflowRejection.getStore()?.(reason));
 
 export class WfRun {
   readonly events = new EventEmitter();
@@ -163,12 +272,16 @@ export class WfRun {
   readonly readOnly: boolean;
   meta: RunMeta;
   journal: Journal;
-  private importedCache = new Map<string, CacheEntry>();
+  private importedCache: Map<string, CacheEntry> | undefined;
+  private importedReplayOrder: Map<string, number> | undefined;
+  private replayQueue: { rank: number; deliver: () => void }[] = [];
   private compile: CompileResult | undefined;
   private runtimePromise: Promise<CodexRuntime> | undefined;
   private activity: ActivityStore;
   private serializedMeta: string | undefined;
   private readonly onStart: ((run: WfRun) => void) | undefined;
+  private releaseOwner: (() => void) | undefined;
+  private ownershipUsers = 0;
 
   private executing = false;
   private settled = false;
@@ -178,6 +291,8 @@ export class WfRun {
   private graphSource = "";
   private graphCache: PhaseGraph | undefined;
   private askPool: Pool;
+  private readonly sharedAskPool: Pool;
+  private readonly modelSlots?: ModelSlots;
   private agentNames = new Set<string>();
   private anonCounter = 0;
   private phaseSeq = 0;
@@ -190,11 +305,16 @@ export class WfRun {
   /** Bumped per execution: an op left over from a stopped execution never journals. */
   private execGeneration = 0;
   private phaseStats = new Map<string, { asks: number; worldRuns: number }>();
+  private worldOccurrences = new Map<string, number>();
+  private worldState = "";
   /** Resolved by finish(); lets startExecution give up on a main promise that can never settle. */
   private abandonedSignal = new Deferred<void>();
 
   // live view, rebuilt from the journal when loading a run from disk
   holesPending = new Map<string, { id: string; name: string; prompt: string }>();
+  private executionContext?: vm.Context;
+  private liveHoles = new Map<string, { bindings?: object; resume: Deferred<() => Promise<unknown>> }[]>();
+  private liveFillBodies = new Map<string, string>();
   questionsPending = new Map<string, Question & { key?: string; deferred: Deferred<string> }>();
   logTail: string[] = [];
   reports: { item: unknown; tag?: string }[] = [];
@@ -215,6 +335,8 @@ export class WfRun {
     dir: string;
     meta: RunMeta;
     importedCache?: Map<string, CacheEntry>;
+    sharedAskPool?: Pool;
+    modelSlots?: ModelSlots;
     readOnly?: boolean;
     serializedMeta?: string;
     onStart?: (run: WfRun) => void;
@@ -226,9 +348,11 @@ export class WfRun {
     this.serializedMeta = opts.serializedMeta;
     this.onStart = opts.onStart;
     this.askPool = new Pool(opts.meta.maxConcurrency);
+    this.sharedAskPool = opts.sharedAskPool ?? new Pool(opts.meta.maxConcurrency);
+    this.modelSlots = opts.modelSlots;
     this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === undefined);
     this.activity = new ActivityStore(opts.dir, this.readOnly);
-    if (opts.importedCache) this.importedCache = opts.importedCache;
+    this.importedCache = opts.importedCache;
     this.rebuildLiveView();
     this.events.setMaxListeners(50);
   }
@@ -241,50 +365,109 @@ export class WfRun {
     if (this.readOnly) throw new Error(`legacy run ${this.id} is read-only; it cannot be changed or resumed`);
   }
 
+  withOwnership<T>(action: () => T): T {
+    this.assertWritable();
+    if (!this.releaseOwner) {
+      const release = acquireRunOwner(this.dir, this.id);
+      try {
+        const stored = fs.readFileSync(path.join(this.dir, "meta.json"), "utf8");
+        const successor = committedAmendment(this.dir);
+        if (!this.matchesStoredState(this.dir, stored) || (successor && this.meta.supersededBy !== successor.id)) {
+          throw new Error(`run ${this.id} changed since it was read; retry the operation`);
+        }
+      } catch (error) {
+        release();
+        throw error;
+      }
+      this.releaseOwner = release;
+    }
+    this.ownershipUsers++;
+    try {
+      return action();
+    } finally {
+      this.ownershipUsers--;
+      this.releaseOwnerIfIdle();
+    }
+  }
+
+  private releaseOwnerIfIdle(): void {
+    if (!this.executing && this.ownershipUsers === 0 && this.releaseOwner) {
+      this.releaseOwner();
+      this.releaseOwner = undefined;
+    }
+  }
+
   // ---------------------------------------------------------------- lifecycle
 
   async startExecution(): Promise<void> {
-    this.assertWritable();
-    if (this.executing) throw new Error(`run ${this.id} is already executing`);
-    this.onStart?.(this);
+    return this.withOwnership(() => {
+      if (this.executing) throw new Error(`run ${this.id} is already executing`);
+      this.onStart?.(this);
+      return this.execute();
+    });
+  }
+
+  private async execute(): Promise<void> {
     this.executing = true;
-    this.activity.beginExecution();
-    this.runtimePromise = undefined;
-    this.result = undefined;
-    this.error = undefined;
-    this.stopped = false;
-    this.settled = false;
     const generation = ++this.execGeneration;
-    this.abandonedSignal = new Deferred<void>();
-    this.mainPending = false;
-    this.pendingOps.clear();
-    this.holesPending.clear();
-    this.questionsPending.clear();
-    this.channels.clear();
-    this.agentNames.clear();
-    this.currentPhase = "";
-    this.phaseStats = new Map<string, { asks: number; worldRuns: number }>();
-    this.anonCounter = 0;
-    this.phaseSeq = 0;
-    this.reportCounts.clear();
-    this.replayedAsks = 0;
-    activeExecutions.add(this);
-    this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
-    this.setStatus("running");
-
-    const source = fs.readFileSync(this.meta.scriptPath, "utf8");
-    const compiled = compileWorkflow(this.meta.scriptPath, source, "run");
-    this.compile = compiled;
-    if (!compiled.ok) {
-      this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
-      return;
-    }
-
-    const execJs = buildExecSource(source);
-    const context = this.buildSandbox();
+    let context: vm.Context | undefined;
     try {
+      this.activity.beginExecution();
+      this.runtimePromise = undefined;
+      this.result = undefined;
+      this.error = undefined;
+      this.stopped = false;
+      this.settled = false;
+      this.abandonedSignal = new Deferred<void>();
+      this.mainPending = false;
+      this.pendingOps.clear();
+      this.holesPending.clear();
+      this.liveHoles.clear();
+      this.liveFillBodies.clear();
+      this.questionsPending.clear();
+      this.channels.clear();
+      this.agentNames.clear();
+      this.currentPhase = "";
+      this.phaseStats = new Map<string, { asks: number; worldRuns: number }>();
+      this.worldOccurrences.clear();
+      this.worldState = "";
+      this.anonCounter = 0;
+      this.phaseSeq = 0;
+      this.reportCounts.clear();
+      this.replayedAsks = 0;
+      this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
+      this.meta.startedAt ??= new Date().toISOString();
+      this.meta.finishedAt = undefined;
+      this.meta.modelFailure = undefined;
+      this.setStatus("running");
+
+      const source = fs.readFileSync(this.meta.scriptPath, "utf8");
+      if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
+        this.failRun({ name: "ScriptChanged", message: "Workflow script changed since preparation. Prepare an amendment to apply the new source." });
+        return;
+      }
+      const compiled = compileWorkflow(this.meta.scriptPath, source, "run");
+      this.compile = compiled;
+      if (!compiled.ok) {
+        this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
+        return;
+      }
+
+      if (this.meta.worldCommands === "deny" && compiled.commands.length) {
+        this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
+        return;
+      }
+
+      const execJs = buildExecSource(source, compiled.holeBindings);
+      const sandbox = this.buildSandbox();
+      context = sandbox;
+      this.executionContext = sandbox;
       const script = new vm.Script(execJs, { filename: this.meta.scriptPath });
-      const main = script.runInContext(context) as Promise<unknown>;
+      const onUnhandled = (reason: unknown): void => {
+        if (generation !== this.execGeneration || !this.isLive()) return;
+        this.failRun({ name: "UnhandledRejection", message: truncate(serializeError(reason).message, 2000) });
+      };
+      const main = onUnhandledWorkflowRejection.run(onUnhandled, () => script.runInContext(sandbox, { timeout: WORKFLOW_SYNC_TIMEOUT_MS })) as Promise<unknown>;
       this.mainPending = true;
       main.catch(() => undefined); // post-abandonment rejections must not kill the host
       const raced = await Promise.race([
@@ -298,7 +481,13 @@ export class WfRun {
       if ("error" in raced) this.failRun(serializeError(raced.error));
       else this.settleSuccess(raced.value);
     } catch (err) {
-      this.failRun(serializeError(err));
+      if (generation === this.execGeneration) this.failRun(serializeError(err));
+    } finally {
+      if (context && this.executionContext === context) {
+        this.executionContext = undefined;
+        this.liveHoles.clear();
+        this.liveFillBodies.clear();
+      }
     }
   }
 
@@ -324,59 +513,75 @@ export class WfRun {
       });
       return;
     }
-    if (this.holesPending.size > 0) {
-      this.result = result;
-      this.finish("waiting_holes");
+    try {
+      if (result !== undefined) {
+        const encoded = JSON.stringify(result);
+        if (encoded === undefined) throw new TypeError("Unsupported top-level return type");
+        this.result = JSON.parse(encoded);
+      }
+    } catch (error) {
+      this.failRun({
+        name: "ResultNotSerializable",
+        message: `The workflow return value must be JSON serializable. ${serializeError(error).message}`,
+      });
       return;
     }
-    this.result = result;
-    this.finish("completed");
+    this.finish(this.holesPending.size > 0 ? "waiting_holes" : "completed");
   }
 
   failRun(error: unknown): void {
-    this.assertWritable();
-    this.mainPending = false;
-    if (this.stopped) {
-      this.finish("stopped");
-      return;
-    }
-    this.error = error;
-    this.finish("errored");
+    this.withOwnership(() => {
+      this.mainPending = false;
+      if (this.stopped) {
+        this.finish("stopped");
+        return;
+      }
+      this.error = error;
+      this.finish("errored");
+    });
   }
 
   private finish(status: RunStatus): void {
+    const abandoned = this.abandonedSignal;
     this.executing = false;
     this.settled = true;
     // nothing from this execution may settle into the journal anymore — an orphaned
     // codex process can still resolve its ask after a stop, and the resumed execution
     // must re-dispatch it instead of replaying a late write
     this.execGeneration++;
-    this.activity.finishPending("stopped", `run ${status}`);
-    this.killChildren();
-    activeExecutions.delete(this);
-    this.meta.status = status;
-    this.journal.append({ k: "outcome", result: this.result, error: this.error });
-    this.journal.append({
-      k: "status",
-      status,
-      detail: status === "superseded" ? this.meta.supersededBy : status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
-    });
-    this.saveMeta();
-    this.live(
-      status === "completed"
-        ? `status: completed — ${truncate(stringify(this.result), 300)}`
-        : status === "errored"
-          ? `status: errored — ${truncate(stringify(this.error), 300)}`
-          : `status: ${status}${this.meta.stopReason ? ` (${this.meta.stopReason})` : ""}`,
-    );
-    this.abandonedSignal.resolve();
+    try {
+      this.activity.finishPending("stopped", `run ${status}`);
+      this.killChildren();
+      this.meta.status = status;
+      if (status !== "waiting_holes") this.meta.finishedAt = new Date().toISOString();
+      this.journal.append({ k: "outcome", result: this.result, error: this.error });
+      this.journal.append({
+        k: "status",
+        status,
+        detail: status === "superseded" ? this.meta.supersededBy : status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
+      });
+      this.saveMeta();
+      this.live(
+        status === "completed"
+          ? `status: completed — ${truncate(stringify(this.result), 300)}`
+          : status === "errored"
+            ? `status: errored — ${truncate(stringify(this.error), 300)}`
+            : `status: ${status}${this.meta.stopReason ? ` (${this.meta.stopReason})` : ""}`,
+      );
+    } finally {
+      abandoned.resolve();
+      this.releaseOwnerIfIdle();
+    }
     this.notify();
   }
 
   stopped = false;
 
   stop(reason: string): void {
-    this.assertWritable();
+    this.withOwnership(() => this.stopOwned(reason));
+  }
+
+  private stopOwned(reason: string): void {
     if (TERMINAL_STATUSES.has(this.meta.status)) return;
     this.stopped = true;
     this.meta.stopReason = reason;
@@ -405,61 +610,146 @@ export class WfRun {
   }
 
   resume(): void {
-    this.assertWritable();
-    if (this.executing) throw new Error(`run ${this.id} is executing in this process`);
-    // "running" here means the process that owned it exited (interrupted): that is resumable
-    if (this.meta.status !== "stopped" && this.meta.status !== "running") {
-      throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
-    }
-    this.stopped = false;
-    this.meta.stopReason = undefined;
-    void this.startExecution();
+    this.withOwnership(() => {
+      if (this.executing) throw new Error(`run ${this.id} is executing in this process`);
+      if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
+        throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
+      }
+      this.stopped = false;
+      this.meta.stopReason = undefined;
+      void this.startExecution();
+    });
   }
 
-  fillHole(holeName: string, fillText: string): { ok: true; restarted: boolean } | { ok: false; diagnostics: string } {
-    this.assertWritable();
+  setMaxConcurrency(limit: number): void {
+    this.withOwnership(() => {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 64) throw new Error("max_concurrency must be an integer from 1 to 64");
+      if (this.meta.status === "completed" || this.meta.status === "errored") {
+        throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
+      }
+      const previous = this.meta.maxConcurrency;
+      this.meta.maxConcurrency = limit;
+      try {
+        this.saveMeta();
+      } catch (error) {
+        this.meta.maxConcurrency = previous;
+        throw error;
+      }
+      this.askPool.resize(limit);
+      this.notify();
+    });
+  }
+
+  fillHole(
+    holeName: string, fillText: string, prepared?: { beforeDigest: string; source: string },
+  ): { ok: true; restarted: boolean } | { ok: false; diagnostics: string } {
+    return this.withOwnership(() => this.fillOwnedHole(holeName, fillText, prepared));
+  }
+
+  private fillOwnedHole(
+    holeName: string, fillText: string, prepared?: { beforeDigest: string; source: string },
+  ): { ok: true; restarted: boolean } | { ok: false; diagnostics: string } {
     if (!this.holesPending.size && !this.journal.all().some((e) => e.k === "hole_open")) {
       throw new Error(`run ${this.id} has no holes to fill`);
     }
-    const source = fs.readFileSync(this.meta.scriptPath, "utf8");
+    const scriptPath = this.meta.scriptPath;
+    const source = fs.readFileSync(scriptPath, "utf8");
+    const beforeDigest = sha256(source);
+    const drift = { ok: false as const, diagnostics: "Workflow source changed before the hole fill could be applied. Prepare the fill again." };
+    if ((prepared && prepared.beforeDigest !== beforeDigest) ||
+        (this.meta.scriptDigest && this.meta.scriptDigest !== beforeDigest)) return drift;
     const { source: splicedSource, spliced } = spliceHoleFills(source, { [holeName]: fillText });
     if (!spliced.includes(holeName)) {
       return { ok: false, diagnostics: `no unfilled hole named "${holeName}" in this run's script` };
     }
-    const compiled = compileWorkflow(this.meta.scriptPath, splicedSource, "run");
+    if (prepared && prepared.source !== splicedSource) return drift;
+    const nextSource = prepared?.source ?? splicedSource;
+    const compiled = compileWorkflow(scriptPath, nextSource, "run");
     if (!compiled.ok) {
       return { ok: false, diagnostics: formatDiagnostics(compiled.diagnostics) };
     }
-    fs.writeFileSync(this.meta.scriptPath, splicedSource, "utf8");
-    this.journal.append({ k: "hole_filled", id: `hole#${shortHash(holeName)}`, name: holeName });
-    this.live(`hole "${holeName}" filled; replaying from the journal`);
-    this.holesPending.clear();
+    const id = `hole#${shortHash(holeName)}`;
+    const context = this.executionContext;
+    const parked = this.liveHoles.get(id);
+    let liveFill: { body: string; release: Array<() => void> } | undefined;
+    if (this.executing && context && parked?.length && parked.every((hole) => hole.bindings !== undefined)) {
+      const body = buildLiveHoleBody(source, nextSource, holeName, compiled.holeBindings);
+      if (body) {
+        try {
+          const release = parked.map(({ bindings, resume }) => {
+            const continuation = this.compileHoleBody(body, context, bindings!);
+            return () => resume.resolve(continuation);
+          });
+          liveFill = { body, release };
+        } catch {
+          // A body that cannot run with a captured environment is replayed from source.
+        }
+      }
+    }
+
+    if (sha256(fs.readFileSync(scriptPath, "utf8")) !== beforeDigest) return drift;
+    const afterDigest = sha256(nextSource);
+    this.journal.append({ k: "hole_fill_started", id, name: holeName, beforeDigest, afterDigest });
+    writeFileAtomic(scriptPath, nextSource);
+    try {
+      this.journal.append({ k: "hole_filled", id, name: holeName });
+    } catch (error) {
+      try {
+        writeFileAtomic(scriptPath, source);
+      } catch (rollbackError) {
+        throw new AggregateError([error, rollbackError], "Could not commit or roll back the workflow hole fill.");
+      }
+      throw error;
+    }
+    this.meta.scriptDigest = afterDigest;
+    this.saveMeta();
+    this.holesPending.delete(id);
+    if (liveFill) {
+      this.compile = compiled;
+      this.liveHoles.delete(id);
+      this.liveFillBodies.set(id, liveFill.body);
+      this.live(`hole "${holeName}" filled in the running workflow`);
+      for (const release of liveFill.release) release();
+      this.notify();
+      return { ok: true, restarted: false };
+    }
     if (this.meta.status === "stopped") return { ok: true, restarted: false };
-    // abandon the parked execution and replay: settled steps come from the journal at no cost
-    this.stopped = true;
-    this.killChildren();
+    this.live(`hole "${holeName}" filled; replaying from the journal`);
+    if (this.executing) this.finish("waiting_holes");
     void this.startExecution();
     return { ok: true, restarted: true };
   }
 
+  private compileHoleBody(body: string, context: vm.Context, bindings: object): () => Promise<unknown> {
+    // Only the typechecked workflow body is compiled. The continuation
+    // and its lexical accessors belong to the same realm as the parked workflow.
+    return vm.compileFunction(body, [], {
+      filename: this.meta.scriptPath,
+      parsingContext: context,
+      contextExtensions: [bindings],
+    }) as () => Promise<unknown>;
+  }
+
   answerQuestion(questionId: string, answer: string): void {
-    this.assertWritable();
-    const q = this.questionsPending.get(questionId);
-    if (!q) {
-      throw new Error(`no pending question "${questionId}" in run ${this.id}`);
-    }
-    this.questionsPending.delete(questionId);
-    this.journal.append({ k: "question_answer", id: questionId, answer });
-    this.live(`answer to ${questionId}: ${truncate(answer, 300)}`);
-    q.deferred.resolve(answer);
-    this.notify();
+    this.withOwnership(() => {
+      const q = this.questionsPending.get(questionId);
+      if (!q) {
+        throw new Error(`no pending question "${questionId}" in run ${this.id}`);
+      }
+      this.questionsPending.delete(questionId);
+      this.journal.append({ k: "question_answer", id: questionId, answer });
+      this.live(`answer to ${questionId}: ${truncate(answer, 300)}`);
+      q.deferred.resolve(answer);
+      this.notify();
+    });
   }
 
   supersede(successorId: string): void {
-    this.assertWritable();
-    this.meta.supersededBy = successorId;
-    if (TERMINAL_STATUSES.has(this.meta.status)) this.setStatus("superseded", successorId);
-    else this.stop("superseded");
+    this.withOwnership(() => {
+      this.meta.supersededBy = successorId;
+      if (TERMINAL_STATUSES.has(this.meta.status)) this.setStatus("superseded", successorId);
+      else this.stopOwned("superseded");
+    });
   }
 
   // ------------------------------------------------------------------ sandbox
@@ -472,7 +762,8 @@ export class WfRun {
    * the bridge from the global.
    */
   private buildBridge(): Record<string, unknown> {
-    return {
+    const generation = this.execGeneration;
+    const bridge: Record<string, (...args: never[]) => unknown> = {
       phase: (name: string) => {
         this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
         if (this.phaseNames.size < 200) this.phaseNames.add(name);
@@ -489,7 +780,7 @@ export class WfRun {
       },
       report: (item: unknown, tag?: string, site?: string) => this.recordReport(item, tag, site),
       agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown } | undefined),
-      hole: (name: string, prompt: string) => this.makeHole(name, prompt, undefined),
+      hole: (name: string, prompt: string, bindings?: object) => this.makeHole(name, prompt, bindings),
       channel: (name: string) => this.makeChannel(name),
       artifactFile: (id: string, p: string, o?: { title?: string; description?: string; primary?: boolean }) =>
         this.artifactFile(id, p, o),
@@ -499,8 +790,8 @@ export class WfRun {
         this.artifactChart(id, spec as ChartSpec, o),
       runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
       argsValue: () => this.meta.args,
-      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }, phase?: string) =>
-        this.worldRun(cmd, (args ?? []) as string[], o, phase),
+      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }, phase?: string, site?: string) =>
+        this.worldRun(cmd, (args ?? []) as string[], o, phase, site),
       filesGlob: (pattern: string) =>
         this.cachedRead(
           `f|glob|${pattern}`,
@@ -522,6 +813,11 @@ export class WfRun {
           () => world.grepFiles(this.meta.workspace, pattern, glob, o?.maxResults),
           (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result: result as string[] }),
         ),
+      filesGrepMatches: (pattern: string, glob: string, o?: { maxResults?: number }) =>
+        this.inspect("files.grepMatches", [pattern, glob, o?.maxResults], () => world.grepMatches(this.meta.workspace, pattern, glob, o?.maxResults)),
+      gitStatus: () => this.inspect("git.status", [], () => world.gitStatus(this.meta.workspace)),
+      gitDiff: (base?: string) => this.inspect("git.diff", [base], () => world.gitDiff(this.meta.workspace, base)),
+      gitLog: (o?: { limit?: number }) => this.inspect("git.log", [o?.limit], () => world.gitLog(this.meta.workspace, o?.limit)),
       gitChanged: (base?: string) =>
         this.cachedRead(
           `g|git|${base ?? ""}`,
@@ -530,6 +826,10 @@ export class WfRun {
           (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result: result as string[] }),
         ),
     };
+    // Code resumed by an abandoned promise must not use a newer execution's state.
+    return Object.fromEntries(Object.entries(bridge).map(([name, call]) => [name, (...args: never[]) => {
+      if (generation === this.execGeneration) return call(...args);
+    }]));
   }
 
   private buildSandbox(): vm.Context {
@@ -538,7 +838,7 @@ export class WfRun {
 
   private makeAgent(
     name: string | undefined,
-    opts: { system?: string; model?: unknown; budget?: { webSearch?: number } } | undefined,
+    opts: { system?: string; model?: unknown } | undefined,
   ): { ask: (prompt: string, typeName?: string, phaseName?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
@@ -551,6 +851,10 @@ export class WfRun {
       agentName = `@${++this.anonCounter}`;
     }
     let seq = 0;
+    let prefix = "";
+    let reuseLegacyPrefix = true;
+    let reuseImportedPrefix = true;
+    const turns = new Pool(1);
     let sessionId: string | undefined;
     // a literal id or a ModelRef from model(key, table); undefined means the run default
     const rawModel = opts?.model;
@@ -561,33 +865,71 @@ export class WfRun {
           ? (rawModel as { __wfModel: string }).__wfModel
           : undefined;
     const askModel = (): string => modelId ?? this.meta.model ?? "";
+    const generation = this.execGeneration;
     return {
       ask: (prompt: string, typeName?: string, phaseName?: string) => {
+        if (generation !== this.execGeneration) return Promise.resolve(undefined);
         const phase = phaseName ?? this.currentPhase;
         if (typeof prompt !== "string" || prompt.length === 0) {
           return Promise.reject(new Error(`ask() needs a non-empty prompt`));
         }
+        const contract = typeName === undefined ? undefined : this.compile?.resultSchemas[typeName];
+        if (typeName && !contract) return Promise.reject(new Error(`ask<${typeName}> has no compiled result contract.`));
+        const rawReply = typeName === "string" || typeName === "unknown";
         const askSeq = ++seq;
-        const key = `a|${agentName}|${askSeq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", askModel(), typeName ?? ""]))}`;
-        const activityId = askActivityId(key);
-        const cached = this.lookup(key);
-        if (cached && cached.k === "ask") {
-          this.replayedAsks++;
-          if (cached.sessionId) sessionId = cached.sessionId;
-          this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
-          return Promise.resolve(cached.result);
-        }
+        prefix = sha256(JSON.stringify([
+          prefix, prompt, opts?.system ?? "", modelId ?? "", typeName ?? "", contract?.digest ?? "",
+          ...(this.worldState ? [this.worldState] : []),
+        ]));
+        const keyForModel = (model: string): string => `a2|${agentName}|${askSeq}|${sha256(JSON.stringify([prefix, model]))}`;
+        const legacyKeyForModel = (model: string): string => `a|${agentName}|${askSeq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", model, typeName ?? ""]))}`;
+        const key = keyForModel(askModel());
+        const legacyKey = legacyKeyForModel(askModel());
+        const importedModel = modelId ?? this.meta.resumeCompletedModel ?? askModel();
+        const recorded = this.journal.get(key);
+        const legacy = this.journal.get(legacyKey);
+        const imported = this.meta.recomputeDefaultModel && modelId === undefined ? undefined
+          : this.lookup(key) ?? this.lookup(keyForModel(importedModel)) ??
+            (askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : undefined);
+        const mightReplay = recorded?.k === "ask" || legacy?.k === "ask" || imported?.k === "ask";
+        const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
         this.attributeToPhase("asks", phase);
-        const generation = this.execGeneration;
-        this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined });
-        this.notify();
+        const queue = (): void => {
+          this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined });
+          this.notify();
+        };
+        if (!mightReplay) queue();
         return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve, reject) => {
-          void this.askPool
+          void turns
             .run(async () => {
               try {
                 if (generation !== this.execGeneration || this.stopped) throw new Error("Run stopped before queued ask started.");
+                const cached = recorded ?? (reuseLegacyPrefix ? legacy : undefined) ?? (reuseImportedPrefix ? imported : undefined);
+                if (cached?.k === "ask") {
+                  const mismatch = contract && !cached.escalated ? validateResult(cached.result, contract.schema) : undefined;
+                  if (mismatch) throw new Error(`recorded result for ask<${typeName}> does not match the contract: ${mismatch}`);
+                  this.replayedAsks++;
+                  reuseLegacyPrefix = reuseLegacyPrefix && cached.key === legacyKey;
+                  if (cached.sessionId) sessionId = cached.sessionId;
+                  this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached.model, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
+                  resolve(await this.replayValue(cached, () => cached.result));
+                  this.notify();
+                  return;
+                }
+                if (legacy?.k === "ask") {
+                  throw new Error(`recorded reply for ${agentName}#${askSeq} predates transcript fingerprints and its prefix no longer matches.`);
+                }
+                const reopened = this.unansweredQuestionFor(key) ?? (reuseLegacyPrefix ? this.unansweredQuestionFor(legacyKey) : undefined);
+                reuseLegacyPrefix = false;
+                reuseImportedPrefix = false;
+                if (mightReplay) queue();
                 // Re-park an unanswered escalation instead of paying for another dispatch.
-                const reopened = this.unansweredQuestionFor(key);
+                const send = (task: string) => this.askPool.run(() => {
+                  if (generation !== this.execGeneration || this.stopped) {
+                    throw new Error("Run stopped before queued ask started.");
+                  }
+                  return this.dispatchAsk(agentName, task, rawReply ? undefined : typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
+                });
                 let first: { text: string; sessionId?: string; tokens?: number; cachedTokens?: number };
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let text: string;
@@ -598,7 +940,7 @@ export class WfRun {
                   first = { text: answer };
                   text = answer;
                 } else {
-                  first = await this.dispatchAsk(agentName, prompt, typeName, { system: opts?.system as string | undefined, model: askModel() }, sessionId, activityId);
+                  first = await send(prompt);
                   text = first.text;
                   if (generation !== this.execGeneration) { resolve(text); return; }
                   sessionId = first.sessionId ?? sessionId;
@@ -610,36 +952,39 @@ export class WfRun {
                   }
                 }
                 let result: unknown = text;
-                if (!escalated && typeName && this.compile?.typeText[typeName]) {
-                  let parsed = extractJson(text);
-                  if (parsed !== undefined && !matchesShape(parsed, this.compile.typeShape[typeName])) parsed = undefined;
-                  if (parsed === undefined) {
+                let tokens = first.tokens;
+                let cachedTokens = first.cachedTokens;
+                if (!escalated && contract) {
+                  const decode = (reply: string): { value: unknown; error?: string } => {
+                    const value = rawReply ? reply : extractJson(reply);
+                    const error = value === undefined ? "$: expected valid JSON" : validateResult(value, contract.schema);
+                    return { value, error };
+                  };
+                  let parsed = decode(text);
+                  if (parsed.error !== undefined) {
                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
                     this.notify();
-                    const retry = await this.dispatchAsk(
-                      agentName,
-                      `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`,
-                      typeName,
-                      { system: opts?.system as string | undefined, model: askModel() },
-                      sessionId,
-                      activityId,
+                    const retry = await send(
+                      `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(parsed.error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`,
                     );
                     text = retry.text;
                     sessionId = retry.sessionId ?? sessionId;
-                    parsed = extractJson(text);
+                    if (retry.tokens !== undefined) tokens = (tokens ?? 0) + retry.tokens;
+                    if (retry.cachedTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + retry.cachedTokens;
+                    parsed = decode(text);
                   }
-                  if (parsed === undefined) throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName} (required fields: ${(this.compile.typeShape[typeName]?.required ?? []).join(", ") || "—"}); last reply: ${truncate(text, 800)}`);
-                  result = parsed;
+                  if (parsed.error !== undefined) throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${parsed.error}; last reply: ${truncate(text, 800)}`);
+                  result = parsed.value;
                 }
                 if (generation !== this.execGeneration) { resolve(result); return; }
                 this.journal.append({
                   k: "ask", key, phase, agent: agentName, seq: askSeq, prompt, typeName,
                   model: askModel() || undefined, result, sessionId,
-                  tokens: first.tokens, cachedTokens: first.cachedTokens, escalated,
+                  tokens, cachedTokens, escalated,
                 });
                 this.activity.complete(activityId, result);
                 this.notify();
-                this.live(`ask ${agentName}#${askSeq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+                this.live(`ask ${agentName}#${askSeq} settled${tokens ? ` (${tokens} tokens${cachedTokens ? `, ${cachedTokens} cached` : ""})` : ""}`);
                 this.enforceBudget();
                 resolve(result);
               } catch (err) {
@@ -665,59 +1010,88 @@ export class WfRun {
     activityId: string,
   ): Promise<{ text: string; sessionId?: string; tokens?: number; cachedTokens?: number }> {
     const generation = this.execGeneration;
-    const current = (): boolean => this.executing && !this.stopped && generation === this.execGeneration;
-    this.activity.transition(activityId, "starting", "checking Codex launcher");
-    this.notify();
-    const runtime = await this.prepareRuntime();
-    if (!current()) throw new Error("Run stopped before Codex launch.");
-    const attempt = async (): Promise<Awaited<ReturnType<typeof codexAsk>>> => {
+    const launch = () => this.sharedAskPool.run(async () => {
+      const current = (): boolean => this.executing && !this.stopped && generation === this.execGeneration;
+      if (!current()) throw new Error("Run stopped before a shared agent slot opened.");
+      this.activity.transition(activityId, "starting", "checking Codex launcher");
+      this.notify();
+      const runtime = await this.prepareRuntime();
       if (!current()) throw new Error("Run stopped before Codex launch.");
-      const attemptId = this.activity.beginAttempt(activityId, runtime.version);
-      const res = await codexAsk(
-        {
-          runtime,
-          cwd: this.meta.workspace,
-          prompt,
-          system: opts?.system,
-          model: opts?.model ?? this.meta.model,
-          sandbox: this.meta.sandbox,
-          typeText: typeName ? this.compile?.typeText[typeName] : undefined,
-          resumeSessionId: sessionId,
-          onEvent: (event) => {
-            if (!current()) return;
-            this.activity.observe(activityId, attemptId, event);
-            if (event.kind === "warning") this.recordWarning(event.text);
-            this.events.emit("activity");
+      let observedEffects = false;
+      const attempt = async (): Promise<Awaited<ReturnType<typeof codexAsk>>> => {
+        if (!current()) throw new Error("Run stopped before Codex launch.");
+        const cap = this.meta.maxTokens;
+        if (cap !== undefined) {
+          const spent = this.spentTokens();
+          if (spent >= cap) {
+            const reason = `budget_exceeded (${spent}/${cap} tokens)`;
+            this.stop(reason);
+            throw new Error(reason);
+          }
+        }
+        const attemptId = this.activity.beginAttempt(activityId, runtime.version);
+        const res = await codexAsk(
+          {
+            runtime,
+            cwd: this.meta.workspace,
+            prompt,
+            system: opts?.system,
+            model: opts?.model ?? this.meta.model,
+            sandbox: this.meta.sandbox,
+            typeText: typeName ? this.compile?.typeText[typeName] : undefined,
+            resumeSessionId: sessionId,
+            onEvent: (event) => {
+              if (!current()) return;
+              if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool") observedEffects = true;
+              if (event.kind === "usage") {
+                this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+              }
+              this.activity.observe(activityId, attemptId, event);
+              if (event.kind === "warning") this.recordWarning(event.text);
+              this.events.emit("activity");
+            },
           },
-        },
-        (child) => {
-          if (!current()) { killProcessTree(child); return; }
-          this.children.add(child);
-          child.once("spawn", () => {
+          (child) => {
             if (!current()) { killProcessTree(child); return; }
-            this.activity.transition(activityId, "running", "Codex process started", { pid: child.pid, cliVersion: runtime.version });
+            this.children.add(child);
+            child.once("spawn", () => {
+              if (!current()) { killProcessTree(child); return; }
+              this.activity.transition(activityId, "running", "Codex process started", { pid: child.pid, cliVersion: runtime.version });
+              this.notify();
+            });
+            child.once("close", () => {
+              this.children.delete(child);
+              if (current()) { this.activity.processExited(activityId, attemptId); this.notify(); }
+            });
+          },
+        );
+        if (current()) for (const w of res.warnings) this.recordWarning(w);
+        return res;
+      };
+      for (let retries = 0; ; retries++) {
+        try {
+          return await attempt();
+        } catch (error) {
+          const failure = error instanceof ModelTurnError ? error.failure : undefined;
+          const stalled = isAskTimeout(error);
+          const retryable = stalled || failure?.category === "transient";
+          if (retries === 0 && retryable && current() && (this.meta.sandbox === "read-only" || !observedEffects)) {
+            const reason = stalled ? "Codex turn timed out" : "transient model connection";
+            this.live(`ask ${agent}: ${reason}; retrying once`);
+            this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: undefined });
             this.notify();
-          });
-          child.once("close", () => {
-            this.children.delete(child);
-            if (current()) { this.activity.processExited(activityId, attemptId); this.notify(); }
-          });
-        },
-      );
-      if (current()) for (const w of res.warnings) this.recordWarning(w);
-      return res;
-    };
-    try {
-      return await attempt();
-    } catch (err) {
-      if (isAskTimeout(err) && current()) {
-        this.live(`ask ${agent} stalled; retrying once`);
-        this.activity.transition(activityId, "retrying", "retry: Codex turn timed out", { pid: undefined });
-        this.notify();
-        return await attempt();
+            continue;
+          }
+          if (failure && current()) {
+            this.meta.modelFailure = failure;
+            this.error = { name: "ModelTurnError", message: failure.message };
+            this.stop(`model_${failure.category}`);
+          }
+          throw error;
+        }
       }
-      throw err;
-    }
+    });
+    return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
   }
 
   private prepareRuntime(): Promise<CodexRuntime> {
@@ -748,7 +1122,29 @@ export class WfRun {
 
   /** Total tokens spent on asks so far (input+output, cached counted at full price). */
   spentTokens(): number {
-    return this.journal.all().reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
+    return this.observedUsage().tokens;
+  }
+
+  private observedUsage(): { tokens: number; cachedTokens: number } {
+    const attempts = new Map<string, { tokens?: number; cachedTokens?: number }>();
+    const trackedAsks = new Set<string>();
+    const journal = this.journal.all();
+    for (const entry of journal) {
+      if (entry.k !== "usage") continue;
+      trackedAsks.add(entry.askId);
+      attempts.set(`${entry.askId}:${entry.attempt}`, entry);
+    }
+    const total = { tokens: 0, cachedTokens: 0 };
+    for (const entry of attempts.values()) {
+      total.tokens += entry.tokens ?? 0;
+      total.cachedTokens += entry.cachedTokens ?? 0;
+    }
+    for (const entry of journal) {
+      if (entry.k !== "ask" || trackedAsks.has(askActivityId(entry.key))) continue;
+      total.tokens += entry.tokens ?? 0;
+      total.cachedTokens += entry.cachedTokens ?? 0;
+    }
+    return total;
   }
 
   /** Stop the run when the declared token budget is exhausted; an amend that raises the cap resumes it. */
@@ -810,11 +1206,11 @@ export class WfRun {
     }
   }
 
-  private makeHole(name: string, prompt: string, body?: () => unknown): Promise<unknown> {
-    if (body) {
-      return Promise.resolve().then(() => body());
-    }
+  private makeHole(name: string, prompt: string, bindings?: object): Promise<() => Promise<unknown>> {
     const id = `hole#${shortHash(name)}`;
+    const context = this.executionContext;
+    const fillBody = this.liveFillBodies.get(id);
+    if (context && bindings && fillBody) return Promise.resolve(this.compileHoleBody(fillBody, context, bindings));
     const seenOpen = this.journal.all().some((e) => e.k === "hole_open" && e.id === id);
     const seenFilled = this.journal.all().some((e) => e.k === "hole_filled" && e.id === id);
     if (!seenOpen || seenFilled) {
@@ -824,24 +1220,28 @@ export class WfRun {
     if (!this.holesPending.has(id)) {
       this.holesPending.set(id, { id, name, prompt });
     }
+    const resume = new Deferred<() => Promise<unknown>>();
+    const parked = this.liveHoles.get(id) ?? [];
+    parked.push({ bindings, resume });
+    this.liveHoles.set(id, parked);
     this.notify();
     this.scheduleSettlementCheck();
-    const deferred = new Deferred<unknown>();
-    // the hole parks this branch forever in this execution; a fill replays the run
-    return deferred.promise;
+    return resume.promise;
   }
 
-  private makeChannel(name: string): { send: (item: unknown) => void; close: () => void; next: () => Promise<IteratorResult<unknown>> } {
+  private makeChannel(name: string): { send: (item: unknown) => string | undefined; close: () => void; next: () => Promise<IteratorResult<unknown>> } {
     const channel = {
       name,
       closed: false,
       queue: [] as unknown[],
       waiters: [] as Array<Deferred<IteratorResult<unknown>>>,
       send: (item: unknown) => {
-        if (channel.closed) throw new Error(`send() on closed channel "${name}"`);
+        if (channel.closed) return `send() on closed channel "${name}"`;
         const waiter = channel.waiters.shift();
         if (waiter) waiter.resolve({ value: item, done: false });
-        else channel.queue.push(item);
+        else if (channel.queue.length < CHANNEL_BUFFER_LIMIT) channel.queue.push(item);
+        else return `channel "${name}" exceeded its buffer limit of ${CHANNEL_BUFFER_LIMIT} items; consume before sending more`;
+        return undefined;
       },
       close: () => {
         if (channel.closed) return;
@@ -869,68 +1269,130 @@ export class WfRun {
     args: string[],
     o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } | undefined,
     phaseName?: string,
+    site?: string,
   ): Promise<world.RunResult> {
+    if (this.meta.worldCommands === "deny" || !this.compile?.commands.includes(cmd)) {
+      return Promise.reject(new Error("External command execution is denied for this command."));
+    }
     const phase = phaseName ?? this.currentPhase;
-    const key = `w|${cmd}|${sha256(JSON.stringify(args))}|${o?.cwd ?? "."}`;
-    const cached = this.lookup(key);
-    if (cached && cached.k === "run") {
-      const r = cached.result as { __error?: { code: string; message: string } } & world.RunResult;
-      if (r && r.__error) return Promise.reject(new world.WorldError(r.__error.code as never, r.__error.message));
-      return Promise.resolve(cached.result as world.RunResult);
+    const cwd = o?.cwd ?? ".";
+    const options = world.effectiveRunOptions(o);
+    const inputHash = sha256(JSON.stringify([cmd, args, cwd, options]));
+    const callSite = site ?? `dynamic-${inputHash}.1.1`;
+    const occurrence = (this.worldOccurrences.get(callSite) ?? 0) + 1;
+    this.worldOccurrences.set(callSite, occurrence);
+    const key = `w3|${callSite}|${occurrence}`;
+    const recorded = this.journal.get(key);
+    const cached = recorded ?? this.lookup(key);
+    if (cached?.k === "run_started") {
+      return Promise.reject(new Error(`world.run("${cmd}", …) was started but its outcome is unknown. Verify its effects before starting a new run.`));
+    }
+    if (cached?.k === "run" && cached.inputHash === inputHash) {
+      return this.replayValue(cached, () => {
+        const r = cached.result as { __error?: { code: string; message: string } } & world.RunResult;
+        this.noteWorldState(inputHash, r?.exitCode);
+        if (r && r.__error) throw new world.WorldError(r.__error.code as never, r.__error.message);
+        return r;
+      });
+    }
+    if (recorded?.k === "run") {
+      return Promise.reject(new Error(`world.run("${cmd}", …) has changed inputs for a recorded occurrence. Amend the workflow to run the changed command.`));
+    }
+    if (!cached && occurrence === 1 && site) {
+      const [group, count] = site.split(".");
+      const otherCount = (candidate: string): boolean =>
+        candidate.startsWith(`w3|${group}.`) && !candidate.startsWith(`w3|${group}.${count}.`);
+      if (this.journal.all().some((entry) => "key" in entry && entry.key && otherCount(entry.key)) ||
+          [...(this.importedCache?.keys() ?? [])].some(otherCount)) {
+        return Promise.reject(new Error(`world.run("${cmd}", …) recorded call sites are ambiguous after editing. Give the calls distinct bindings or verify the effects before starting a new run.`));
+      }
+    }
+    if (this.lookup(`w2|${inputHash}`)?.k === "run") {
+      return Promise.reject(new Error(`world.run("${cmd}", …) was recorded without occurrence metadata. Verify its effects before starting a new run.`));
+    }
+    const legacy = this.lookup(`w|${cmd}|${sha256(JSON.stringify(args))}|${cwd}`);
+    if (legacy?.k === "run") {
+      return Promise.reject(new world.WorldError(
+        "LegacyReplayOptions",
+        `world.run("${cmd}", …) was recorded without its original timeout and output settings. Start a new run to execute it with the requested options.`,
+      ));
     }
     this.attributeToPhase("worldRuns", phase);
     const generation = this.execGeneration;
     return this.facadeOp(`world.run ${cmd}`, (resolve, reject) => {
+      let commandCwd: string;
+      try {
+        commandCwd = world.resolveWorkspaceCwd(this.meta.workspace, cwd);
+        this.journal.append({ k: "run_started", key, inputHash, cmd, args });
+      } catch (error) {
+        reject(error);
+        return;
+      }
       world
-        .runCommand(path.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o)
+        .runCommand(commandCwd, cmd, args, options, (child) => {
+          this.children.add(child);
+          child.once("close", () => this.children.delete(child));
+        })
         .then((result) => {
-          if (generation !== this.execGeneration) { resolve(result); return; }
-          this.journal.append({ k: "run", key, phase, cmd, args, result });
+          if (generation !== this.execGeneration || this.stopped) { resolve(result); return; }
+          this.journal.append({ k: "run", key, inputHash, phase, cmd, args, result });
+          this.noteWorldState(inputHash, result.exitCode);
           this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} → exit ${result.exitCode}`);
           resolve(result);
         })
         .catch((err: unknown) => {
-          const we = err as world.WorldError;
-          if (we && typeof we === "object" && "code" in we) {
+          if (generation === this.execGeneration && !this.stopped && err instanceof world.WorldError) {
             this.journal.append({
               k: "run",
               key,
+              inputHash,
               cmd,
               args,
-              result: { exitCode: -1, stdout: "", stderr: "", __error: { code: we.code, message: we.message } } as never,
+              result: { exitCode: -1, stdout: "", stderr: "", __error: { code: err.code, message: err.message } } as never,
             });
+            this.noteWorldState(inputHash, -1);
           }
           reject(err);
         });
     }, phase);
   }
 
+  private noteWorldState(inputHash: string, exitCode: number | undefined): void {
+    this.worldState = sha256(JSON.stringify([this.worldState, inputHash, exitCode]));
+  }
+
+  private inspect<T>(label: string, args: unknown[], compute: () => T): Promise<T> {
+    const key = `inspect|${sha256(JSON.stringify([label, args]))}`;
+    return this.cachedRead(key, label, compute, (result) => ({ k: "inspection", key, result }));
+  }
+
   private cachedRead<T>(
     key: string,
     label: string,
     compute: () => T,
-    toEntry: (result: T | { __error: { code: string; message: string } }) => Parameters<Journal["append"]>[0],
+    toEntry: (result: T | { __error: { code: string; message: string } }) => CacheEntry,
   ): Promise<T> {
-    const cached = this.lookup(key);
+    const recordedKey = this.worldState ? key + "|world:" + this.worldState : key;
+    const cached = this.lookup(recordedKey);
     if (cached) {
       const r = (cached as { result: { __error?: { code: string; message: string } } }).result as
         | { __error?: { code: string; message: string } }
         | undefined;
-      if (r && typeof r === "object" && r.__error) {
-        return Promise.reject(new world.WorldError(r.__error.code as never, r.__error.message));
-      }
-      return Promise.resolve((cached as { result: T }).result);
+      return this.replayValue(cached, () => {
+        if (r && typeof r === "object" && r.__error) throw new world.WorldError(r.__error.code as never, r.__error.message);
+        return (cached as { result: T }).result;
+      });
     }
     const generation = this.execGeneration;
     return this.facadeOp(label, (resolve, reject) => {
       try {
         const result = compute();
-        if (generation === this.execGeneration) this.journal.append(toEntry(result));
+        if (generation === this.execGeneration) this.journal.append({ ...toEntry(result), key: recordedKey });
         resolve(result);
       } catch (err) {
         const we = err as world.WorldError;
         if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
-          this.journal.append(toEntry({ __error: { code: we.code, message: we.message } }));
+          this.journal.append({ ...toEntry({ __error: { code: we.code, message: we.message } }), key: recordedKey });
         }
         reject(err);
       }
@@ -944,19 +1406,22 @@ export class WfRun {
     }
     this.pendingOps.set(opId, { label, phase });
     this.notify();
+    const generation = this.execGeneration;
+    const settled = (): void => {
+      if (generation !== this.execGeneration) return;
+      this.pendingOps.delete(opId);
+      this.notify();
+      this.scheduleSettlementCheck();
+    };
     const promise = new Promise<T>((resolve, reject) => {
       run(
         (v) => {
-          this.pendingOps.delete(opId);
-          this.notify();
           resolve(v);
-          this.scheduleSettlementCheck();
+          settled();
         },
         (e) => {
-          this.pendingOps.delete(opId);
-          this.notify();
           reject(e);
-          this.scheduleSettlementCheck();
+          settled();
         },
       );
     });
@@ -1010,7 +1475,7 @@ export class WfRun {
   private artifactMarkdown(id: string, content: string, o?: { title?: string; description?: string; primary?: boolean }): Promise<void> {
     return this.facadeOp(`artifact.markdown ${id}`, (resolve, reject) => {
       try {
-        const version = 1 + this.artifacts.filter((a) => a.id === id).length;
+        const version = Number(this.artifacts.find((a) => a.id === id)?.version ?? 0) + 1;
         const file = path.join(this.dir, "artifacts", version > 1 ? `${id}.v${version}.md` : `${id}.md`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, content, "utf8");
@@ -1081,7 +1546,31 @@ export class WfRun {
   // -------------------------------------------------------------------- state
 
   private lookup(key: string): CacheEntry | undefined {
-    return this.journal.get(key) ?? this.importedCache.get(key);
+    return this.journal.get(key) ?? (this.importedCache ??= Journal.loadImportedCache(this.dir)).get(key);
+  }
+
+  private replayValue<T>(entry: CacheEntry, decode: () => T): Promise<T> {
+    return this.facadeOp(`replay ${entry.k}`, (resolve, reject) => {
+      this.importedReplayOrder ??= new Map([...(this.importedCache?.keys() ?? [])].map((key, index) => [key, index]));
+      const localRank = this.journal.order(entry.key);
+      const rank = localRank !== undefined
+        ? this.importedReplayOrder.size + localRank
+        : this.importedReplayOrder.get(entry.key) ?? Number.MAX_SAFE_INTEGER;
+      this.replayQueue.push({
+        rank,
+        deliver: () => { try { resolve(decode()); } catch (error) { reject(error); } },
+      });
+      if (this.replayQueue.length === 1) this.deliverReplay();
+    });
+  }
+
+  private deliverReplay(): void {
+    setImmediate(() => {
+      this.replayQueue.sort((a, b) => a.rank - b.rank);
+      this.replayQueue.shift()?.deliver();
+      // Let the settled promise enqueue its dependent cached operations before picking the next result.
+      if (this.replayQueue.length > 0) this.deliverReplay();
+    });
   }
 
   private killChildren(): void {
@@ -1102,7 +1591,7 @@ export class WfRun {
   saveMeta(): void {
     this.assertWritable();
     const serializedMeta = JSON.stringify(this.meta, null, 2);
-    fs.writeFileSync(path.join(this.dir, "meta.json"), serializedMeta, "utf8");
+    writeFileAtomic(path.join(this.dir, "meta.json"), serializedMeta);
     this.serializedMeta = serializedMeta;
   }
 
@@ -1116,10 +1605,18 @@ export class WfRun {
     this.reports = [];
     this.artifacts = [];
     const filled = new Set<string>();
+    let pendingFill: Extract<Parameters<Journal["append"]>[0], { k: "hole_fill_started" }> | undefined;
     const legacyActivity = this.activity.snapshot(false).agents.length === 0;
     for (const [index, e] of this.journal.all().entries()) {
-      if (e.k === "hole_filled") { filled.add(e.id); this.holesPending.delete(e.id); }
-      else if (e.k === "hole_open" && !filled.has(e.id)) {
+      if (e.k === "hole_fill_started") pendingFill = e;
+      else if (e.k === "hole_filled") {
+        filled.add(e.id);
+        this.holesPending.delete(e.id);
+        if (pendingFill?.id === e.id) {
+          this.meta.scriptDigest = pendingFill.afterDigest;
+          pendingFill = undefined;
+        }
+      } else if (e.k === "hole_open" && !filled.has(e.id)) {
         this.holesPending.set(e.id, { id: e.id, name: e.name, prompt: e.prompt });
       } else if (e.k === "outcome") {
         this.result = e.result;
@@ -1145,6 +1642,21 @@ export class WfRun {
       }
       if (e.k === "ask" && legacyActivity) this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
     }
+    if (pendingFill) {
+      try {
+        const digest = sha256(fs.readFileSync(this.meta.scriptPath, "utf8"));
+        if (digest === pendingFill.afterDigest) {
+          this.meta.scriptDigest = digest;
+          for (const [id, hole] of this.holesPending) {
+            if (hole.name === pendingFill.name) this.holesPending.delete(id);
+          }
+        } else if (digest !== pendingFill.beforeDigest) {
+          this.warnings.add("The script no longer matches either version of an interrupted hole fill. Review it before resuming.");
+        }
+      } catch {
+        this.warnings.add("Could not verify the script of an interrupted hole fill.");
+      }
+    }
   }
 
   private graphSnapshot() {
@@ -1166,9 +1678,10 @@ export class WfRun {
   }
 
   snapshot(): Record<string, unknown> {
-    const askEntries = this.journal.all().filter((e) => e.k === "ask");
-    const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
-    const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
+    const entries = this.journal.all();
+    const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
+    const askEntries = entries.filter((e) => e.k === "ask");
+    const { tokens, cachedTokens } = this.observedUsage();
     // per-subagent cost breakdown, in dispatch order
     const agents = new Map<string, { name: string; asks: number; tokens: number; cachedTokens: number; model?: string }>();
     for (const e of askEntries) {
@@ -1185,14 +1698,29 @@ export class WfRun {
       name: this.meta.name,
       status: this.meta.status,
       stopReason: this.meta.stopReason,
+      modelFailure: this.meta.modelFailure,
+      logsPruned: this.meta.logsPruned ?? false,
+      adaptiveConcurrency: this.modelSlots?.limit(this.meta.model || "(default)"),
       createdAt: this.meta.createdAt,
+      startedAt: this.meta.startedAt,
+      finishedAt: this.meta.finishedAt,
+      durationMs: this.meta.startedAt && this.meta.finishedAt
+        ? Math.max(0, Date.parse(this.meta.finishedAt) - Date.parse(this.meta.startedAt))
+        : undefined,
+      worldCommands: this.meta.worldCommands ?? "allow",
+      maxConcurrency: this.meta.maxConcurrency,
       scriptPath: this.meta.scriptPath,
       workspace: this.meta.workspace,
       readOnly: this.readOnly,
+      execution: executionState(this.dir, this.meta.status, this.isLive(), this.readOnly),
       codexRuntime: this.meta.codexRuntime,
+      savedWorkflow: this.meta.savedWorkflow,
       phaseGraph: this.graphSnapshot(),
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
+      phaseInstances: entries.flatMap((entry, index) => entry.k === "phase" ? [{
+        id: "phase-" + index, name: entry.name, seq: entry.seq, historical: latestStart < 0 || index < latestStart,
+      }] : []),
       agents: [...agents.values()],
       monitor: this.activity.snapshot(this.executing && !this.settled),
       replayedAsks: this.replayedAsks,
@@ -1218,16 +1746,17 @@ export class WfRun {
     return this.activity.output(options);
   }
 
-  async waitChange(timeoutMs: number): Promise<void> {
-    const events = this.events;
-    await new Promise<void>((resolve) => {
-      const done = (): void => {
+  waitChange(timeoutMs: number): Promise<"change" | "timeout"> {
+    return new Promise((resolve) => {
+      const changed = (): void => {
         clearTimeout(timer);
-        events.removeListener("change", done);
-        resolve();
+        resolve("change");
       };
-      const timer = setTimeout(done, timeoutMs);
-      events.once("change", done);
+      const timer = setTimeout(() => {
+        this.events.removeListener("change", changed);
+        resolve("timeout");
+      }, timeoutMs);
+      this.events.once("change", changed);
     });
   }
 }
@@ -1240,8 +1769,27 @@ function errLike(err: unknown): Error {
 }
 
 /** Build a hardened vm context around any bridge (used by runs and by eval snippets). */
+export const WORKFLOW_SYNC_TIMEOUT_MS = 1000;
+const WORKFLOW_LOOP_LIMIT = 1_000_000;
+
 export function realmContext(bridge: Record<string, unknown>): vm.Context {
-  const context = vm.createContext({ __wf: bridge });
+  let iterations = 0;
+  let deadline: number | undefined;
+  const checkLoop = (): string | undefined => {
+    if (++iterations > WORKFLOW_LOOP_LIMIT) {
+      return `Workflow synchronous execution limit exceeded after ${WORKFLOW_LOOP_LIMIT} loop iterations`;
+    }
+    const now = performance.now();
+    if (deadline === undefined) {
+      deadline = now + WORKFLOW_SYNC_TIMEOUT_MS;
+      setImmediate(() => { deadline = undefined; }).unref();
+    }
+    if (now > deadline) return `Workflow synchronous execution limit exceeded after ${WORKFLOW_SYNC_TIMEOUT_MS} ms in one loop slice`;
+  };
+  // shortcut: the post-await time limit is checked at loop boundaries, use process isolation to bound native work between them.
+  const context = vm.createContext({ __wf: { ...bridge, checkLoop } }, {
+    codeGeneration: { strings: false, wasm: false },
+  });
   vm.runInContext(REALM_BOOTSTRAP, context, { filename: "wf-bootstrap.js" });
   return context;
 }
@@ -1285,11 +1833,14 @@ export function stringify(v: unknown): string {
 // ---------------------------------------------------------------------- engine
 
 export interface EngineOptions {
+  maxActiveAsks?: number;
+  adaptiveModelSlots?: boolean;
   runsRoot?: string;
   legacyRunDirs?: string[];
 }
 
-interface RunListEntry {
+export interface RunListEntry {
+  dir: string;
   id: string;
   meta: RunMeta;
   readOnly: boolean;
@@ -1298,9 +1849,19 @@ interface RunListEntry {
 export class Engine {
   readonly runs = new Map<string, WfRun>();
   private readonly legacyRunDirs: Set<string>;
+  private readonly sharedAskPool: Pool;
+  readonly maxActiveAsks: number;
+  private readonly modelSlots?: ModelSlots;
 
   constructor(public readonly workspace: string, private readonly options: EngineOptions = {}) {
     this.legacyRunDirs = new Set(options.legacyRunDirs ?? []);
+    const limit = options.maxActiveAsks ?? Number(process.env.CODEX_WF_MAX_ACTIVE_AGENTS ?? 16);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 64) throw new Error("Maximum active agents must be an integer from 1 to 64.");
+    this.maxActiveAsks = limit;
+    this.sharedAskPool = new Pool(limit);
+    if (options.adaptiveModelSlots ?? process.env.CODEX_WF_ADAPT_CONCURRENCY === "1") {
+      this.modelSlots = new ModelSlots(limit, Number(process.env.CODEX_WF_MODEL_CONCURRENCY ?? Math.min(4, limit)));
+    }
   }
 
   runsDir(): string {
@@ -1320,7 +1881,9 @@ export class Engine {
     maxTokens?: number;
     model?: string;
     sandbox?: "read-only" | "workspace-write" | "danger-full-access";
+    worldCommands?: "allow" | "deny";
     args?: Record<string, unknown>;
+    savedWorkflow?: RunMeta["savedWorkflow"];
     autoStart?: boolean;
   }): WfRun {
     const id = newId("wf");
@@ -1334,52 +1897,88 @@ export class Engine {
       status: "awaiting_confirmation",
       createdAt: new Date().toISOString(),
       workspace: opts.workspace ?? this.workspace,
+      workspaceFingerprint: world.gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
       scriptPath,
-      maxConcurrency: opts.maxConcurrency ?? 4,
+      maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
       maxTokens: opts.maxTokens,
       model: opts.model,
       sandbox: opts.sandbox ?? "workspace-write",
+      scriptDigest: sha256(opts.script),
+      worldCommands: opts.worldCommands,
       args: opts.args ?? {},
+      savedWorkflow: opts.savedWorkflow,
     };
-    const run = new WfRun({ dir, meta });
+    const run = new WfRun({ dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
     run.saveMeta();
     this.runs.set(id, run);
-    if (opts.autoStart) void run.startExecution();
+    if (opts.autoStart) run.withOwnership(() => { void run.startExecution(); });
     return run;
   }
 
   amendRun(
     old: WfRun,
-    opts: { script?: string; name?: string; maxConcurrency?: number; maxTokens?: number; model?: string; sandbox?: "read-only" | "workspace-write" | "danger-full-access" },
+    opts: { script?: string; name?: string; maxConcurrency?: number; maxTokens?: number | null; model?: string; completedSteps?: "reuse" | "recompute"; sandbox?: RunMeta["sandbox"]; worldCommands?: RunMeta["worldCommands"] },
   ): WfRun {
-    old.assertWritable();
-    const id = newId("wf");
-    const dir = path.join(this.runsDir(), id);
-    fs.mkdirSync(dir, { recursive: true });
-    const scriptPath = path.join(dir, "script.ts");
-    const script = opts.script ?? fs.readFileSync(old.meta.scriptPath, "utf8");
-    fs.writeFileSync(scriptPath, script, "utf8");
-    const meta: RunMeta = {
-      id,
-      name: opts.name ?? old.meta.name,
-      status: "awaiting_confirmation",
-      createdAt: new Date().toISOString(),
-      workspace: old.meta.workspace,
-      scriptPath,
-      maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
-      maxTokens: opts.maxTokens ?? old.meta.maxTokens,
-      model: opts.model ?? old.meta.model,
-      sandbox: opts.sandbox ?? old.meta.sandbox,
-      args: old.meta.args,
-      supersedes: old.id,
-    };
-    const imported = new Map<string, CacheEntry>(Journal.loadCache(old.dir));
-    const run = new WfRun({ dir, meta, importedCache: imported });
-    run.saveMeta();
-    this.runs.set(id, run);
-    old.supersede(id);
-    void run.startExecution();
-    return run;
+    return old.withOwnership(() => {
+      if (old.meta.supersededBy) throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+      const id = newId("wf");
+      const dir = path.join(this.runsDir(), id);
+      fs.mkdirSync(dir, { recursive: true });
+      const scriptPath = path.join(dir, "script.ts");
+      const script = opts.script ?? fs.readFileSync(old.meta.scriptPath, "utf8");
+      writeFileAtomic(scriptPath, script);
+      const meta: RunMeta = {
+        id,
+        name: opts.name ?? old.meta.name,
+        status: "running",
+        createdAt: new Date().toISOString(),
+        workspace: old.meta.workspace,
+        workspaceFingerprint: world.gitWorkspaceFingerprint(old.meta.workspace),
+        scriptPath,
+        maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
+        maxTokens: opts.maxTokens === null ? undefined : opts.maxTokens ?? old.meta.maxTokens,
+        model: opts.model ?? old.meta.model,
+        recomputeDefaultModel: opts.completedSteps === "recompute" || undefined,
+        resumeCompletedModel: opts.completedSteps === "recompute" ? undefined
+          : old.meta.resumeCompletedModel ?? (opts.model !== undefined && opts.model !== old.meta.model ? old.meta.model ?? "" : undefined),
+        sandbox: opts.sandbox ?? old.meta.sandbox,
+        scriptDigest: sha256(script),
+        worldCommands: opts.worldCommands ?? old.meta.worldCommands,
+        args: old.meta.args,
+        savedWorkflow: old.meta.savedWorkflow,
+        supersedes: old.id,
+        amendmentCandidate: true,
+      };
+      const imported = Journal.loadCache(old.dir);
+      // A resumed Codex session keeps the permissions with which it was started.
+      const workspaceChanged = meta.workspaceFingerprint === null ||
+        old.meta.workspaceFingerprint === null ||
+        (old.meta.workspaceFingerprint !== undefined && meta.workspaceFingerprint !== old.meta.workspaceFingerprint);
+      for (const [key, entry] of imported) {
+        if (entry.k === "run" || entry.k === "run_started") continue;
+        if (workspaceChanged || (entry.k === "ask" && meta.sandbox !== old.meta.sandbox)) imported.delete(key);
+      }
+      Journal.saveImportedCache(dir, imported);
+      const run = new WfRun({ dir, meta, importedCache: imported, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
+      let committed = false;
+      try {
+        run.saveMeta();
+        run.withOwnership(() => {
+          // Publish the handoff while both runs are locked. The marker is authoritative even if the old metadata write fails.
+          writeFileAtomic(path.join(old.dir, AMEND_SUCCESSOR), JSON.stringify({ id, createdAt: meta.createdAt }));
+          committed = true;
+          old.supersede(id);
+          delete meta.amendmentCandidate;
+          this.runs.set(id, run);
+          void run.startExecution();
+        });
+      } catch (error) {
+        run.journal.close();
+        if (!committed) throw error;
+        throw new Error(`Amendment committed as ${id}; resume that run. ${errLike(error).message}`, { cause: error });
+      }
+      return run;
+    });
   }
 
   getRun(id: string): WfRun {
@@ -1392,12 +1991,13 @@ export class Engine {
       const file = path.join(dir, "meta.json");
       if (!fs.existsSync(file)) continue;
       const serializedMeta = fs.readFileSync(file, "utf8");
-      if (local?.matchesStoredState(dir, serializedMeta)) return local;
-      const meta = JSON.parse(serializedMeta) as RunMeta;
+      const meta = loadRunMeta(dir, serializedMeta);
+      if (!meta) continue;
+      if (local?.matchesStoredState(dir, serializedMeta) && local.meta.supersededBy === meta.supersededBy) return local;
       local?.journal.close();
       this.runs.delete(id);
       return new WfRun({
-        dir, meta, serializedMeta,
+        dir, meta, serializedMeta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,
         readOnly: path.resolve(root) !== path.resolve(runsDir),
         onStart: (run) => {
           if (this.runs.get(id)?.isLive()) throw new Error(`run ${id} is already executing`);
@@ -1418,17 +2018,18 @@ export class Engine {
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
         const id = entry.name;
         if (!entry.isDirectory() || !RUN_ID.test(id) || seen.has(id)) continue;
-        const file = path.join(root, id, "meta.json");
+        const dir = path.join(root, id);
+        const file = path.join(dir, "meta.json");
         if (!fs.existsSync(file)) continue;
         seen.add(id);
         try {
-          const meta = JSON.parse(fs.readFileSync(file, "utf8")) as RunMeta;
-          if (typeof meta?.createdAt === "string") out.push({ id, meta, readOnly });
+          const meta = loadRunMeta(dir, fs.readFileSync(file, "utf8"));
+          if (typeof meta?.createdAt === "string") out.push({ id, dir, meta, readOnly });
         } catch {
           // unreadable run dir: skip
         }
       }
     }
-    return out.sort((a, b) => (a.meta.createdAt < b.meta.createdAt ? 1 : -1));
+    return out.sort((a, b) => b.meta.createdAt.localeCompare(a.meta.createdAt) || b.id.localeCompare(a.id));
   }
 }

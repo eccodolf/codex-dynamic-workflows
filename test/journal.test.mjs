@@ -34,6 +34,21 @@ test("a torn final line is tolerated on load", () => {
   assert.equal(j2.get("tor"), undefined);
 });
 
+test("another append after an unterminated record survives a reload", () => {
+  for (const [tail, expected] of [
+    ['{"k":"log","line":"torn', ["one", "two"]],
+    ['{"k":"log","line":"complete"}', ["one", "complete", "two"]],
+  ]) {
+    const dir = tmpDir();
+    fs.writeFileSync(path.join(dir, "journal.jsonl"), '{"k":"log","line":"one"}\n' + tail);
+    const writer = new Journal(dir, false, false);
+    writer.append({ k: "log", line: "two" });
+    writer.close();
+
+    assert.deepEqual(new Journal(dir, true).all().map((entry) => entry.line), expected);
+  }
+});
+
 test("loadCache imports settled work from another run's journal", () => {
   const dir = tmpDir();
   const j = new Journal(dir);

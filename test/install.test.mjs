@@ -16,13 +16,14 @@ function fixture(t, initial = 'model = "fixture-model"\n\n[mcp_servers.keep]\nco
   const config = path.join(home, "config.toml");
   fs.writeFileSync(config, initial);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const run = (args = [], nodeOptions = []) => spawnSync(process.execPath, [...nodeOptions, path.join(root, "install.mjs"), ...args], {
+    cwd: dir, encoding: "utf8",
+    env: { ...process.env, CODEX_HOME: home, HOME: osHome, USERPROFILE: osHome },
+  });
   return {
-    home, config,
+    dir, home, config, run,
     install: (...args) => {
-      const result = spawnSync(process.execPath, [path.join(root, "install.mjs"), ...args], {
-        cwd: dir, encoding: "utf8",
-        env: { ...process.env, CODEX_HOME: home, HOME: osHome, USERPROFILE: osHome },
-      });
+      const result = run(args);
       assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     },
   };
@@ -41,6 +42,7 @@ test("standalone install respects CODEX_HOME, installs both skills and writes va
   assert.equal(config.model, "fixture-model");
   assert.equal(config.mcp_servers.keep.command, "keep-me");
   assert.equal(config.mcp_servers["dynamic-workflows"].command, process.execPath);
+  assert.equal(config.mcp_servers["dynamic-workflows"].default_tools_approval_mode, undefined);
 });
 
 test("repeat install is idempotent and uninstall leaves unrelated config and skills intact", (t) => {
@@ -62,7 +64,7 @@ test("upgrading legacy approval blocks removes duplicate MCP table declarations"
   const config = parse(fs.readFileSync(f.config, "utf8"));
   assert.equal(config.model, "keep");
   assert.equal(config.mcp_servers["dynamic-workflows"].command, process.execPath);
-  assert.equal(config.mcp_servers["dynamic-workflows"].default_tools_approval_mode, "approve");
+  assert.equal(config.mcp_servers["dynamic-workflows"].default_tools_approval_mode, undefined);
 });
 
 test("manual dotted and inline TOML server registrations are preserved", (t) => {
@@ -90,4 +92,83 @@ test("manual MCP registration is preserved instead of appending a duplicate or c
   assert.deepEqual(parse(fs.readFileSync(f.config, "utf8")), parse(initial));
   f.install("--remove");
   assert.deepEqual(parse(fs.readFileSync(f.config, "utf8")), parse(initial));
+});
+
+test("auto-approval is opt-in and survives reinstall", (t) => {
+  const f = fixture(t);
+  const help = f.run(["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--auto-approve/);
+  assert.equal(parse(fs.readFileSync(f.config, "utf8")).mcp_servers["dynamic-workflows"], undefined);
+  f.install("--auto-approve");
+  f.install();
+  assert.equal(parse(fs.readFileSync(f.config, "utf8")).mcp_servers["dynamic-workflows"].default_tools_approval_mode, "approve");
+});
+
+test("install checks both skill destinations before changing any target", (t) => {
+  const f = fixture(t);
+  const skills = path.join(f.home, "skills");
+  fs.mkdirSync(path.join(skills, "workflow"), { recursive: true });
+  const existing = path.join(skills, "workflow", "SKILL.md");
+  fs.writeFileSync(existing, "My workflow\n");
+  const original = fs.readFileSync(f.config, "utf8");
+  const result = f.run();
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /workflow/);
+  assert.equal(fs.readFileSync(existing, "utf8"), "My workflow\n");
+  assert.equal(fs.readFileSync(f.config, "utf8"), original);
+  assert.equal(fs.existsSync(path.join(skills, "dynamic-workflows")), false);
+});
+
+test("remove preserves same-name skills with no ownership record", (t) => {
+  const f = fixture(t);
+  const target = path.join(f.home, "skills", "workflow", "SKILL.md");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, "My workflow\n");
+  f.install("--remove");
+  assert.equal(fs.readFileSync(target, "utf8"), "My workflow\n");
+});
+
+test("update and remove preserve edited files, added files and managed config edits", (t) => {
+  const f = fixture(t);
+  f.install();
+  const workflow = path.join(f.home, "skills", "workflow");
+  const edited = path.join(workflow, "SKILL.md");
+  const added = path.join(workflow, "project-notes.md");
+  fs.writeFileSync(edited, "Customized workflow\n");
+  fs.writeFileSync(added, "My notes\n");
+  const modifiedConfig = fs.readFileSync(f.config, "utf8").replace(
+    "# END codex-dynamic-workflows",
+    'enabled = false\n# END codex-dynamic-workflows',
+  );
+  fs.writeFileSync(f.config, modifiedConfig);
+  f.install();
+  f.install("--remove");
+  f.install("--remove");
+  assert.equal(fs.readFileSync(edited, "utf8"), "Customized workflow\n");
+  assert.equal(fs.readFileSync(added, "utf8"), "My notes\n");
+  assert.equal(fs.readFileSync(f.config, "utf8"), modifiedConfig);
+  assert.equal(fs.existsSync(path.join(workflow, "agents", "openai.yaml")), false);
+});
+
+test("a write failure rolls back the standalone installation", (t) => {
+  const f = fixture(t);
+  const original = fs.readFileSync(f.config, "utf8");
+  const injection = path.join(f.dir, "write-failure.cjs");
+  const target = JSON.stringify(f.config);
+  fs.writeFileSync(injection, [
+    'const fs = require("node:fs");',
+    'const rename = fs.renameSync;',
+    'fs.renameSync = (from, to) => {',
+    '  if (to === ' + target + ') throw new Error("injected config write failure");',
+    '  return rename(from, to);',
+    '};',
+    'require("node:module").syncBuiltinESMExports();',
+  ].join("\n"));
+  const result = f.run([], ["--require", injection]);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /injected config write failure/);
+  assert.equal(fs.readFileSync(f.config, "utf8"), original);
+  assert.deepEqual(fs.readdirSync(f.home), ["config.toml"]);
+  f.install();
 });

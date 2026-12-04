@@ -139,7 +139,8 @@ export class CodexEventStream {
       case "error": {
         const message = type === "turn.failed" ? record(event.error)?.message : event.message;
         const text = boundedText(typeof message === "string" && message ? message : "Codex turn failed.");
-        this.failure ??= text;
+        if (type === "turn.failed") this.failure = text;
+        else this.failure ??= text;
         this.publish({ kind: "error", text, event: type });
         break;
       }

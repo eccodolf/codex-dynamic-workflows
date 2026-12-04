@@ -11,10 +11,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
     "build:tsc": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test --test-timeout=40000 --experimental-test-coverage --test-coverage-branches=80 --test-coverage-lines=95"
+    "test": "npm run build && node --test --test-concurrency=4 --test-timeout=40000 --experimental-test-coverage --test-coverage-exclude=dist/index.js --test-coverage-branches=80 --test-coverage-lines=95"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

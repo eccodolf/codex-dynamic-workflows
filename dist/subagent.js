@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 import { CodexEventStream } from "./codex-events.js";
 import { killProcessTree } from "./util.js";
 import { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
+import { classifyModelFailure, ModelTurnError } from "./model-failure.js";
 export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 /** A generous default: a real subagent turn can run long; only a true stall should trip it. */
 export const DEFAULT_ASK_TIMEOUT_MS = 30 * 60_000;
@@ -224,6 +225,7 @@ export async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS
             parser.end();
             endStderr();
             const diagnostic = stderrText.slice(-500) || "none";
+            const failure = !signal && parser.failure ? classifyModelFailure(parser.failure) : undefined;
             let problem = signal
                 ? `codex exec terminated by signal ${signal} (stderr: ${diagnostic})`
                 : code !== 0
@@ -240,7 +242,7 @@ export async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS
             }
             cleanup();
             if (problem) {
-                reject(new Error(problem));
+                reject(failure ? new ModelTurnError(failure) : new Error(problem));
                 return;
             }
             resolve({

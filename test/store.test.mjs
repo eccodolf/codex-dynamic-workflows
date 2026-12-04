@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { Store } from "../dist/store.js";
 
 let ws;
@@ -83,4 +84,116 @@ test("writeDraft writes a unique file per submission", () => {
   assert.notEqual(a, b);
   assert.equal(fs.readFileSync(a, "utf8"), "return 1;");
   assert.ok(a.endsWith(".ts"));
+});
+
+test("legacy definitions get a stable revision without rewriting the JSON", () => {
+  const name = "legacy-definition";
+  const file = path.join(store.projectSavedDir(), name + ".json");
+  const original = '{"name":"legacy-definition","description":"old","script":"return 1;"}';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, original);
+  const loaded = store.get(name, "project");
+  assert.ok(loaded.id);
+  assert.equal(loaded.revision, 1);
+  assert.equal(new Store(ws).get(name).id, loaded.id);
+  assert.equal(fs.readFileSync(file, "utf8"), original);
+  assert.throws(() => store.get("../outside", "project"), /workflow name/);
+});
+
+test("explicit library listing includes both sides of a shadowed name", () => {
+  const flows = store.list("all").workflows.filter((item) => item.name === "shadow");
+  assert.deepEqual(flows.map((item) => item.scope).sort(), ["global", "project"]);
+  assert.notEqual(flows[0].id, flows[1].id);
+  assert.equal(store.list().workflows.filter((item) => item.name === "shadow").length, 1);
+  assert.equal(store.list("global").workflows.find((item) => item.name === "shadow").description, "global");
+});
+
+test("selected revision updates preserve identity and reject a replaced definition", () => {
+  const input = { name: "revisions", scope: "project", description: "original", script: "return 1;" };
+  const initial = store.save(input);
+  const selected = { expectedRevision: initial.revision, expectedId: initial.id };
+  const edited = store.save({ ...input, ...selected, overwrite: true, script: "return 2;" });
+  assert.equal(edited.id, initial.id);
+  assert.equal(edited.revision, 2);
+  assert.throws(() => store.save({ ...input, ...selected, overwrite: true }), /revision/i);
+  assert.equal(store.get(input.name).script, "return 2;");
+
+  store.remove({ name: input.name, scope: input.scope, expectedId: edited.id, expectedRevision: edited.revision });
+  const replacement = store.save(input);
+  assert.notEqual(replacement.id, initial.id);
+  assert.equal(replacement.revision, selected.expectedRevision);
+  assert.throws(() => store.remove({ name: input.name, scope: input.scope, ...selected }), /identity/i);
+  assert.throws(() => store.save({ ...input, ...selected, overwrite: true }), /identity/i);
+  assert.equal(store.get(input.name).id, replacement.id);
+});
+
+test("moves reject occupied targets and preserve the selected identity across scopes", () => {
+  const input = { name: "move-origin", scope: "project", description: "moving", script: "return 1;" };
+  const original = store.save(input);
+  const other = store.save({ ...input, scope: "global", description: "occupied" });
+  const move = { name: input.name, scope: "project", toScope: "global", expectedId: original.id, expectedRevision: original.revision };
+  assert.throws(() => store.move(move), /already exists/);
+  assert.equal(store.get(input.name, "global").id, other.id);
+  assert.equal(store.get(input.name, "project").id, original.id);
+  const moved = store.move({ ...move, targetName: "move-target" });
+  assert.equal(moved.id, original.id);
+  assert.equal(moved.revision, 2);
+  assert.throws(() => store.get(input.name, "project"), /no saved workflow/);
+  assert.equal(store.get("move-target", "global").script, input.script);
+  assert.throws(() => store.move({ ...move, targetName: "another" }), /no saved workflow/);
+});
+
+test("portable definitions round-trip metadata, script and validated defaults", () => {
+  const input = {
+    name: "portable",
+    scope: "project",
+    description: "Reusable review",
+    whenToUse: "Before merging",
+    script: "return args.label;",
+    args: { label: { description: "Branch label", type: "string", required: true, default: "main" } },
+  };
+  const definition = store.save(input);
+  const bundle = store.exportDefinition(input.name, input.scope);
+  assert.equal(bundle.format, "codex-dynamic-workflow");
+  assert.equal(bundle.version, 1);
+  assert.equal(bundle.workflow.script, input.script);
+  assert.equal(bundle.workflow.whenToUse, input.whenToUse);
+  assert.equal(Object.hasOwn(bundle.workflow, "file"), false);
+  assert.equal(Object.hasOwn(bundle.workflow, "scope"), false);
+  const imported = store.importDefinition(bundle, { scope: "global", name: "portable-copy" });
+  assert.notEqual(imported.id, definition.id);
+  assert.deepEqual(imported.args, input.args);
+  assert.deepEqual(store.validateArgs(imported, {}), { label: "main" });
+  assert.throws(() => store.importDefinition({ ...bundle, version: 99 }, { scope: "global" }), /format|version/i);
+  assert.throws(() => store.save({
+    ...input, name: "bad-default",
+    args: { label: { description: "Branch label", type: "string", default: 42 } },
+  }), /default.*must be a string/i);
+  assert.throws(() => store.save({
+    ...input, name: "bad-description",
+    args: { label: { type: "string" } },
+  }), /description/i);
+  assert.throws(() => store.get("bad-default"), /no saved workflow/);
+});
+
+test("a failed atomic revision leaves the previous definition available", (t) => {
+  const input = { name: "atomic-revision", scope: "project", description: "original", script: "return 1;" };
+  const initial = store.save(input);
+  const original = fs.readFileSync(initial.file, "utf8");
+  const writableFs = createRequire(import.meta.url)("node:fs");
+  const rename = writableFs.renameSync;
+  const mock = t.mock.method(writableFs, "renameSync", (from, to) => {
+    if (to === initial.file) throw new Error("injected replacement failure");
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => store.save({ ...input, overwrite: true, expectedRevision: initial.revision, script: "return 2;" }),
+      /injected replacement failure/);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.readFileSync(initial.file, "utf8"), original);
+  assert.equal(store.get(input.name).revision, initial.revision);
 });

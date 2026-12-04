@@ -7,6 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import { CodexEventStream, type PublicCodexEvent } from "./codex-events.js";
 import { killProcessTree } from "./util.js";
 import { resolveCodexLaunch, prepareCodexRuntime, type CodexRuntime, type LaunchOptions } from "./launcher.js";
+import { classifyModelFailure, ModelTurnError } from "./model-failure.js";
 export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 
 export interface AskRequest {
@@ -260,6 +261,7 @@ export async function codexAsk(
       parser.end();
       endStderr();
       const diagnostic = stderrText.slice(-500) || "none";
+      const failure = !signal && parser.failure ? classifyModelFailure(parser.failure) : undefined;
       let problem = signal
         ? `codex exec terminated by signal ${signal} (stderr: ${diagnostic})`
         : code !== 0
@@ -272,7 +274,7 @@ export async function codexAsk(
       }
       cleanup();
       if (problem) {
-        reject(new Error(problem));
+        reject(failure ? new ModelTurnError(failure) : new Error(problem));
         return;
       }
       resolve({

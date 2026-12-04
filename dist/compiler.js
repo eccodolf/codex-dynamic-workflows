@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { facadeSource } from "./facade.js";
 import { analyzePhases } from "./graph.js";
+import { buildResultSchema } from "./result-schema.js";
 /** Identifiers with no place in a replayable run. */
 const FORBIDDEN_GLOBALS = new Set([
     "Date", "fetch", "fs", "process", "globalThis", "WebSocket", "XMLHttpRequest",
@@ -67,6 +68,9 @@ export function compileWorkflow(scriptPath, source, mode) {
         }
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
             diag(node, "dynamic import is not allowed in a workflow script");
+        }
+        if (ts.isIdentifier(node) && node.text === "__wfCheckLoop") {
+            diag(node, "`__wfCheckLoop` is reserved for the workflow runtime");
         }
         if (ts.isIdentifier(node) && !isNamePosition(node)) {
             const name = node.text;
@@ -264,7 +268,7 @@ export function compileWorkflow(scriptPath, source, mode) {
         });
     }
     // ---- render every used type with its transitive references ----
-    const typeText = {};
+    const typeText = Object.create(null);
     for (const used of typeUses) {
         typeText[used] = renderType(used, typeDecls, typeCheckerNames);
     }
@@ -273,6 +277,62 @@ export function compileWorkflow(scriptPath, source, mode) {
         const shape = typeShapes.get(used);
         if (shape)
             typeShape[used] = shape;
+    }
+    const holeBindings = {};
+    const resultSchemas = Object.create(null);
+    const canBuildContracts = !diagnostics.some((diagnostic) => diagnostic.category === "error");
+    if (mode === "run") {
+        const checkedSource = program.getSourceFile("/__wf_script__.ts");
+        const checker = program.getTypeChecker();
+        checkedSource.forEachChild(collectRuntimeMetadata);
+        function collectRuntimeMetadata(node) {
+            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "hole" &&
+                node.arguments.length === 2 &&
+                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+                const bindings = checker.getSymbolsInScope(node, ts.SymbolFlags.Value)
+                    .filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration) => declaration.getSourceFile() === checkedSource && declaration.getStart(checkedSource) >= WRAP_PREFIX.length))
+                    .map((symbol) => symbol.getName());
+                holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
+            }
+            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "agent" &&
+                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+                const persona = node.arguments[1];
+                if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+                    diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
+                }
+            }
+            if (canBuildContracts && ts.isCallExpression(node) && node.typeArguments?.length === 1 &&
+                ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
+                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+                const argument = node.typeArguments[0];
+                const name = argument.getText(checkedSource);
+                try {
+                    const contract = buildResultSchema(checker, checker.getTypeFromTypeNode(argument), argument);
+                    if (resultSchemas[name] && resultSchemas[name].digest !== contract.digest) {
+                        diag(argument, `ask<${name}> refers to different result contracts. Give the contracts distinct type names.`);
+                    }
+                    else {
+                        resultSchemas[name] = contract;
+                        if (typeText[name] === undefined) {
+                            if (ts.isTypeReferenceNode(argument)) {
+                                const seen = new Set();
+                                const referenced = [...new Set(matchIdentifiers(name))]
+                                    .filter((id) => typeCheckerNames.has(id))
+                                    .map((id) => renderType(id, typeDecls, typeCheckerNames, seen));
+                                typeText[name] = [...referenced.filter(Boolean), `type WorkflowResult = ${name};`].join("\n\n");
+                            }
+                            else {
+                                typeText[name] = name;
+                            }
+                        }
+                    }
+                }
+                catch (error) {
+                    diag(argument, `ask<${name}>: ${error.message}`);
+                }
+            }
+            node.forEachChild(collectRuntimeMetadata);
+        }
     }
     const phaseGraph = analyzePhases(source).graph;
     if (mode === "run")
@@ -288,12 +348,16 @@ export function compileWorkflow(scriptPath, source, mode) {
         agentNames: [...new Set(agentNames)],
         commands: [...new Set(commands)],
         holes,
+        holeBindings,
         typeText,
+        resultSchemas,
         typeShape,
         models: [...models].sort(),
     };
     function diag(n, message) {
-        const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+        const nodeSource = n.getSourceFile();
+        const offset = nodeSource === sf ? 0 : WRAP_PREFIX.length;
+        const lc = sf.getLineAndCharacterOfPosition(n.getStart(nodeSource) - offset);
         diagnostics.push({ file: scriptPath, line: lc.line + 1, col: lc.character + 1, message, category: "error" });
     }
 }
@@ -313,7 +377,7 @@ function collectTypeDeclarations(sf, source, out, shapes) {
             }
             shapes.set(node.name.text, { required, optional });
         }
-        else if (ts.isTypeAliasDeclaration(node) && node.name.text) {
+        else if ((ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node)) && node.name.text) {
             out.set(node.name.text, source.slice(node.getStart(sf), node.end));
             names.add(node.name.text);
         }

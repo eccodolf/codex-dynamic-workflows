@@ -12,5 +12,22 @@
     "orchestration",
     "subagents",
     "mcp"
-  ]
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/workflow-setup/SKILL.md",
+      "interface": {
+        "displayName": "Dynamic Workflows",
+        "shortDescription": "Local multi-agent workflows",
+        "longDescription": "Plan and run scripted multi-agent workflows in Codex. Follow phases and public agent output in a local viewer, recover runs from the journal, and publish results and artifacts.",
+        "developerName": "eccodolf",
+        "category": "Developer Tools",
+        "defaultPrompt": [
+          "Check Dynamic Workflows setup and run the local demo without a model.",
+          "Use $workflow to review this project's changes. Show the plan before starting.",
+          "Use $workflow to show recent runs for this project."
+        ]
+      }
+    }
+  }
 }

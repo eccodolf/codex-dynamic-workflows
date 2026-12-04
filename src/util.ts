@@ -1,6 +1,24 @@
 import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+
+export function writeFileAtomic(file: string, value: string): void {
+  const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, value, "utf8");
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temporary, file);
+  } catch (error) {
+    try { unlinkSync(temporary); } catch { /* Preserve the original replacement error. */ }
+    throw error;
+  }
+}
 
 export function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -76,19 +94,30 @@ function tryParse(s: string): unknown | undefined {
 export class Pool {
   private active = 0;
   private queue: (() => void)[] = [];
-  constructor(public readonly limit: number) {}
+  constructor(private limit: number) {}
+
+  resize(limit: number): void {
+    this.limit = limit;
+    this.wake();
+  }
+
+  private wake(): void {
+    while (this.active < this.limit && this.queue.length > 0) {
+      this.active++;
+      this.queue.shift()!();
+    }
+  }
 
   async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.active >= this.limit) {
-      await new Promise<void>((resolve) => this.queue.push(resolve));
-    }
-    this.active++;
+    await new Promise<void>((ready) => {
+      this.queue.push(ready);
+      this.wake();
+    });
     try {
       return await task();
     } finally {
       this.active--;
-      const next = this.queue.shift();
-      if (next) next();
+      this.wake();
     }
   }
 }

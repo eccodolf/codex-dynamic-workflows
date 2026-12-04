@@ -108,7 +108,7 @@ test("a full run over JSON-RPC: create → start → wait → completed", async 
   const created = await callTool("workflow_create", {
     name: "rpc",
     script: `
-interface Verdict { approved: boolean }
+interface Verdict { approved: boolean; feedback?: string }
 phase("Judge over RPC");
 const v = await agent("rpc-judge").ask<Verdict>("judge over rpc");
 return { approved: v.approved };
@@ -122,14 +122,13 @@ return { approved: v.approved };
   assert.equal(JSON.parse(started.result.content[0].text).started, true);
 
   let status = "running";
-  for (let i = 0; i < 40 && status !== "completed"; i++) {
+  for (let i = 0; i < 25 && !["completed", "errored", "stopped", "superseded"].includes(status); i++) {
     const waited = await callTool("workflow_wait", { run_id: createdBody.run_id, timeout_ms: 500 });
     status = JSON.parse(waited.result.content[0].text).status;
   }
-  assert.equal(status, "completed");
-
   const snap = await callTool("workflow_status", { run_id: createdBody.run_id });
   const body = JSON.parse(snap.result.content[0].text);
+  assert.equal(status, "completed", JSON.stringify(body.error));
   assert.deepEqual(body.result, { approved: true });
   assert.deepEqual(body.phases, ["Judge over RPC"]);
   assert.ok(fs.existsSync(body.scriptPath));

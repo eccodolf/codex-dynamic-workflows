@@ -69,6 +69,30 @@ return v;
   assert.equal(mine.length, 2);
 });
 
+test("the token budget includes both attempts of a corrective retry", async () => {
+  const prompt = "BADJSON corrective budget";
+  const callsBefore = readStubCalls(ws).length;
+  const run = await runScript(`
+interface Verdict { approved: boolean; feedback: string }
+return await agent("correction").ask<Verdict>("${prompt}");
+`, { maxTokens: 1500 });
+
+  assert.equal(run.meta.status, "stopped");
+  assert.match(run.meta.stopReason, /budget_exceeded \(2468\/1500 tokens\)/);
+  const restored = new Engine(ws).getRun(run.id);
+  const snapshot = restored.snapshot();
+  assert.deepEqual(snapshot.budget, { cap: 1500, spent: 2468 });
+  assert.equal(snapshot.tokens, 2468);
+  assert.equal(snapshot.cachedTokens, 1000);
+  assert.equal(restored.journal.all().filter((entry) => entry.k === "ask").length, 1);
+
+  const replayed = engine.amendRun(run, { maxTokens: 1 });
+  await waitFor(() => replayed.meta.status === "completed");
+  assert.deepEqual(replayed.snapshot().budget, { cap: 1, spent: 0 });
+  assert.equal(replayed.snapshot().replayedAsks, 1);
+  assert.equal(readStubCalls(ws).length - callsBefore, 2);
+});
+
 test("a typed ask that never yields JSON errors the run", async () => {
   const run = await runScript(`
 interface Verdict { approved: boolean }
@@ -183,6 +207,32 @@ return [a, b];
   assert.match(calls.at(-1).prompt, /REVISED beta ask/);
 });
 
+test("an amendment replays inherited asks after reopening and in the next amendment", async () => {
+  const prompt = "replay through amendment chain";
+  const ask = `const result = await agent("worker").ask("${prompt}");`;
+  const original = await runScript(`${ask} return result;`);
+  assert.equal(original.snapshot().result, `ok: ${prompt}`);
+
+  const first = engine.amendRun(original, {
+    script: `${ask} await hole<void>("continue", "Continue"); return result;`,
+  });
+  await waitFor(() => first.meta.status === "waiting_holes");
+
+  const restarted = new Engine(ws);
+  const reopened = restarted.getRun(first.id);
+  assert.deepEqual(reopened.fillHole("continue", "return;"), { ok: true, restarted: true });
+  await waitFor(() => reopened.meta.status === "completed");
+  const next = restarted.amendRun(reopened, { name: "next revision" });
+  await waitFor(() => next.meta.status === "completed");
+
+  assert.equal(readStubCalls(ws).filter((call) => call.prompt.includes(prompt)).length, 1);
+  for (const run of [reopened, next]) {
+    assert.equal(run.snapshot().result, `ok: ${prompt}`);
+    assert.equal(run.snapshot().replayedAsks, 1);
+    assert.equal(run.spentTokens(), 0);
+  }
+});
+
 test("amending an active run leaves its predecessor superseded after cancellation", async () => {
   for (const script of ["await new Promise<void>(() => {});", "return 1;"]) {
     const run = engine.createRun({ name: "active amendment", script });
@@ -203,7 +253,7 @@ test("amending an active run leaves its predecessor superseded after cancellatio
 
 test("channels pipeline between stages", async () => {
   const run = await runScript(`
-interface Fact { text: string }
+interface Fact { approved: boolean; feedback: string }
 const facts = channel<Fact>("facts");
 const seen: Fact[] = [];
 const produce = future(async () => {

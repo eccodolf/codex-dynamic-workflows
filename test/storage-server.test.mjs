@@ -50,6 +50,81 @@ test("MCP rejects an unknown caller root and persists explicit-workspace runs ac
   assert.ok(rpcBody(await next.call("workflow_list_runs")).runs.some((run) => run.id === created.run_id));
 });
 
+test("only the owning MCP process can change a running workflow, and recovery works after it exits", async (t) => {
+  const f = fixture(t);
+  const owner = await f.client("0.6.0");
+  const observer = await f.client("0.6.1");
+  const created = rpcBody(await owner.call("workflow_create", {
+    workspace: f.project,
+    script: 'log("entered"); await new Promise<void>(() => {});',
+  }));
+  const args = { run_id: created.run_id };
+  assert.equal(rpcBody(await owner.call("workflow_start", args)).snapshot.monitor.owned, true);
+  const observed = rpcBody(await observer.call("workflow_status", args));
+  assert.equal(observed.status, "running");
+  assert.equal(observed.monitor.owned, false);
+
+  for (const [tool, extra] of [
+    ["workflow_stop", {}],
+    ["workflow_resume", {}],
+    ["workflow_amend", { script: "return 2;" }],
+  ]) {
+    const result = await observer.call(tool, { ...args, ...extra });
+    assert.equal(result.isError, true, `${tool} must reject another session's active run`);
+    assert.match(result.content[0].text, /another MCP session/i);
+  }
+  assert.equal(rpcBody(await owner.call("workflow_status", args)).status, "running");
+  assert.equal(rpcBody(await observer.call("workflow_list_runs", {})).runs.length, 1);
+
+  await owner.close();
+  assert.equal(rpcBody(await observer.call("workflow_resume", args)).snapshot.monitor.owned, true);
+  rpcBody(await observer.call("workflow_stop", args));
+  const ended = rpcBody(await observer.call("workflow_status", args));
+  assert.equal(ended.status, "stopped");
+  assert.equal(ended.log.filter((line) => /entered/.test(line)).length, 2);
+});
+
+test("an unhandled rejection fails its own workflow while a sibling keeps running", async (t) => {
+  const f = fixture(t);
+  const client = await f.client("0.6.0");
+  const start = async (script) => {
+    const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script }));
+    const args = { run_id: draft.run_id };
+    rpcBody(await client.call("workflow_start", args));
+    return args;
+  };
+  const sibling = await start("await new Promise<void>(() => {});");
+  const rejected = await start('Promise.reject(new Error("belongs to the rejected run")); await new Promise<void>(() => {});');
+
+  const failure = rpcBody(await client.call("workflow_wait", { ...rejected, timeout_ms: 1000 }));
+  assert.equal(failure.status, "errored");
+  assert.equal(failure.error.name, "UnhandledRejection");
+  assert.match(failure.error.message, /belongs to the rejected run/);
+  assert.equal(rpcBody(await client.call("workflow_status", sibling)).status, "running");
+  rpcBody(await client.call("workflow_stop", sibling));
+});
+
+test("an unsupported return value records a serializable failure across a restart", async (t) => {
+  const f = fixture(t);
+  const client = await f.client("0.6.0");
+  const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script: "return 1n;" }));
+  const args = { run_id: draft.run_id };
+  rpcBody(await client.call("workflow_start", args));
+
+  const local = rpcBody(await client.call("workflow_wait", { ...args, timeout_ms: 1000 }));
+  assert.equal(local.status, "errored");
+  assert.equal(local.error.name, "ResultNotSerializable");
+  assert.match(local.error.message, /JSON/i);
+  assert.equal(local.result, undefined);
+
+  await client.close();
+  const observer = await f.client("0.6.1");
+  const restored = rpcBody(await observer.call("workflow_status", args));
+  assert.equal(restored.status, "errored");
+  assert.deepEqual(restored.error, local.error);
+  assert.equal(restored.result, undefined);
+});
+
 test("selected and advertised caller projects expose their legacy history read-only", async (t) => {
   const f=fixture(t),id="wf-project-00000001",legacy=path.join(f.project,".codex-workflow","runs",id);
   fs.mkdirSync(legacy,{recursive:true});const scriptPath=path.join(legacy,"script.ts");
