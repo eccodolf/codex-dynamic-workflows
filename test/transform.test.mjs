@@ -1,59 +1,72 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as vm from "node:vm";
 import { spliceHoleFills, buildExecSource } from "../dist/transform.js";
+import { compileWorkflow } from "../dist/compiler.js";
+import { realmContext } from "../dist/engine.js";
 
-test("spliceHoleFills replaces an unfilled hole with an async IIFE body", () => {
-  const src = `const x = 1;\nreturn await hole<string>("step one", \`x is \${x}\`);\n`;
-  const { source, spliced } = spliceHoleFills(src, { "step one": `return "filled:" + x;` });
+const execute = (source, bridge = {}) => new vm.Script(buildExecSource(source)).runInContext(realmContext(bridge));
+
+test("a fill retains its hole station, lexical bindings and return type contract", async () => {
+  const src = `const x = 1; return await hole<string>("step one", \`x is \${x}\`);`;
+  const { source, spliced } = spliceHoleFills(src, { "step one": 'return "filled:" + x;' });
   assert.deepEqual(spliced, ["step one"]);
-  assert.match(source, /\(async \(\) => \{/);
-  assert.match(source, /return "filled:" \+ x;/);
-  assert.ok(!source.includes('hole<string>'));
+  const compiled = compileWorkflow("fill.ts", source, "run");
+  assert.equal(compiled.ok, true);
+  assert.equal(compiled.phaseGraph.nodes[0].id, "step one");
+  assert.equal(await execute(source), "filled:1");
+  const wrong = spliceHoleFills(src, { "step one": "return 123;" });
+  assert.equal(compileWorkflow("bad-fill.ts", wrong.source, "run").ok, false);
 });
 
 test("spliceHoleFills leaves holes with a body untouched", () => {
-  const src = `return await hole<string>("h", "p", async () => "already filled");`;
-  const { source, spliced } = spliceHoleFills(src, { h: `return "new";` });
+  const src = 'return await hole<string>("h", "p", async () => "already filled");';
+  const { source, spliced } = spliceHoleFills(src, { h: 'return "new";' });
   assert.deepEqual(spliced, []);
   assert.equal(source, src);
 });
 
-test("spliceHoleFills only touches the named hole", () => {
-  const src = `const a = await hole<number>("first", "…");\nconst b = await hole<number>("second", "…");\nreturn a + b;\n`;
-  const { source, spliced } = spliceHoleFills(src, { second: `return 2;` });
-  assert.deepEqual(spliced, ["second"]);
-  assert.ok(source.includes('hole<number>("first"'));
-  assert.ok(!source.includes('hole<number>("second"'));
+test("fills only replace the named unfilled site and compose without losing scope", async () => {
+  const src = 'const a = await hole<number>("first", "…"); const b = await hole<number>("second", "…"); return a + b;';
+  const second = spliceHoleFills(src, { second: "return 2;" });
+  assert.deepEqual(second.spliced, ["second"]);
+  assert.deepEqual(spliceHoleFills(second.source, { second: "return 99;" }).spliced, []);
+  const first = spliceHoleFills(second.source, { first: "return 1;" });
+  assert.equal(await execute(first.source), 3);
 });
 
-test("buildExecSource rewrites typed asks and erases types", async () => {
-  const src = `
-interface Verdict { approved: boolean }
+test("a trailing comma and comment remain valid when the hole gets a body", async () => {
+  const fill = spliceHoleFills('return await hole<string>("h", "prompt", /* trailing */);', { h: 'return "ok";' });
+  assert.equal(compileWorkflow("trailing.ts", fill.source, "run").ok, true);
+  assert.equal(await execute(fill.source), "ok");
+});
+
+test("typed asks pass their contract only to actual agent handles", async () => {
+  const src = `interface Verdict { approved: boolean }
 const judge = agent("judge");
 const v = await judge.ask<Verdict>("Judge this.");
 const plain = await judge.ask("And now plain.");
-return v.approved ? plain : "none";
-`;
-  const js = buildExecSource(src);
-  assert.ok(!js.includes("interface"), "interfaces are erased");
-  // Type and lexical phase are runtime metadata; untyped asks keep an undefined type.
-  assert.match(js, /ask\("Judge this\.", "Verdict", ""\)/);
-  assert.match(js, /ask\("And now plain\.", void 0, ""\)/);
-  // the wrapped script is runnable: agent/log are looked up as globals
+return v.approved ? plain : "none";`;
   const calls = [];
-  const sandbox = {
-    agent: (name) => ({ ask: async (prompt, t) => { calls.push([name, prompt, t]); return t === undefined ? "plain reply" : { approved: true }; } }),
-  };
-  const vm = await import("node:vm");
-  const context = vm.createContext(sandbox);
-  const result = await new vm.Script(js, { filename: "wf.js" }).runInContext(context);
+  const result = await execute(src, {
+    agent: (name) => ({ ask: async (prompt, t) => {
+      calls.push([name, prompt, t]);
+      return t === undefined ? "plain reply" : { approved: true };
+    } }),
+  });
   assert.deepEqual(calls, [["judge", "Judge this.", "Verdict"], ["judge", "And now plain.", undefined]]);
   assert.equal(result, "plain reply");
 });
 
+test("optional agent calls keep their type contract and ordinary optional methods still short circuit", async () => {
+  const result = await execute(`interface V { approved: boolean } const a=agent("a"); return (await a?.ask<V>("typed optional")).approved;`, {
+    agent: () => ({ ask: async (_prompt, type) => type === "V" ? { approved: true } : "raw" }),
+  });
+  assert.equal(result, true);
+  const ordinary = await execute(`let calls=0; const absent=undefined; const local={ask:(...args:string[])=>args.length}; const x=absent?.ask((calls++,"x")); const y=local.ask?.("y"); return {calls,y,x:typeof x};`);
+  assert.deepEqual(JSON.parse(JSON.stringify(ordinary)), { calls: 0, y: 1, x: "undefined" });
+});
+
 test("buildExecSource keeps top-level await and return semantics", async () => {
-  const vm = await import("node:vm");
-  const js = buildExecSource(`const a = await Promise.resolve(2);\nreturn a * 21;`);
-  const result = await new vm.Script(js).runInContext(vm.createContext({}));
-  assert.equal(result, 42);
+  assert.equal(await execute("const a = await Promise.resolve(2); return a * 21;"), 42);
 });

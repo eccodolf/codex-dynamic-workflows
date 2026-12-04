@@ -65,6 +65,24 @@ test("upgrading legacy approval blocks removes duplicate MCP table declarations"
   assert.equal(config.mcp_servers["dynamic-workflows"].default_tools_approval_mode, "approve");
 });
 
+test("manual dotted and inline TOML server registrations are preserved", (t) => {
+  for (const initial of [
+    'mcp_servers.dynamic-workflows.command = "custom-node"\n',
+    'mcp_servers = { dynamic-workflows = { command = "custom-node" } }\n',
+  ]) {
+    const f = fixture(t, initial);
+    f.install();
+    assert.deepEqual(parse(fs.readFileSync(f.config, "utf8")), parse(initial));
+  }
+});
+
+test("sealed inline MCP tables are never corrupted when they cannot be extended", (t) => {
+  const initial = 'mcp_servers = { keep = { command = "keep" } }\n';
+  const f = fixture(t, initial);
+  assert.throws(() => f.install(), /cannot be extended safely/);
+  assert.equal(fs.readFileSync(f.config, "utf8"), initial);
+});
+
 test("manual MCP registration is preserved instead of appending a duplicate or changing permissions", (t) => {
   const initial = '[mcp_servers.dynamic-workflows]\ncommand = "my-wrapper"\ndefault_tools_approval_mode = "prompt"\n';
   const f = fixture(t, initial);

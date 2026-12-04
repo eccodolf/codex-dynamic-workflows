@@ -230857,8 +230857,14 @@ function analyzePhases(source) {
     }
   }
   function stamp(n, phase) {
-    if (sites.has(n.getStart(sf)))
+    const previous = sites.get(n.getStart(sf));
+    if (previous) {
+      if (previous.phase !== phase) {
+        previous.phase = "";
+        warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
+      }
       return;
+    }
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
@@ -230972,8 +230978,14 @@ function analyzePhases(source) {
     }
   }
   function expression(n, f) {
-    if (import_typescript.default.isIdentifier(n))
+    if (import_typescript.default.isIdentifier(n)) {
+      const parent = n.parent;
+      if ((import_typescript.default.isPropertyAccessExpression(parent) || import_typescript.default.isPropertyAssignment(parent)) && parent.name === n)
+        return /* @__PURE__ */ new Set();
       return f.values.get(n.text) ?? /* @__PURE__ */ new Set();
+    }
+    if (import_typescript.default.isTypeNode(n))
+      return /* @__PURE__ */ new Set();
     if (import_typescript.default.isAwaitExpression(n)) {
       const result2 = expression(n.expression, f);
       if (result2.size)
@@ -231015,6 +231027,7 @@ function analyzePhases(source) {
         const fill = n.arguments[2];
         if (fill && (import_typescript.default.isArrowFunction(fill) || import_typescript.default.isFunctionExpression(fill))) {
           const child = fork(f);
+          child.phase = id;
           child.frontier = /* @__PURE__ */ new Set([id]);
           return closure(fill, child);
         }
@@ -231022,6 +231035,9 @@ function analyzePhases(source) {
       }
       const args = n.arguments.map((a) => expression(a, f));
       const inputs = union2(...args);
+      const invoked = unwrap(n.expression);
+      if (import_typescript.default.isArrowFunction(invoked) || import_typescript.default.isFunctionExpression(invoked))
+        return closure(invoked, f, args);
       if (import_typescript.default.isPropertyAccessExpression(n.expression)) {
         const prop = n.expression;
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
@@ -231453,9 +231469,9 @@ function spliceHoleFills(source, fills) {
   const sites = [];
   const visit = (node2) => {
     if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "hole" && node2.arguments.length < 3) {
-      const nameArg = node2.arguments[0];
-      if (nameArg && import_typescript3.default.isStringLiteral(nameArg) && fills[nameArg.text] !== void 0) {
-        sites.push({ start: node2.getStart(sf), end: node2.end, name: nameArg.text });
+      const name = node2.arguments[0];
+      if (name && import_typescript3.default.isStringLiteral(name) && fills[name.text] !== void 0) {
+        sites.push({ start: node2.getStart(sf), end: node2.end, name: name.text, trailing: !!node2.arguments.hasTrailingComma });
       }
     }
     node2.forEachChild(visit);
@@ -231465,34 +231481,47 @@ function spliceHoleFills(source, fills) {
   const spliced = [];
   for (const site of sites.sort((a, b) => b.start - a.start)) {
     const fill = fills[site.name].trim();
-    const replacement = `(async () => {
+    const head = source.slice(site.start, site.end - 1);
+    const replacement = `${head}${site.trailing ? "" : ", "}async () => {
 ${indent(fill, 2)}
-})()`;
+})`;
     out = out.slice(0, site.start) + replacement + out.slice(site.end);
     spliced.push(site.name);
   }
   return { source: out, spliced };
 }
-function buildExecSource(effectiveSource) {
-  const sf = import_typescript3.default.createSourceFile("wf.ts", effectiveSource, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
-  const sites = analyzePhases(effectiveSource).sites;
+function buildExecSource(source) {
+  const sf = import_typescript3.default.createSourceFile("wf.ts", source, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
+  const sites = analyzePhases(source).sites;
   const transformer = (context) => (root) => {
     const visit = (node2) => {
       if (import_typescript3.default.isCallExpression(node2)) {
+        const isAsk = import_typescript3.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && node2.arguments.length === 1 && (!(node2.flags & import_typescript3.default.NodeFlags.OptionalChain) || !!node2.questionDotToken || !!node2.expression.questionDotToken);
+        const isWorld = import_typescript3.default.isPropertyAccessExpression(node2.expression) && import_typescript3.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && node2.expression.name.text === "run";
+        const isReport = import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "report";
+        if (!isAsk && !isWorld && !isReport)
+          return import_typescript3.default.visitEachChild(node2, visit, context);
         const site = sites.get(node2.getStart(sf));
         const args = node2.arguments.map((a) => import_typescript3.default.visitNode(a, visit));
         const phase = import_typescript3.default.factory.createStringLiteral(site?.phase ?? "");
-        if (import_typescript3.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && args.length === 1) {
+        if (isAsk && import_typescript3.default.isPropertyAccessExpression(node2.expression)) {
           const t = node2.typeArguments?.[0];
           const typeName = t ? import_typescript3.default.isTypeReferenceNode(t) ? t.typeName.getText(sf) : t.getText(sf) : void 0;
-          return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [args[0], typeName ? import_typescript3.default.factory.createStringLiteral(typeName) : import_typescript3.default.factory.createVoidZero(), phase]);
+          const prepare = import_typescript3.default.factory.createCallExpression(import_typescript3.default.factory.createIdentifier("__wfPrepareAsk"), void 0, [
+            import_typescript3.default.visitNode(node2.expression.expression, visit),
+            typeName ? import_typescript3.default.factory.createStringLiteral(typeName) : import_typescript3.default.factory.createVoidZero(),
+            phase,
+            node2.expression.questionDotToken ? import_typescript3.default.factory.createTrue() : import_typescript3.default.factory.createFalse(),
+            node2.questionDotToken ? import_typescript3.default.factory.createTrue() : import_typescript3.default.factory.createFalse()
+          ]);
+          return node2.questionDotToken || node2.expression.questionDotToken ? import_typescript3.default.factory.createCallChain(prepare, import_typescript3.default.factory.createToken(import_typescript3.default.SyntaxKind.QuestionDotToken), void 0, args) : import_typescript3.default.factory.createCallExpression(prepare, void 0, args);
         }
-        if (import_typescript3.default.isPropertyAccessExpression(node2.expression) && import_typescript3.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "world" && node2.expression.name.text === "run") {
+        if (isWorld) {
           while (args.length < 3)
             args.push(import_typescript3.default.factory.createVoidZero());
           return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, phase]);
         }
-        if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "report") {
+        if (isReport) {
           while (args.length < 2)
             args.push(import_typescript3.default.factory.createVoidZero());
           return import_typescript3.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, import_typescript3.default.factory.createStringLiteral(site?.id ?? ""), phase]);
@@ -231502,23 +231531,22 @@ function buildExecSource(effectiveSource) {
     };
     return import_typescript3.default.visitEachChild(root, visit, context);
   };
-  const printed = import_typescript3.default.transform(sf, [transformer]).transformed[0];
-  const code = import_typescript3.default.createPrinter({ newLine: import_typescript3.default.NewLineKind.LineFeed }).printFile(printed);
-  const wrapped = `(async () => {
+  const result = import_typescript3.default.transform(sf, [transformer]);
+  try {
+    const printed = result.transformed[0];
+    const code = import_typescript3.default.createPrinter({ newLine: import_typescript3.default.NewLineKind.LineFeed }).printFile(printed);
+    return import_typescript3.default.transpileModule(`(async () => {
 ${code}
-})();`;
-  const transpiled = import_typescript3.default.transpileModule(wrapped, {
-    compilerOptions: {
-      target: import_typescript3.default.ScriptTarget.ES2020,
-      module: import_typescript3.default.ModuleKind.None,
-      isolatedModules: true
-    }
-  });
-  return transpiled.outputText;
+})();`, {
+      compilerOptions: { target: import_typescript3.default.ScriptTarget.ES2020, module: import_typescript3.default.ModuleKind.None, isolatedModules: true }
+    }).outputText;
+  } finally {
+    result.dispose();
+  }
 }
 function indent(text, spaces) {
   const pad = " ".repeat(spaces);
-  return text.split("\n").map((line) => line.length === 0 ? line : pad + line).join("\n");
+  return text.split("\n").map((line) => line.length ? pad + line : line).join("\n");
 }
 
 // dist/journal.js
@@ -234056,12 +234084,21 @@ var REALM_BOOTSTRAP = String.raw`
   globalThis.phase = (name) => wf.phase(name);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
+  const agentMethods = new WeakMap();
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    return { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    const api = { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    agentMethods.set(api, api.ask);
+    return api;
+  };
+  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false) => {
+    if (optionalReceiver && receiver == null) return undefined;
+    const method = receiver.ask;
+    if (optionalMethod && method == null) return undefined;
+    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase] : [prompt]);
   };
   globalThis.hole = (name, prompt, body) =>
-    body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
+    body !== undefined ? (wf.phase?.(name), P.resolve().then(body)) : wrap(wf.hole(name, prompt));
   globalThis.future = (body) => P.resolve().then(body);
   globalThis.model = (key, table) => ({ __wfModel: table[key] });
   globalThis.channel = (name) => {
@@ -234881,9 +234918,11 @@ Your previous reply was not valid JSON for the required type. Reply again with O
   }
   recordArtifact(entry) {
     const prev = this.artifacts.filter((a) => a.id === entry.id);
-    this.journal.append(entry);
+    const version2 = entry.version || Number(prev[0]?.version ?? 0) + 1;
+    const recorded = { ...entry, version: version2 };
+    this.journal.append(recorded);
     this.artifacts = this.artifacts.filter((a) => a.id !== entry.id);
-    this.artifacts.push({ ...entry, version: prev.length + 1 });
+    this.artifacts.push(recorded);
     this.notify();
   }
   // -------------------------------------------------------------------- state

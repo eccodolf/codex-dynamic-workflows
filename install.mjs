@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "smol-toml";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const codexDir = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
@@ -42,8 +43,8 @@ function install() {
   fs.mkdirSync(codexDir, { recursive: true });
   const original = fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : "";
   const cleaned = withoutManagedConfig(original);
-  const manualServer = /^\s*\[\s*mcp_servers\s*\.\s*(?:dynamic-workflows|"dynamic-workflows"|'dynamic-workflows')\s*\]/m.test(cleaned)
-    || /^\s*(?:dynamic-workflows|"dynamic-workflows"|'dynamic-workflows')\s*=/m.test(cleaned);
+  const parsed = parse(cleaned);
+  const manualServer = Object.hasOwn(parsed.mcp_servers ?? {}, "dynamic-workflows");
   if (manualServer) {
     console.log("kept the existing manual dynamic-workflows server and its approval policy");
   } else {
@@ -57,6 +58,8 @@ function install() {
       "",
     ].join("\n");
     const config = cleaned.trimEnd() + (cleaned.trim() ? "\n\n" : "") + block;
+    try { parse(config); }
+    catch { throw new Error("The existing MCP configuration cannot be extended safely; config.toml was not changed. Register the server manually or use the marketplace install."); }
     if (config !== original) fs.writeFileSync(configPath, config, "utf8");
     console.log(`registered the trusted workflow server in ${configPath}`);
   }
@@ -68,5 +71,7 @@ function install() {
   console.log("Restart Codex, then invoke $workflow or select Workflow in /skills.");
 }
 
-if (process.argv.includes("--remove")) remove();
-else install();
+try {
+  if (process.argv.includes("--remove")) remove();
+  else install();
+} catch (error) { console.error(`install: ${error.message}`); process.exitCode = 1; }

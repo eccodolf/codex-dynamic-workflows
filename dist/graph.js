@@ -33,8 +33,14 @@ export function analyzePhases(source) {
         }
     }
     function stamp(n, phase) {
-        if (sites.has(n.getStart(sf)))
+        const previous = sites.get(n.getStart(sf));
+        if (previous) {
+            if (previous.phase !== phase) {
+                previous.phase = "";
+                warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
+            }
             return;
+        }
         const key = `${phase}|${n.getText(sf)}`;
         const occurrence = siteCounts.get(key) ?? 0;
         siteCounts.set(key, occurrence + 1);
@@ -154,8 +160,14 @@ export function analyzePhases(source) {
         }
     }
     function expression(n, f) {
-        if (ts.isIdentifier(n))
+        if (ts.isIdentifier(n)) {
+            const parent = n.parent;
+            if ((ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === n)
+                return new Set();
             return f.values.get(n.text) ?? new Set();
+        }
+        if (ts.isTypeNode(n))
+            return new Set();
         if (ts.isAwaitExpression(n)) {
             const result = expression(n.expression, f);
             if (result.size)
@@ -197,6 +209,7 @@ export function analyzePhases(source) {
                 const fill = n.arguments[2];
                 if (fill && (ts.isArrowFunction(fill) || ts.isFunctionExpression(fill))) {
                     const child = fork(f);
+                    child.phase = id;
                     child.frontier = new Set([id]);
                     return closure(fill, child);
                 }
@@ -204,6 +217,9 @@ export function analyzePhases(source) {
             }
             const args = n.arguments.map((a) => expression(a, f));
             const inputs = union(...args);
+            const invoked = unwrap(n.expression);
+            if (ts.isArrowFunction(invoked) || ts.isFunctionExpression(invoked))
+                return closure(invoked, f, args);
             if (ts.isPropertyAccessExpression(n.expression)) {
                 const prop = n.expression;
                 if (prop.name.text === "ask" || (named(prop.expression, "world") && prop.name.text === "run")) {

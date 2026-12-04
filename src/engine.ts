@@ -79,12 +79,21 @@ const REALM_BOOTSTRAP = String.raw`
   globalThis.phase = (name) => wf.phase(name);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
+  const agentMethods = new WeakMap();
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    return { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    const api = { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    agentMethods.set(api, api.ask);
+    return api;
+  };
+  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false) => {
+    if (optionalReceiver && receiver == null) return undefined;
+    const method = receiver.ask;
+    if (optionalMethod && method == null) return undefined;
+    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase] : [prompt]);
   };
   globalThis.hole = (name, prompt, body) =>
-    body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
+    body !== undefined ? (wf.phase?.(name), P.resolve().then(body)) : wrap(wf.hole(name, prompt));
   globalThis.future = (body) => P.resolve().then(body);
   globalThis.model = (key, table) => ({ __wfModel: table[key] });
   globalThis.channel = (name) => {
@@ -1002,9 +1011,11 @@ export class WfRun {
 
   private recordArtifact(entry: Record<string, unknown> & { id: string; version: number }): void {
     const prev = this.artifacts.filter((a) => a.id === entry.id);
-    this.journal.append(entry as Parameters<Journal["append"]>[0]);
+    const version = entry.version || (Number(prev[0]?.version ?? 0) + 1);
+    const recorded = { ...entry, version };
+    this.journal.append(recorded as Parameters<Journal["append"]>[0]);
     this.artifacts = this.artifacts.filter((a) => a.id !== entry.id);
-    this.artifacts.push({ ...entry, version: prev.length + 1 });
+    this.artifacts.push(recorded);
     this.notify();
   }
 
