@@ -55,7 +55,7 @@ function watchRecord(run: WfRun) {
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,
     pendingHoles: run.holesPending.size,
-    pendingQuestions: run.questionsPending.size,
+    pendingQuestions: snapshot.questions.length,
     outputCursor: (snapshot.monitor as { outputCursor?: number } | undefined)?.outputCursor,
     stopReason: run.meta.stopReason?.slice(0, 256),
   };

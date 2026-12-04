@@ -4,6 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { setupStub } from "./helpers.mjs";
 import { rpcClient, rpcBody } from "./rpc.mjs";
 
 function fixture(t) {
@@ -82,6 +84,60 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   const ended = rpcBody(await observer.call("workflow_status", args));
   assert.equal(ended.status, "stopped");
   assert.equal(ended.log.filter((line) => /entered/.test(line)).length, 2);
+});
+
+test("a checkpoint question is visible to an observer and answerable by its owner", async (t) => {
+  const f = fixture(t);
+  const oldBin = process.env.CODEX_BIN;
+  const codexBin = setupStub(path.join(f.root, "stub"));
+  if (oldBin === undefined) delete process.env.CODEX_BIN;
+  else process.env.CODEX_BIN = oldBin;
+  const owner = await f.client("0.6.0", { env: { CODEX_BIN: codexBin } });
+  const observer = await f.client("0.6.1");
+  const created = rpcBody(await owner.call("workflow_create", {
+    workspace: f.project,
+    script: `
+await agent("reviewer").ask("ESCALATE from the owning session");
+await new Promise<void>(() => {});
+`,
+  }));
+  const args = { run_id: created.run_id };
+  rpcBody(await owner.call("workflow_start", args));
+  try {
+    let owned = rpcBody(await owner.call("workflow_status", args));
+    for (let attempt = 0; attempt < 8 && !owned.questions.length; attempt++) {
+      owned = rpcBody(await owner.call("workflow_wait", { ...args, timeout_ms: 1000 }));
+    }
+    const [question] = owned.questions;
+    assert.ok(question);
+    assert.deepEqual(rpcBody(await observer.call("workflow_status", args)).questions, [question]);
+
+    const watch = () => {
+      const stdout = execFileSync(process.execPath, [
+        path.join(observer.plugin, "dist", "index.js"), "watch", created.run_id, "--timeout-ms", "10",
+      ], {
+        cwd: observer.plugin, encoding: "utf8", timeout: 8000, stdio: "pipe",
+        env: { ...process.env, CODEX_HOME: f.home, CODEX_WF_ROOT: "", CODEX_WF_DATA_DIR: "" },
+      });
+      return JSON.parse(stdout.split(/\r?\n/, 1)[0]);
+    };
+    const watching = watch();
+    assert.equal(watching.execution, "other_session");
+    assert.equal(watching.pendingQuestions, 1);
+
+    const answer = { question_id: question.id, answer: "Use 94." };
+    const rejected = await observer.call("workflow_answer_question", answer);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.content[0].text, /no pending question/i);
+    assert.equal(rpcBody(await owner.call("workflow_answer_question", answer)).answered, question.id);
+
+    const after = rpcBody(await observer.call("workflow_status", args));
+    assert.equal(after.status, "running");
+    assert.deepEqual(after.questions, []);
+    assert.equal(watch().pendingQuestions, 0);
+  } finally {
+    rpcBody(await owner.call("workflow_stop", args));
+  }
 });
 
 test("an unhandled rejection fails its own workflow while a sibling keeps running", async (t) => {

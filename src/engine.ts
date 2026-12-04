@@ -9,7 +9,7 @@ import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compil
 import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform.js";
 import { validateResult } from "./result-schema.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
-import { Journal, type CacheEntry } from "./journal.js";
+import { Journal, type CacheEntry, type JournalEntry } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
 import { Dashboards, renderChart, type ChartSpec, type ChartOptions } from "./dashboards.js";
 import { ActivityStore, askActivityId } from "./activity.js";
@@ -1443,17 +1443,17 @@ export class WfRun {
     setImmediate(() => {
       if (!this.executing || this.stopped || this.settled || !this.mainPending) return;
       if (this.pendingOps.size > 0 || this.questionsPending.size > 0) return;
+      if (this.holesPending.size > 0) {
+        // Filling a hole can wake a producer that a channel consumer is waiting for.
+        this.finish("waiting_holes");
+        return;
+      }
       const stuck = [...this.channels.values()].find((c) => !c.closed && c.waiters.length > 0 && c.queue.length === 0);
       if (stuck) {
         this.failRun({
           name: "ChannelDeadlock",
           message: `channel "${stuck.name}" has a consumer waiting but nobody can send any more: close the channel in the producing stage's finally`,
         });
-        return;
-      }
-      if (this.holesPending.size > 0) {
-        // every branch that can still run has parked at a hole: the run waits for a fill
-        this.finish("waiting_holes");
       }
     });
   }
@@ -1679,7 +1679,19 @@ export class WfRun {
     };
   }
 
-  snapshot(): Record<string, unknown> {
+  private visibleQuestions(entries: readonly JournalEntry[]): Iterable<Question> {
+    if (this.isLive() || this.meta.status !== "running") return this.questionsPending.values();
+
+    // A session observing an active run reads the questions and answers already in its journal.
+    const pending = new Map<string, Question>();
+    for (const entry of entries) {
+      if (entry.k === "question") pending.set(entry.id, entry);
+      else if (entry.k === "question_answer") pending.delete(entry.id);
+    }
+    return pending.values();
+  }
+
+  snapshot(): Record<string, unknown> & { questions: Question[] } {
     const entries = this.journal.all();
     const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
     const askEntries = entries.filter((e) => e.k === "ask");
@@ -1727,7 +1739,7 @@ export class WfRun {
       monitor: this.activity.snapshot(this.executing && !this.settled),
       replayedAsks: this.replayedAsks,
       holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
-      questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1000) : undefined })),
+      questions: [...this.visibleQuestions(entries)].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1000) : undefined })),
       log: this.logTail.slice(-30),
       reports: this.reports.slice(-20),
       artifacts: this.artifacts,
