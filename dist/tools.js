@@ -1,6 +1,8 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import * as vm from "node:vm";
 import { realmContext } from "./engine.js";
+import { Store } from "./store.js";
 import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource } from "./transform.js";
 import * as world from "./world.js";
@@ -9,6 +11,7 @@ import { WorkflowViewer } from "./viewer.js";
 import { clamp, truncate } from "./util.js";
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
+const workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
 export const TOOLS = [
     {
         name: "workflow_create",
@@ -19,6 +22,7 @@ export const TOOLS = [
         inputSchema: {
             type: "object",
             properties: {
+                workspace: workspaceField,
                 name: str("Short run label in the user's language. Always pass it for an inline script."),
                 script: str("The whole workflow script, inline. Exactly one of script/saved/path."),
                 path: str("A script file on disk (relative or absolute), usually the draft a previous result named. Exactly one of script/saved/path."),
@@ -131,7 +135,7 @@ export const TOOLS = [
             "The test bench for workflow authoring: check what a glob returns, how a command's output parses, whether a gate predicate works. Nothing persists.",
         inputSchema: {
             type: "object",
-            properties: { code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR path."), timeout_ms: int("Default 60000, max 600000.") },
+            properties: { workspace: workspaceField, code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR code. Relative to workspace."), timeout_ms: int("Default 60000, max 600000.") },
             additionalProperties: false,
         },
     },
@@ -141,6 +145,7 @@ export const TOOLS = [
         inputSchema: {
             type: "object",
             properties: {
+                workspace: workspaceField,
                 name: str("File-safe identifier: letters, digits, dot, dash, underscore."),
                 description: str("One line saying what the workflow does."),
                 whenToUse: str("When this workflow is the right answer."),
@@ -169,8 +174,8 @@ export const TOOLS = [
     },
     {
         name: "workflow_list_saved",
-        description: "List saved workflow definitions (project `.codex-workflow/saved/` shadows global `~/.codex-workflow/saved/`).",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        description: "List saved workflow definitions in the caller workspace (project `.codex-workflow/saved/` shadows global `~/.codex-workflow/saved/`).",
+        inputSchema: { type: "object", properties: { workspace: workspaceField }, additionalProperties: false },
     },
     {
         name: "workflow_list_models",
@@ -180,7 +185,7 @@ export const TOOLS = [
     },
     {
         name: "workflow_list_runs",
-        description: "List this workspace's workflow runs, newest first: id, name, status, when created.",
+        description: "List the persistent run history and read-only legacy histories, newest first: id, name, status, workspace, when created.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
     },
 ];
@@ -192,6 +197,7 @@ export async function callTool(ctx, name, args) {
                 return await workflowCreate(ctx, args);
             case "workflow_start": {
                 const run = engine.getRun(reqRunId(args));
+                run.assertWritable();
                 if (run.meta.status !== "awaiting_confirmation")
                     throw new Error(`run ${run.id} is ${run.meta.status}, not awaiting confirmation`);
                 void run.startExecution();
@@ -233,7 +239,12 @@ export async function callTool(ctx, name, args) {
             case "workflow_eval_snippet":
                 return await evalSnippet(ctx, args);
             case "workflow_save": {
-                const script = oneOf(args, "script", "script_path", (v) => (typeof v === "string" ? (fs.existsSync(v) ? fs.readFileSync(v, "utf8") : undefined) : undefined));
+                const workspace = await selectWorkspace(ctx, args);
+                const store = new Store(workspace);
+                const script = oneOf(args, "script", "script_path", (v) => {
+                    const file = path.resolve(workspace, String(v));
+                    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+                });
                 if (!script)
                     throw new Error("pass script (inline) or script_path, never both");
                 const saved = store.save({
@@ -248,13 +259,13 @@ export async function callTool(ctx, name, args) {
                 return { text: json({ saved: { name: saved.name, scope: saved.scope, file: saved.file } }) };
             }
             case "workflow_list_saved":
-                return { text: json(store.list()) };
+                return { text: json(new Store(await selectWorkspace(ctx, args)).list()) };
             case "workflow_list_models":
                 return { text: json(listCodexModels()) };
             case "workflow_list_runs":
                 return {
                     text: json({
-                        runs: engine.listRuns().map((r) => ({ id: r.id, name: r.meta.name, status: r.meta.status, createdAt: r.meta.createdAt, supersededBy: r.meta.supersededBy })),
+                        runs: engine.listRuns().map((r) => ({ id: r.id, name: r.meta.name, status: r.meta.status, workspace: r.meta.workspace, readOnly: r.readOnly, createdAt: r.meta.createdAt, supersededBy: r.meta.supersededBy })),
                     }),
                 };
             default:
@@ -266,7 +277,9 @@ export async function callTool(ctx, name, args) {
     }
 }
 async function workflowCreate(ctx, args) {
-    const { engine, store } = ctx;
+    const { engine } = ctx;
+    const workspace = await selectWorkspace(ctx, args);
+    const store = new Store(workspace);
     const sources = ["script", "path", "saved"].filter((k) => args[k] !== undefined);
     if (sources.length !== 1)
         throw new Error(`pass exactly one of script / path / saved (got ${sources.length})`);
@@ -289,7 +302,7 @@ async function workflowCreate(ctx, args) {
     }
     else if (source === "path") {
         const p = String(args.path);
-        const resolved = fs.existsSync(p) ? p : fs.existsSync(p) && p.endsWith(".ts") ? p : resolveWorkspace(engine, p);
+        const resolved = path.resolve(workspace, p);
         script = fs.readFileSync(resolved, "utf8");
         name = name ?? path2name(resolved);
     }
@@ -311,6 +324,7 @@ async function workflowCreate(ctx, args) {
     const run = engine.createRun({
         name: name ?? "workflow",
         script,
+        workspace,
         maxConcurrency: args.max_concurrency !== undefined ? clamp(Number(args.max_concurrency), 1, 64) : undefined,
         maxTokens: args.max_tokens !== undefined ? Math.max(1, Number(args.max_tokens)) : undefined,
         model: args.model !== undefined ? String(args.model) : undefined,
@@ -356,6 +370,7 @@ async function workflowCreate(ctx, args) {
 async function workflowAmend(ctx, args) {
     const { engine } = ctx;
     const old = engine.getRun(reqRunId(args));
+    old.assertWritable();
     if (args.script !== undefined && args.path !== undefined)
         throw new Error("pass script OR path, never both");
     let script;
@@ -367,7 +382,7 @@ async function workflowAmend(ctx, args) {
     }
     else if (args.path !== undefined) {
         const p = String(args.path);
-        const resolved = fs.existsSync(p) ? p : resolveWorkspace(engine, p);
+        const resolved = path.resolve(old.meta.workspace, p);
         const text = fs.readFileSync(resolved, "utf8");
         if (old.meta.scriptPath && text === fs.readFileSync(old.meta.scriptPath, "utf8")) {
             throw new Error("script_unchanged: the file still equals what the run ran — your Edit did not land");
@@ -393,11 +408,12 @@ async function workflowAmend(ctx, args) {
 async function workflowFillHole(ctx, args) {
     const { engine } = ctx;
     const run = engine.getRun(reqRunId(args));
+    run.assertWritable();
     if (args.script !== undefined && args.path !== undefined)
         throw new Error("pass script OR path, never both");
     let fill = "";
     if (args.path !== undefined)
-        fill = fs.readFileSync(String(args.path), "utf8");
+        fill = fs.readFileSync(path.resolve(run.meta.workspace, String(args.path)), "utf8");
     else if (args.script !== undefined)
         fill = String(args.script);
     else
@@ -439,12 +455,12 @@ async function workflowAnswerQuestion(ctx, args) {
     throw new Error(`no pending question "${qid}"; check workflow_status of the run that reported it`);
 }
 async function evalSnippet(ctx, args) {
-    const { engine } = ctx;
+    const workspace = await selectWorkspace(ctx, args);
     if ((args.code === undefined) === (args.path === undefined))
         throw new Error("pass exactly one of code / path");
-    const code = args.code !== undefined ? String(args.code) : fs.readFileSync(String(args.path), "utf8");
+    const code = args.code !== undefined ? String(args.code) : fs.readFileSync(path.resolve(workspace, String(args.path)), "utf8");
     const timeoutMs = clamp(Number(args.timeout_ms ?? 60_000), 1000, 600_000);
-    const snippetPath = `${engine.workspace}/.codex-workflow/drafts/snippet-${Date.now().toString(36)}.ts`;
+    const snippetPath = path.join(workspace, ".codex-workflow", "drafts", "snippet.ts");
     const compiled = compileWorkflow(snippetPath, code, "snippet");
     if (!compiled.ok) {
         return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
@@ -452,11 +468,11 @@ async function evalSnippet(ctx, args) {
     const logs = [];
     const bridge = {
         log: (...values) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-        worldRun: (cmd, cargs = [], o = {}) => world.runCommand(`${engine.workspace}${o.cwd ? "/" + o.cwd : ""}`, cmd, cargs, o),
-        filesGlob: (pattern) => world.globFiles(engine.workspace, pattern),
-        filesRead: (file, o) => world.readFileCapped(engine.workspace, file, o?.maxBytes),
-        filesGrep: (pattern, glob, o) => world.grepFiles(engine.workspace, pattern, glob, o?.maxResults),
-        gitChanged: (base) => world.gitChangedFiles(engine.workspace, base),
+        worldRun: (cmd, cargs = [], o = {}) => world.runCommand(path.resolve(workspace, o.cwd ?? "."), cmd, cargs, o),
+        filesGlob: (pattern) => world.globFiles(workspace, pattern),
+        filesRead: (file, o) => world.readFileCapped(workspace, file, o?.maxBytes),
+        filesGrep: (pattern, glob, o) => world.grepFiles(workspace, pattern, glob, o?.maxResults),
+        gitChanged: (base) => world.gitChangedFiles(workspace, base),
     };
     const context = realmContext(bridge);
     const execJs = buildExecSource(code);
@@ -495,11 +511,20 @@ function oneOf(args, a, b, readB) {
     }
     return undefined;
 }
-function resolveWorkspace(engine, p) {
-    const resolved = `${engine.workspace}/${p}`.replace(/\\/g, "/");
-    if (fs.existsSync(resolved))
-        return resolved;
-    throw new Error(`no script file at ${p} (also tried ${resolved})`);
+async function selectWorkspace(ctx, args) {
+    const explicit = args.workspace !== undefined || ctx.explicitWorkspace === true;
+    const value = args.workspace ?? (ctx.explicitWorkspace ? ctx.engine.workspace : await ctx.workspaceHint?.()) ?? ctx.engine.workspace;
+    if (typeof value !== "string" || !path.isAbsolute(value) || !fs.existsSync(value) || !fs.statSync(value).isDirectory()) {
+        throw new Error("workspace must be an existing absolute working directory");
+    }
+    const workspace = fs.realpathSync(value);
+    if (!explicit && ctx.pluginRoot) {
+        const relative = path.relative(fs.realpathSync(ctx.pluginRoot), workspace);
+        if (relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) {
+            throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory, not the plugin directory");
+        }
+    }
+    return workspace;
 }
 function path2name(p) {
     const base = p.replace(/\\/g, "/").split("/").pop() ?? "workflow";

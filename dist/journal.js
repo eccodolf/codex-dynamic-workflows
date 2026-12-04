@@ -2,11 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 const CACHE_KINDS = new Set(["ask", "run", "glob", "read", "grep", "git"]);
 export class Journal {
+    readOnly;
     entries = [];
     cacheMap = new Map();
     fd;
     filePath;
-    constructor(runDir) {
+    constructor(runDir, readOnly = false) {
+        this.readOnly = readOnly;
         this.filePath = path.join(runDir, "journal.jsonl");
         if (fs.existsSync(this.filePath)) {
             const raw = fs.readFileSync(this.filePath, "utf8");
@@ -22,7 +24,8 @@ export class Journal {
                 }
             }
         }
-        this.fd = fs.openSync(this.filePath, "a");
+        if (!readOnly)
+            this.fd = fs.openSync(this.filePath, "a");
     }
     /** Import finished work from another run's journal (AmendWorkflow). */
     static loadCache(runDir) {
@@ -47,6 +50,8 @@ export class Journal {
         return map;
     }
     append(entry) {
+        if (this.readOnly)
+            throw new Error("legacy journal is read-only");
         this.appendRaw(entry);
         if (this.fd !== undefined) {
             fs.writeSync(this.fd, JSON.stringify(entry) + "\n");

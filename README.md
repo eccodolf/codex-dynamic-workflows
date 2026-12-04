@@ -140,6 +140,23 @@ processes are not replaced. An explicit `CODEX_BIN` wins (absolute executable, `
 or JavaScript entry; a standard npm `.ps1` shim can also be unwrapped). Updating a
 different desktop installation does not update the npm installation and vice versa.
 
+### Project workspace and durable history
+
+Pass the calling Codex session's absolute project directory as `workspace` to
+`workflow_create`, `workflow_eval_snippet`, `workflow_save` and `workflow_list_saved`.
+The entry skill does this explicitly. A single advertised MCP file root can supply
+it; multiple roots are never guessed. `CODEX_WF_ROOT` remains an explicit default.
+An unknown caller root is rejected instead of writing into the plugin directory.
+Relative source/fill paths, `files.*`, commands and subagents use the selected project;
+amendments inherit the original workspace.
+
+New MCP run data is stored in `CODEX_HOME/dynamic-workflows/runs` (default
+`~/.codex/dynamic-workflows/runs`), or `CODEX_WF_DATA_DIR/runs` when overridden.
+Updating the plugin no longer hides runs in a new version cache. Saved definitions
+and drafts remain project-scoped. Existing project-local history and immediate
+version-sibling caches of this plugin are available read-only: nothing is moved,
+rewritten, resumed or amended. The viewer marks such runs as legacy history.
+
 ## The tool surface
 
 `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·

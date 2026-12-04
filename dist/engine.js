@@ -116,6 +116,7 @@ export class WfRun {
     events = new EventEmitter();
     id;
     dir;
+    readOnly;
     meta;
     journal;
     importedCache = new Map();
@@ -162,20 +163,26 @@ export class WfRun {
     constructor(opts) {
         this.id = opts.meta.id;
         this.dir = opts.dir;
+        this.readOnly = opts.readOnly ?? false;
         this.meta = opts.meta;
         this.askPool = new Pool(opts.meta.maxConcurrency);
-        this.journal = new Journal(opts.dir);
+        this.journal = new Journal(opts.dir, this.readOnly);
         if (opts.importedCache)
             this.importedCache = opts.importedCache;
         this.rebuildLiveView();
         this.events.setMaxListeners(50);
     }
-    static load(dir) {
+    static load(dir, readOnly = false) {
         const meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8"));
-        return new WfRun({ dir, meta });
+        return new WfRun({ dir, meta, readOnly });
+    }
+    assertWritable() {
+        if (this.readOnly)
+            throw new Error(`legacy run ${this.id} is read-only; it cannot be changed or resumed`);
     }
     // ---------------------------------------------------------------- lifecycle
     async startExecution() {
+        this.assertWritable();
         if (this.executing)
             throw new Error(`run ${this.id} is already executing`);
         this.executing = true;
@@ -259,6 +266,7 @@ export class WfRun {
         this.finish("completed");
     }
     failRun(error) {
+        this.assertWritable();
         this.mainPending = false;
         if (this.stopped) {
             this.finish("stopped");
@@ -293,6 +301,7 @@ export class WfRun {
     }
     stopped = false;
     stop(reason) {
+        this.assertWritable();
         if (["completed", "errored", "superseded", "stopped"].includes(this.meta.status))
             return;
         this.stopped = true;
@@ -322,6 +331,7 @@ export class WfRun {
         }
     }
     resume() {
+        this.assertWritable();
         if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
         // "running" here means the process that owned it exited (interrupted): that is resumable
@@ -333,6 +343,7 @@ export class WfRun {
         void this.startExecution();
     }
     fillHole(holeName, fillText) {
+        this.assertWritable();
         if (!this.holesPending.size && !this.journal.all().some((e) => e.k === "hole_open")) {
             throw new Error(`run ${this.id} has no holes to fill`);
         }
@@ -358,6 +369,7 @@ export class WfRun {
         return { ok: true, restarted: true };
     }
     answerQuestion(questionId, answer) {
+        this.assertWritable();
         const q = this.questionsPending.get(questionId);
         if (!q) {
             throw new Error(`no pending question "${questionId}" in run ${this.id}`);
@@ -369,6 +381,7 @@ export class WfRun {
         this.notify();
     }
     supersede(successorId) {
+        this.assertWritable();
         this.stop("superseded");
         this.meta.status = "superseded";
         this.meta.supersededBy = successorId;
@@ -969,6 +982,7 @@ export class WfRun {
         this.notify();
     }
     saveMeta() {
+        this.assertWritable();
         fs.writeFileSync(path.join(this.dir, "meta.json"), JSON.stringify(this.meta, null, 2), "utf8");
     }
     notify() {
@@ -1056,6 +1070,8 @@ export class WfRun {
             stopReason: this.meta.stopReason,
             createdAt: this.meta.createdAt,
             scriptPath: this.meta.scriptPath,
+            workspace: this.meta.workspace,
+            readOnly: this.readOnly,
             codexRuntime: this.meta.codexRuntime,
             phaseGraph: this.graphSnapshot(),
             phases: [...this.phaseNames],
@@ -1143,15 +1159,16 @@ export function stringify(v) {
         return String(v);
     }
 }
-// ---------------------------------------------------------------------- engine
 export class Engine {
     workspace;
+    options;
     runs = new Map();
-    constructor(workspace) {
+    constructor(workspace, options = {}) {
         this.workspace = workspace;
+        this.options = options;
     }
     runsDir() {
-        return path.join(this.workspace, ".codex-workflow", "runs");
+        return this.options.runsRoot ?? path.join(this.workspace, ".codex-workflow", "runs");
     }
     createRun(opts) {
         const id = newId("wf");
@@ -1164,7 +1181,7 @@ export class Engine {
             name: opts.name,
             status: "awaiting_confirmation",
             createdAt: new Date().toISOString(),
-            workspace: this.workspace,
+            workspace: opts.workspace ?? this.workspace,
             scriptPath,
             maxConcurrency: opts.maxConcurrency ?? 4,
             maxTokens: opts.maxTokens,
@@ -1173,12 +1190,14 @@ export class Engine {
             args: opts.args ?? {},
         };
         const run = new WfRun({ dir, meta });
+        run.saveMeta();
         this.runs.set(id, run);
         if (opts.autoStart)
             void run.startExecution();
         return run;
     }
     amendRun(old, opts) {
+        old.assertWritable();
         const id = newId("wf");
         const dir = path.join(this.runsDir(), id);
         fs.mkdirSync(dir, { recursive: true });
@@ -1190,7 +1209,7 @@ export class Engine {
             name: opts.name ?? old.meta.name,
             status: "awaiting_confirmation",
             createdAt: new Date().toISOString(),
-            workspace: this.workspace,
+            workspace: old.meta.workspace,
             scriptPath,
             maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
             maxTokens: opts.maxTokens ?? old.meta.maxTokens,
@@ -1201,37 +1220,44 @@ export class Engine {
         };
         const imported = new Map(Journal.loadCache(old.dir));
         const run = new WfRun({ dir, meta, importedCache: imported });
+        run.saveMeta();
         this.runs.set(id, run);
         old.supersede(id);
         void run.startExecution();
         return run;
     }
     getRun(id) {
+        if (!/^wf-[a-z0-9]+-[a-z0-9]+$/.test(id))
+            throw new Error(`no workflow run "${id}": invalid run id`);
         const live = this.runs.get(id);
         if (live)
             return live;
-        const dir = path.join(this.runsDir(), id);
-        if (!fs.existsSync(path.join(dir, "meta.json"))) {
-            throw new Error(`no workflow run "${id}" in this workspace`);
+        for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+            const dir = path.join(root, id);
+            if (!fs.existsSync(path.join(dir, "meta.json")))
+                continue;
+            const run = WfRun.load(dir, path.resolve(root) !== path.resolve(this.runsDir()));
+            this.runs.set(id, run);
+            return run;
         }
-        const run = WfRun.load(dir);
-        this.runs.set(id, run);
-        return run;
+        throw new Error(`no workflow run "${id}" in the run store`);
     }
     listRuns() {
-        const out = [];
-        if (fs.existsSync(this.runsDir())) {
-            for (const entry of fs.readdirSync(this.runsDir(), { withFileTypes: true })) {
-                if (!entry.isDirectory())
+        const out = new Map();
+        for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+            if (!fs.existsSync(root))
+                continue;
+            for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+                if (!entry.isDirectory() || out.has(entry.name))
                     continue;
                 try {
-                    out.push(this.getRun(entry.name));
+                    out.set(entry.name, this.getRun(entry.name));
                 }
                 catch {
                     // unreadable run dir: skip
                 }
             }
         }
-        return out.sort((a, b) => (a.meta.createdAt < b.meta.createdAt ? 1 : -1));
+        return [...out.values()].sort((a, b) => (a.meta.createdAt < b.meta.createdAt ? 1 : -1));
     }
 }

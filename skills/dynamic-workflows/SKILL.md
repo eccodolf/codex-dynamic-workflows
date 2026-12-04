@@ -17,6 +17,14 @@ subagent resume that session, so a subagent asked again keeps what it learned. T
 runs in the background, journals every settled step, and can be resumed, amended, and
 grown through holes while it runs.
 
+**Always pass the caller's absolute project directory as `workspace`** to
+`workflow_create`, `workflow_eval_snippet`, `workflow_save` and `workflow_list_saved`.
+Use the working directory of the calling Codex session, never the plugin/skill path.
+Relative script/fill paths, files and commands resolve against that workspace; amend
+inherits the original run's workspace. New run history lives outside the versioned
+plugin cache under `CODEX_HOME/dynamic-workflows/runs` (or `CODEX_WF_DATA_DIR/runs`).
+Legacy history is read-only: view it, but do not try to resume, amend or relocate it.
+
 ## 1. When a workflow is the right tool
 
 | The request | The tool |

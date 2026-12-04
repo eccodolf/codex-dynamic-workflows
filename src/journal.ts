@@ -36,7 +36,7 @@ export class Journal {
   private fd: number | undefined;
   private readonly filePath: string;
 
-  constructor(runDir: string) {
+  constructor(runDir: string, readonly readOnly = false) {
     this.filePath = path.join(runDir, "journal.jsonl");
     if (fs.existsSync(this.filePath)) {
       const raw = fs.readFileSync(this.filePath, "utf8");
@@ -50,7 +50,7 @@ export class Journal {
         }
       }
     }
-    this.fd = fs.openSync(this.filePath, "a");
+    if (!readOnly) this.fd = fs.openSync(this.filePath, "a");
   }
 
   /** Import finished work from another run's journal (AmendWorkflow). */
@@ -74,6 +74,7 @@ export class Journal {
   }
 
   append(entry: JournalEntry): void {
+    if (this.readOnly) throw new Error("legacy journal is read-only");
     this.appendRaw(entry);
     if (this.fd !== undefined) {
       fs.writeSync(this.fd, JSON.stringify(entry) + "\n");
