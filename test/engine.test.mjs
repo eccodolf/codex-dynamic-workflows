@@ -183,6 +183,24 @@ return [a, b];
   assert.match(calls.at(-1).prompt, /REVISED beta ask/);
 });
 
+test("amending an active run leaves its predecessor superseded after cancellation", async () => {
+  for (const script of ["await new Promise<void>(() => {});", "return 1;"]) {
+    const run = engine.createRun({ name: "active amendment", script });
+    const execution = run.startExecution();
+    await Promise.resolve();
+    assert.equal(run.meta.status, "running");
+
+    const successor = engine.amendRun(run, { script: "return 42;" });
+    await execution;
+    await waitFor(() => successor.meta.status === "completed");
+
+    const restored = new Engine(ws).getRun(run.id);
+    assert.equal(restored.meta.status, "superseded", script);
+    assert.equal(restored.meta.supersededBy, successor.id);
+    assert.deepEqual(restored.journal.all().filter((entry) => entry.k === "status").map((entry) => entry.status), ["running", "superseded"]);
+  }
+});
+
 test("channels pipeline between stages", async () => {
   const run = await runScript(`
 interface Fact { text: string }

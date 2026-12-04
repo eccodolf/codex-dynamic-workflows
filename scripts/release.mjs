@@ -22,17 +22,27 @@ if (!["patch", "minor", "major"].includes(bump)) {
 
 function run(cmd, args, opts = {}) {
   // npm is npm.cmd on Windows: go through a shell for it
-  execFileSync(cmd, args, { cwd: root, stdio: "inherit", shell: cmd === "npm", ...opts });
+  return execFileSync(cmd, args, { cwd: root, stdio: "inherit", shell: cmd === "npm", ...opts });
+}
+
+const releaseFiles = ["package.json", "package-lock.json", "plugin.json", "dist"];
+const releaseInputs = [...releaseFiles, "src", "scripts", "test", "tsconfig.json", "mcp.json"];
+const capture = { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] };
+const staged = run("git", ["diff", "--cached", "--name-only"], capture).trim();
+if (staged) {
+  console.error(`Resolve staged changes before releasing:\n${staged}`);
+  process.exit(1);
+}
+const dirty = run("git", ["status", "--porcelain", "--untracked-files=all", "--", ...releaseInputs], capture).trim();
+if (dirty) {
+  console.error(`Commit or set aside changes to release inputs before releasing:\n${dirty}`);
+  process.exit(1);
 }
 
 const pkgPath = path.join(root, "package.json");
-const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-const [major, minor, patch] = pkg.version.split(".").map(Number);
-const previous = pkg.version;
-const next = bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
-
-pkg.version = next;
-fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n", "utf8");
+const previous = JSON.parse(fs.readFileSync(pkgPath, "utf8")).version;
+run("npm", ["version", bump, "--no-git-tag-version", "--ignore-scripts"]);
+const next = JSON.parse(fs.readFileSync(pkgPath, "utf8")).version;
 const pluginPath = path.join(root, "plugin.json");
 const plugin = JSON.parse(fs.readFileSync(pluginPath, "utf8"));
 plugin.version = next;
@@ -41,8 +51,8 @@ console.log(`version ${previous} → ${next}`);
 
 run("npm", ["test"]);
 
-run("git", ["add", "-A"]);
-run("git", ["commit", "-m", `release v${next}`]);
+run("git", ["add", "--", ...releaseFiles]);
+run("git", ["commit", "--only", "-m", `release v${next}`, "--", ...releaseFiles]);
 run("git", ["push"]);
 console.log(`\nv${next} pushed. Refresh the marketplace:`);
 console.log(`  codex plugin marketplace upgrade eccodolf && codex plugin add codex-dynamic-workflows@eccodolf`);

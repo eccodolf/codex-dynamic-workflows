@@ -7263,2272 +7263,6 @@ var require_dist = __commonJS({
   }
 });
 
-// ../../../../node_modules/source-map/lib/base64.js
-var require_base64 = __commonJS({
-  "../../../../node_modules/source-map/lib/base64.js"(exports) {
-    var intToCharMap = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("");
-    exports.encode = function(number3) {
-      if (0 <= number3 && number3 < intToCharMap.length) {
-        return intToCharMap[number3];
-      }
-      throw new TypeError("Must be between 0 and 63: " + number3);
-    };
-    exports.decode = function(charCode) {
-      var bigA = 65;
-      var bigZ = 90;
-      var littleA = 97;
-      var littleZ = 122;
-      var zero = 48;
-      var nine = 57;
-      var plus = 43;
-      var slash = 47;
-      var littleOffset = 26;
-      var numberOffset = 52;
-      if (bigA <= charCode && charCode <= bigZ) {
-        return charCode - bigA;
-      }
-      if (littleA <= charCode && charCode <= littleZ) {
-        return charCode - littleA + littleOffset;
-      }
-      if (zero <= charCode && charCode <= nine) {
-        return charCode - zero + numberOffset;
-      }
-      if (charCode == plus) {
-        return 62;
-      }
-      if (charCode == slash) {
-        return 63;
-      }
-      return -1;
-    };
-  }
-});
-
-// ../../../../node_modules/source-map/lib/base64-vlq.js
-var require_base64_vlq = __commonJS({
-  "../../../../node_modules/source-map/lib/base64-vlq.js"(exports) {
-    var base642 = require_base64();
-    var VLQ_BASE_SHIFT = 5;
-    var VLQ_BASE = 1 << VLQ_BASE_SHIFT;
-    var VLQ_BASE_MASK = VLQ_BASE - 1;
-    var VLQ_CONTINUATION_BIT = VLQ_BASE;
-    function toVLQSigned(aValue) {
-      return aValue < 0 ? (-aValue << 1) + 1 : (aValue << 1) + 0;
-    }
-    function fromVLQSigned(aValue) {
-      var isNegative = (aValue & 1) === 1;
-      var shifted = aValue >> 1;
-      return isNegative ? -shifted : shifted;
-    }
-    exports.encode = function base64VLQ_encode(aValue) {
-      var encoded = "";
-      var digit2;
-      var vlq = toVLQSigned(aValue);
-      do {
-        digit2 = vlq & VLQ_BASE_MASK;
-        vlq >>>= VLQ_BASE_SHIFT;
-        if (vlq > 0) {
-          digit2 |= VLQ_CONTINUATION_BIT;
-        }
-        encoded += base642.encode(digit2);
-      } while (vlq > 0);
-      return encoded;
-    };
-    exports.decode = function base64VLQ_decode(aStr, aIndex, aOutParam) {
-      var strLen = aStr.length;
-      var result = 0;
-      var shift = 0;
-      var continuation, digit2;
-      do {
-        if (aIndex >= strLen) {
-          throw new Error("Expected more digits in base 64 VLQ value.");
-        }
-        digit2 = base642.decode(aStr.charCodeAt(aIndex++));
-        if (digit2 === -1) {
-          throw new Error("Invalid base64 digit: " + aStr.charAt(aIndex - 1));
-        }
-        continuation = !!(digit2 & VLQ_CONTINUATION_BIT);
-        digit2 &= VLQ_BASE_MASK;
-        result = result + (digit2 << shift);
-        shift += VLQ_BASE_SHIFT;
-      } while (continuation);
-      aOutParam.value = fromVLQSigned(result);
-      aOutParam.rest = aIndex;
-    };
-  }
-});
-
-// ../../../../node_modules/source-map/lib/util.js
-var require_util2 = __commonJS({
-  "../../../../node_modules/source-map/lib/util.js"(exports) {
-    function getArg(aArgs, aName, aDefaultValue) {
-      if (aName in aArgs) {
-        return aArgs[aName];
-      } else if (arguments.length === 3) {
-        return aDefaultValue;
-      } else {
-        throw new Error('"' + aName + '" is a required argument.');
-      }
-    }
-    exports.getArg = getArg;
-    var urlRegexp = /^(?:([\w+\-.]+):)?\/\/(?:(\w+:\w+)@)?([\w.-]*)(?::(\d+))?(.*)$/;
-    var dataUrlRegexp = /^data:.+\,.+$/;
-    function urlParse(aUrl) {
-      var match2 = aUrl.match(urlRegexp);
-      if (!match2) {
-        return null;
-      }
-      return {
-        scheme: match2[1],
-        auth: match2[2],
-        host: match2[3],
-        port: match2[4],
-        path: match2[5]
-      };
-    }
-    exports.urlParse = urlParse;
-    function urlGenerate(aParsedUrl) {
-      var url = "";
-      if (aParsedUrl.scheme) {
-        url += aParsedUrl.scheme + ":";
-      }
-      url += "//";
-      if (aParsedUrl.auth) {
-        url += aParsedUrl.auth + "@";
-      }
-      if (aParsedUrl.host) {
-        url += aParsedUrl.host;
-      }
-      if (aParsedUrl.port) {
-        url += ":" + aParsedUrl.port;
-      }
-      if (aParsedUrl.path) {
-        url += aParsedUrl.path;
-      }
-      return url;
-    }
-    exports.urlGenerate = urlGenerate;
-    function normalize2(aPath) {
-      var path14 = aPath;
-      var url = urlParse(aPath);
-      if (url) {
-        if (!url.path) {
-          return aPath;
-        }
-        path14 = url.path;
-      }
-      var isAbsolute4 = exports.isAbsolute(path14);
-      var parts = path14.split(/\/+/);
-      for (var part, up = 0, i = parts.length - 1; i >= 0; i--) {
-        part = parts[i];
-        if (part === ".") {
-          parts.splice(i, 1);
-        } else if (part === "..") {
-          up++;
-        } else if (up > 0) {
-          if (part === "") {
-            parts.splice(i + 1, up);
-            up = 0;
-          } else {
-            parts.splice(i, 2);
-            up--;
-          }
-        }
-      }
-      path14 = parts.join("/");
-      if (path14 === "") {
-        path14 = isAbsolute4 ? "/" : ".";
-      }
-      if (url) {
-        url.path = path14;
-        return urlGenerate(url);
-      }
-      return path14;
-    }
-    exports.normalize = normalize2;
-    function join12(aRoot, aPath) {
-      if (aRoot === "") {
-        aRoot = ".";
-      }
-      if (aPath === "") {
-        aPath = ".";
-      }
-      var aPathUrl = urlParse(aPath);
-      var aRootUrl = urlParse(aRoot);
-      if (aRootUrl) {
-        aRoot = aRootUrl.path || "/";
-      }
-      if (aPathUrl && !aPathUrl.scheme) {
-        if (aRootUrl) {
-          aPathUrl.scheme = aRootUrl.scheme;
-        }
-        return urlGenerate(aPathUrl);
-      }
-      if (aPathUrl || aPath.match(dataUrlRegexp)) {
-        return aPath;
-      }
-      if (aRootUrl && !aRootUrl.host && !aRootUrl.path) {
-        aRootUrl.host = aPath;
-        return urlGenerate(aRootUrl);
-      }
-      var joined = aPath.charAt(0) === "/" ? aPath : normalize2(aRoot.replace(/\/+$/, "") + "/" + aPath);
-      if (aRootUrl) {
-        aRootUrl.path = joined;
-        return urlGenerate(aRootUrl);
-      }
-      return joined;
-    }
-    exports.join = join12;
-    exports.isAbsolute = function(aPath) {
-      return aPath.charAt(0) === "/" || urlRegexp.test(aPath);
-    };
-    function relative5(aRoot, aPath) {
-      if (aRoot === "") {
-        aRoot = ".";
-      }
-      aRoot = aRoot.replace(/\/$/, "");
-      var level = 0;
-      while (aPath.indexOf(aRoot + "/") !== 0) {
-        var index = aRoot.lastIndexOf("/");
-        if (index < 0) {
-          return aPath;
-        }
-        aRoot = aRoot.slice(0, index);
-        if (aRoot.match(/^([^\/]+:\/)?\/*$/)) {
-          return aPath;
-        }
-        ++level;
-      }
-      return Array(level + 1).join("../") + aPath.substr(aRoot.length + 1);
-    }
-    exports.relative = relative5;
-    var supportsNullProto = (function() {
-      var obj = /* @__PURE__ */ Object.create(null);
-      return !("__proto__" in obj);
-    })();
-    function identity(s) {
-      return s;
-    }
-    function toSetString(aStr) {
-      if (isProtoString(aStr)) {
-        return "$" + aStr;
-      }
-      return aStr;
-    }
-    exports.toSetString = supportsNullProto ? identity : toSetString;
-    function fromSetString(aStr) {
-      if (isProtoString(aStr)) {
-        return aStr.slice(1);
-      }
-      return aStr;
-    }
-    exports.fromSetString = supportsNullProto ? identity : fromSetString;
-    function isProtoString(s) {
-      if (!s) {
-        return false;
-      }
-      var length = s.length;
-      if (length < 9) {
-        return false;
-      }
-      if (s.charCodeAt(length - 1) !== 95 || s.charCodeAt(length - 2) !== 95 || s.charCodeAt(length - 3) !== 111 || s.charCodeAt(length - 4) !== 116 || s.charCodeAt(length - 5) !== 111 || s.charCodeAt(length - 6) !== 114 || s.charCodeAt(length - 7) !== 112 || s.charCodeAt(length - 8) !== 95 || s.charCodeAt(length - 9) !== 95) {
-        return false;
-      }
-      for (var i = length - 10; i >= 0; i--) {
-        if (s.charCodeAt(i) !== 36) {
-          return false;
-        }
-      }
-      return true;
-    }
-    function compareByOriginalPositions(mappingA, mappingB, onlyCompareOriginal) {
-      var cmp = strcmp(mappingA.source, mappingB.source);
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalLine - mappingB.originalLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalColumn - mappingB.originalColumn;
-      if (cmp !== 0 || onlyCompareOriginal) {
-        return cmp;
-      }
-      cmp = mappingA.generatedColumn - mappingB.generatedColumn;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.generatedLine - mappingB.generatedLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      return strcmp(mappingA.name, mappingB.name);
-    }
-    exports.compareByOriginalPositions = compareByOriginalPositions;
-    function compareByGeneratedPositionsDeflated(mappingA, mappingB, onlyCompareGenerated) {
-      var cmp = mappingA.generatedLine - mappingB.generatedLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.generatedColumn - mappingB.generatedColumn;
-      if (cmp !== 0 || onlyCompareGenerated) {
-        return cmp;
-      }
-      cmp = strcmp(mappingA.source, mappingB.source);
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalLine - mappingB.originalLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalColumn - mappingB.originalColumn;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      return strcmp(mappingA.name, mappingB.name);
-    }
-    exports.compareByGeneratedPositionsDeflated = compareByGeneratedPositionsDeflated;
-    function strcmp(aStr1, aStr2) {
-      if (aStr1 === aStr2) {
-        return 0;
-      }
-      if (aStr1 === null) {
-        return 1;
-      }
-      if (aStr2 === null) {
-        return -1;
-      }
-      if (aStr1 > aStr2) {
-        return 1;
-      }
-      return -1;
-    }
-    function compareByGeneratedPositionsInflated(mappingA, mappingB) {
-      var cmp = mappingA.generatedLine - mappingB.generatedLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.generatedColumn - mappingB.generatedColumn;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = strcmp(mappingA.source, mappingB.source);
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalLine - mappingB.originalLine;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      cmp = mappingA.originalColumn - mappingB.originalColumn;
-      if (cmp !== 0) {
-        return cmp;
-      }
-      return strcmp(mappingA.name, mappingB.name);
-    }
-    exports.compareByGeneratedPositionsInflated = compareByGeneratedPositionsInflated;
-    function parseSourceMapInput(str2) {
-      return JSON.parse(str2.replace(/^\)]}'[^\n]*\n/, ""));
-    }
-    exports.parseSourceMapInput = parseSourceMapInput;
-    function computeSourceURL(sourceRoot, sourceURL, sourceMapURL) {
-      sourceURL = sourceURL || "";
-      if (sourceRoot) {
-        if (sourceRoot[sourceRoot.length - 1] !== "/" && sourceURL[0] !== "/") {
-          sourceRoot += "/";
-        }
-        sourceURL = sourceRoot + sourceURL;
-      }
-      if (sourceMapURL) {
-        var parsed = urlParse(sourceMapURL);
-        if (!parsed) {
-          throw new Error("sourceMapURL could not be parsed");
-        }
-        if (parsed.path) {
-          var index = parsed.path.lastIndexOf("/");
-          if (index >= 0) {
-            parsed.path = parsed.path.substring(0, index + 1);
-          }
-        }
-        sourceURL = join12(urlGenerate(parsed), sourceURL);
-      }
-      return normalize2(sourceURL);
-    }
-    exports.computeSourceURL = computeSourceURL;
-  }
-});
-
-// ../../../../node_modules/source-map/lib/array-set.js
-var require_array_set = __commonJS({
-  "../../../../node_modules/source-map/lib/array-set.js"(exports) {
-    var util = require_util2();
-    var has = Object.prototype.hasOwnProperty;
-    var hasNativeMap = typeof Map !== "undefined";
-    function ArraySet() {
-      this._array = [];
-      this._set = hasNativeMap ? /* @__PURE__ */ new Map() : /* @__PURE__ */ Object.create(null);
-    }
-    ArraySet.fromArray = function ArraySet_fromArray(aArray, aAllowDuplicates) {
-      var set = new ArraySet();
-      for (var i = 0, len = aArray.length; i < len; i++) {
-        set.add(aArray[i], aAllowDuplicates);
-      }
-      return set;
-    };
-    ArraySet.prototype.size = function ArraySet_size() {
-      return hasNativeMap ? this._set.size : Object.getOwnPropertyNames(this._set).length;
-    };
-    ArraySet.prototype.add = function ArraySet_add(aStr, aAllowDuplicates) {
-      var sStr = hasNativeMap ? aStr : util.toSetString(aStr);
-      var isDuplicate = hasNativeMap ? this.has(aStr) : has.call(this._set, sStr);
-      var idx = this._array.length;
-      if (!isDuplicate || aAllowDuplicates) {
-        this._array.push(aStr);
-      }
-      if (!isDuplicate) {
-        if (hasNativeMap) {
-          this._set.set(aStr, idx);
-        } else {
-          this._set[sStr] = idx;
-        }
-      }
-    };
-    ArraySet.prototype.has = function ArraySet_has(aStr) {
-      if (hasNativeMap) {
-        return this._set.has(aStr);
-      } else {
-        var sStr = util.toSetString(aStr);
-        return has.call(this._set, sStr);
-      }
-    };
-    ArraySet.prototype.indexOf = function ArraySet_indexOf(aStr) {
-      if (hasNativeMap) {
-        var idx = this._set.get(aStr);
-        if (idx >= 0) {
-          return idx;
-        }
-      } else {
-        var sStr = util.toSetString(aStr);
-        if (has.call(this._set, sStr)) {
-          return this._set[sStr];
-        }
-      }
-      throw new Error('"' + aStr + '" is not in the set.');
-    };
-    ArraySet.prototype.at = function ArraySet_at(aIdx) {
-      if (aIdx >= 0 && aIdx < this._array.length) {
-        return this._array[aIdx];
-      }
-      throw new Error("No element indexed by " + aIdx);
-    };
-    ArraySet.prototype.toArray = function ArraySet_toArray() {
-      return this._array.slice();
-    };
-    exports.ArraySet = ArraySet;
-  }
-});
-
-// ../../../../node_modules/source-map/lib/mapping-list.js
-var require_mapping_list = __commonJS({
-  "../../../../node_modules/source-map/lib/mapping-list.js"(exports) {
-    var util = require_util2();
-    function generatedPositionAfter(mappingA, mappingB) {
-      var lineA = mappingA.generatedLine;
-      var lineB = mappingB.generatedLine;
-      var columnA = mappingA.generatedColumn;
-      var columnB = mappingB.generatedColumn;
-      return lineB > lineA || lineB == lineA && columnB >= columnA || util.compareByGeneratedPositionsInflated(mappingA, mappingB) <= 0;
-    }
-    function MappingList() {
-      this._array = [];
-      this._sorted = true;
-      this._last = { generatedLine: -1, generatedColumn: 0 };
-    }
-    MappingList.prototype.unsortedForEach = function MappingList_forEach(aCallback, aThisArg) {
-      this._array.forEach(aCallback, aThisArg);
-    };
-    MappingList.prototype.add = function MappingList_add(aMapping) {
-      if (generatedPositionAfter(this._last, aMapping)) {
-        this._last = aMapping;
-        this._array.push(aMapping);
-      } else {
-        this._sorted = false;
-        this._array.push(aMapping);
-      }
-    };
-    MappingList.prototype.toArray = function MappingList_toArray() {
-      if (!this._sorted) {
-        this._array.sort(util.compareByGeneratedPositionsInflated);
-        this._sorted = true;
-      }
-      return this._array;
-    };
-    exports.MappingList = MappingList;
-  }
-});
-
-// ../../../../node_modules/source-map/lib/source-map-generator.js
-var require_source_map_generator = __commonJS({
-  "../../../../node_modules/source-map/lib/source-map-generator.js"(exports) {
-    var base64VLQ = require_base64_vlq();
-    var util = require_util2();
-    var ArraySet = require_array_set().ArraySet;
-    var MappingList = require_mapping_list().MappingList;
-    function SourceMapGenerator(aArgs) {
-      if (!aArgs) {
-        aArgs = {};
-      }
-      this._file = util.getArg(aArgs, "file", null);
-      this._sourceRoot = util.getArg(aArgs, "sourceRoot", null);
-      this._skipValidation = util.getArg(aArgs, "skipValidation", false);
-      this._sources = new ArraySet();
-      this._names = new ArraySet();
-      this._mappings = new MappingList();
-      this._sourcesContents = null;
-    }
-    SourceMapGenerator.prototype._version = 3;
-    SourceMapGenerator.fromSourceMap = function SourceMapGenerator_fromSourceMap(aSourceMapConsumer) {
-      var sourceRoot = aSourceMapConsumer.sourceRoot;
-      var generator = new SourceMapGenerator({
-        file: aSourceMapConsumer.file,
-        sourceRoot
-      });
-      aSourceMapConsumer.eachMapping(function(mapping) {
-        var newMapping = {
-          generated: {
-            line: mapping.generatedLine,
-            column: mapping.generatedColumn
-          }
-        };
-        if (mapping.source != null) {
-          newMapping.source = mapping.source;
-          if (sourceRoot != null) {
-            newMapping.source = util.relative(sourceRoot, newMapping.source);
-          }
-          newMapping.original = {
-            line: mapping.originalLine,
-            column: mapping.originalColumn
-          };
-          if (mapping.name != null) {
-            newMapping.name = mapping.name;
-          }
-        }
-        generator.addMapping(newMapping);
-      });
-      aSourceMapConsumer.sources.forEach(function(sourceFile) {
-        var sourceRelative = sourceFile;
-        if (sourceRoot !== null) {
-          sourceRelative = util.relative(sourceRoot, sourceFile);
-        }
-        if (!generator._sources.has(sourceRelative)) {
-          generator._sources.add(sourceRelative);
-        }
-        var content = aSourceMapConsumer.sourceContentFor(sourceFile);
-        if (content != null) {
-          generator.setSourceContent(sourceFile, content);
-        }
-      });
-      return generator;
-    };
-    SourceMapGenerator.prototype.addMapping = function SourceMapGenerator_addMapping(aArgs) {
-      var generated = util.getArg(aArgs, "generated");
-      var original = util.getArg(aArgs, "original", null);
-      var source = util.getArg(aArgs, "source", null);
-      var name = util.getArg(aArgs, "name", null);
-      if (!this._skipValidation) {
-        this._validateMapping(generated, original, source, name);
-      }
-      if (source != null) {
-        source = String(source);
-        if (!this._sources.has(source)) {
-          this._sources.add(source);
-        }
-      }
-      if (name != null) {
-        name = String(name);
-        if (!this._names.has(name)) {
-          this._names.add(name);
-        }
-      }
-      this._mappings.add({
-        generatedLine: generated.line,
-        generatedColumn: generated.column,
-        originalLine: original != null && original.line,
-        originalColumn: original != null && original.column,
-        source,
-        name
-      });
-    };
-    SourceMapGenerator.prototype.setSourceContent = function SourceMapGenerator_setSourceContent(aSourceFile, aSourceContent) {
-      var source = aSourceFile;
-      if (this._sourceRoot != null) {
-        source = util.relative(this._sourceRoot, source);
-      }
-      if (aSourceContent != null) {
-        if (!this._sourcesContents) {
-          this._sourcesContents = /* @__PURE__ */ Object.create(null);
-        }
-        this._sourcesContents[util.toSetString(source)] = aSourceContent;
-      } else if (this._sourcesContents) {
-        delete this._sourcesContents[util.toSetString(source)];
-        if (Object.keys(this._sourcesContents).length === 0) {
-          this._sourcesContents = null;
-        }
-      }
-    };
-    SourceMapGenerator.prototype.applySourceMap = function SourceMapGenerator_applySourceMap(aSourceMapConsumer, aSourceFile, aSourceMapPath) {
-      var sourceFile = aSourceFile;
-      if (aSourceFile == null) {
-        if (aSourceMapConsumer.file == null) {
-          throw new Error(
-            `SourceMapGenerator.prototype.applySourceMap requires either an explicit source file, or the source map's "file" property. Both were omitted.`
-          );
-        }
-        sourceFile = aSourceMapConsumer.file;
-      }
-      var sourceRoot = this._sourceRoot;
-      if (sourceRoot != null) {
-        sourceFile = util.relative(sourceRoot, sourceFile);
-      }
-      var newSources = new ArraySet();
-      var newNames = new ArraySet();
-      this._mappings.unsortedForEach(function(mapping) {
-        if (mapping.source === sourceFile && mapping.originalLine != null) {
-          var original = aSourceMapConsumer.originalPositionFor({
-            line: mapping.originalLine,
-            column: mapping.originalColumn
-          });
-          if (original.source != null) {
-            mapping.source = original.source;
-            if (aSourceMapPath != null) {
-              mapping.source = util.join(aSourceMapPath, mapping.source);
-            }
-            if (sourceRoot != null) {
-              mapping.source = util.relative(sourceRoot, mapping.source);
-            }
-            mapping.originalLine = original.line;
-            mapping.originalColumn = original.column;
-            if (original.name != null) {
-              mapping.name = original.name;
-            }
-          }
-        }
-        var source = mapping.source;
-        if (source != null && !newSources.has(source)) {
-          newSources.add(source);
-        }
-        var name = mapping.name;
-        if (name != null && !newNames.has(name)) {
-          newNames.add(name);
-        }
-      }, this);
-      this._sources = newSources;
-      this._names = newNames;
-      aSourceMapConsumer.sources.forEach(function(sourceFile2) {
-        var content = aSourceMapConsumer.sourceContentFor(sourceFile2);
-        if (content != null) {
-          if (aSourceMapPath != null) {
-            sourceFile2 = util.join(aSourceMapPath, sourceFile2);
-          }
-          if (sourceRoot != null) {
-            sourceFile2 = util.relative(sourceRoot, sourceFile2);
-          }
-          this.setSourceContent(sourceFile2, content);
-        }
-      }, this);
-    };
-    SourceMapGenerator.prototype._validateMapping = function SourceMapGenerator_validateMapping(aGenerated, aOriginal, aSource, aName) {
-      if (aOriginal && typeof aOriginal.line !== "number" && typeof aOriginal.column !== "number") {
-        throw new Error(
-          "original.line and original.column are not numbers -- you probably meant to omit the original mapping entirely and only map the generated position. If so, pass null for the original mapping instead of an object with empty or null values."
-        );
-      }
-      if (aGenerated && "line" in aGenerated && "column" in aGenerated && aGenerated.line > 0 && aGenerated.column >= 0 && !aOriginal && !aSource && !aName) {
-        return;
-      } else if (aGenerated && "line" in aGenerated && "column" in aGenerated && aOriginal && "line" in aOriginal && "column" in aOriginal && aGenerated.line > 0 && aGenerated.column >= 0 && aOriginal.line > 0 && aOriginal.column >= 0 && aSource) {
-        return;
-      } else {
-        throw new Error("Invalid mapping: " + JSON.stringify({
-          generated: aGenerated,
-          source: aSource,
-          original: aOriginal,
-          name: aName
-        }));
-      }
-    };
-    SourceMapGenerator.prototype._serializeMappings = function SourceMapGenerator_serializeMappings() {
-      var previousGeneratedColumn = 0;
-      var previousGeneratedLine = 1;
-      var previousOriginalColumn = 0;
-      var previousOriginalLine = 0;
-      var previousName = 0;
-      var previousSource = 0;
-      var result = "";
-      var next;
-      var mapping;
-      var nameIdx;
-      var sourceIdx;
-      var mappings = this._mappings.toArray();
-      for (var i = 0, len = mappings.length; i < len; i++) {
-        mapping = mappings[i];
-        next = "";
-        if (mapping.generatedLine !== previousGeneratedLine) {
-          previousGeneratedColumn = 0;
-          while (mapping.generatedLine !== previousGeneratedLine) {
-            next += ";";
-            previousGeneratedLine++;
-          }
-        } else {
-          if (i > 0) {
-            if (!util.compareByGeneratedPositionsInflated(mapping, mappings[i - 1])) {
-              continue;
-            }
-            next += ",";
-          }
-        }
-        next += base64VLQ.encode(mapping.generatedColumn - previousGeneratedColumn);
-        previousGeneratedColumn = mapping.generatedColumn;
-        if (mapping.source != null) {
-          sourceIdx = this._sources.indexOf(mapping.source);
-          next += base64VLQ.encode(sourceIdx - previousSource);
-          previousSource = sourceIdx;
-          next += base64VLQ.encode(mapping.originalLine - 1 - previousOriginalLine);
-          previousOriginalLine = mapping.originalLine - 1;
-          next += base64VLQ.encode(mapping.originalColumn - previousOriginalColumn);
-          previousOriginalColumn = mapping.originalColumn;
-          if (mapping.name != null) {
-            nameIdx = this._names.indexOf(mapping.name);
-            next += base64VLQ.encode(nameIdx - previousName);
-            previousName = nameIdx;
-          }
-        }
-        result += next;
-      }
-      return result;
-    };
-    SourceMapGenerator.prototype._generateSourcesContent = function SourceMapGenerator_generateSourcesContent(aSources, aSourceRoot) {
-      return aSources.map(function(source) {
-        if (!this._sourcesContents) {
-          return null;
-        }
-        if (aSourceRoot != null) {
-          source = util.relative(aSourceRoot, source);
-        }
-        var key = util.toSetString(source);
-        return Object.prototype.hasOwnProperty.call(this._sourcesContents, key) ? this._sourcesContents[key] : null;
-      }, this);
-    };
-    SourceMapGenerator.prototype.toJSON = function SourceMapGenerator_toJSON() {
-      var map = {
-        version: this._version,
-        sources: this._sources.toArray(),
-        names: this._names.toArray(),
-        mappings: this._serializeMappings()
-      };
-      if (this._file != null) {
-        map.file = this._file;
-      }
-      if (this._sourceRoot != null) {
-        map.sourceRoot = this._sourceRoot;
-      }
-      if (this._sourcesContents) {
-        map.sourcesContent = this._generateSourcesContent(map.sources, map.sourceRoot);
-      }
-      return map;
-    };
-    SourceMapGenerator.prototype.toString = function SourceMapGenerator_toString() {
-      return JSON.stringify(this.toJSON());
-    };
-    exports.SourceMapGenerator = SourceMapGenerator;
-  }
-});
-
-// ../../../../node_modules/source-map/lib/binary-search.js
-var require_binary_search = __commonJS({
-  "../../../../node_modules/source-map/lib/binary-search.js"(exports) {
-    exports.GREATEST_LOWER_BOUND = 1;
-    exports.LEAST_UPPER_BOUND = 2;
-    function recursiveSearch(aLow, aHigh, aNeedle, aHaystack, aCompare, aBias) {
-      var mid = Math.floor((aHigh - aLow) / 2) + aLow;
-      var cmp = aCompare(aNeedle, aHaystack[mid], true);
-      if (cmp === 0) {
-        return mid;
-      } else if (cmp > 0) {
-        if (aHigh - mid > 1) {
-          return recursiveSearch(mid, aHigh, aNeedle, aHaystack, aCompare, aBias);
-        }
-        if (aBias == exports.LEAST_UPPER_BOUND) {
-          return aHigh < aHaystack.length ? aHigh : -1;
-        } else {
-          return mid;
-        }
-      } else {
-        if (mid - aLow > 1) {
-          return recursiveSearch(aLow, mid, aNeedle, aHaystack, aCompare, aBias);
-        }
-        if (aBias == exports.LEAST_UPPER_BOUND) {
-          return mid;
-        } else {
-          return aLow < 0 ? -1 : aLow;
-        }
-      }
-    }
-    exports.search = function search(aNeedle, aHaystack, aCompare, aBias) {
-      if (aHaystack.length === 0) {
-        return -1;
-      }
-      var index = recursiveSearch(
-        -1,
-        aHaystack.length,
-        aNeedle,
-        aHaystack,
-        aCompare,
-        aBias || exports.GREATEST_LOWER_BOUND
-      );
-      if (index < 0) {
-        return -1;
-      }
-      while (index - 1 >= 0) {
-        if (aCompare(aHaystack[index], aHaystack[index - 1], true) !== 0) {
-          break;
-        }
-        --index;
-      }
-      return index;
-    };
-  }
-});
-
-// ../../../../node_modules/source-map/lib/quick-sort.js
-var require_quick_sort = __commonJS({
-  "../../../../node_modules/source-map/lib/quick-sort.js"(exports) {
-    function swap(ary, x, y) {
-      var temp = ary[x];
-      ary[x] = ary[y];
-      ary[y] = temp;
-    }
-    function randomIntInRange(low, high) {
-      return Math.round(low + Math.random() * (high - low));
-    }
-    function doQuickSort(ary, comparator, p, r) {
-      if (p < r) {
-        var pivotIndex = randomIntInRange(p, r);
-        var i = p - 1;
-        swap(ary, pivotIndex, r);
-        var pivot = ary[r];
-        for (var j = p; j < r; j++) {
-          if (comparator(ary[j], pivot) <= 0) {
-            i += 1;
-            swap(ary, i, j);
-          }
-        }
-        swap(ary, i + 1, j);
-        var q = i + 1;
-        doQuickSort(ary, comparator, p, q - 1);
-        doQuickSort(ary, comparator, q + 1, r);
-      }
-    }
-    exports.quickSort = function(ary, comparator) {
-      doQuickSort(ary, comparator, 0, ary.length - 1);
-    };
-  }
-});
-
-// ../../../../node_modules/source-map/lib/source-map-consumer.js
-var require_source_map_consumer = __commonJS({
-  "../../../../node_modules/source-map/lib/source-map-consumer.js"(exports) {
-    var util = require_util2();
-    var binarySearch = require_binary_search();
-    var ArraySet = require_array_set().ArraySet;
-    var base64VLQ = require_base64_vlq();
-    var quickSort = require_quick_sort().quickSort;
-    function SourceMapConsumer(aSourceMap, aSourceMapURL) {
-      var sourceMap = aSourceMap;
-      if (typeof aSourceMap === "string") {
-        sourceMap = util.parseSourceMapInput(aSourceMap);
-      }
-      return sourceMap.sections != null ? new IndexedSourceMapConsumer(sourceMap, aSourceMapURL) : new BasicSourceMapConsumer(sourceMap, aSourceMapURL);
-    }
-    SourceMapConsumer.fromSourceMap = function(aSourceMap, aSourceMapURL) {
-      return BasicSourceMapConsumer.fromSourceMap(aSourceMap, aSourceMapURL);
-    };
-    SourceMapConsumer.prototype._version = 3;
-    SourceMapConsumer.prototype.__generatedMappings = null;
-    Object.defineProperty(SourceMapConsumer.prototype, "_generatedMappings", {
-      configurable: true,
-      enumerable: true,
-      get: function() {
-        if (!this.__generatedMappings) {
-          this._parseMappings(this._mappings, this.sourceRoot);
-        }
-        return this.__generatedMappings;
-      }
-    });
-    SourceMapConsumer.prototype.__originalMappings = null;
-    Object.defineProperty(SourceMapConsumer.prototype, "_originalMappings", {
-      configurable: true,
-      enumerable: true,
-      get: function() {
-        if (!this.__originalMappings) {
-          this._parseMappings(this._mappings, this.sourceRoot);
-        }
-        return this.__originalMappings;
-      }
-    });
-    SourceMapConsumer.prototype._charIsMappingSeparator = function SourceMapConsumer_charIsMappingSeparator(aStr, index) {
-      var c = aStr.charAt(index);
-      return c === ";" || c === ",";
-    };
-    SourceMapConsumer.prototype._parseMappings = function SourceMapConsumer_parseMappings(aStr, aSourceRoot) {
-      throw new Error("Subclasses must implement _parseMappings");
-    };
-    SourceMapConsumer.GENERATED_ORDER = 1;
-    SourceMapConsumer.ORIGINAL_ORDER = 2;
-    SourceMapConsumer.GREATEST_LOWER_BOUND = 1;
-    SourceMapConsumer.LEAST_UPPER_BOUND = 2;
-    SourceMapConsumer.prototype.eachMapping = function SourceMapConsumer_eachMapping(aCallback, aContext, aOrder) {
-      var context = aContext || null;
-      var order = aOrder || SourceMapConsumer.GENERATED_ORDER;
-      var mappings;
-      switch (order) {
-        case SourceMapConsumer.GENERATED_ORDER:
-          mappings = this._generatedMappings;
-          break;
-        case SourceMapConsumer.ORIGINAL_ORDER:
-          mappings = this._originalMappings;
-          break;
-        default:
-          throw new Error("Unknown order of iteration.");
-      }
-      var sourceRoot = this.sourceRoot;
-      mappings.map(function(mapping) {
-        var source = mapping.source === null ? null : this._sources.at(mapping.source);
-        source = util.computeSourceURL(sourceRoot, source, this._sourceMapURL);
-        return {
-          source,
-          generatedLine: mapping.generatedLine,
-          generatedColumn: mapping.generatedColumn,
-          originalLine: mapping.originalLine,
-          originalColumn: mapping.originalColumn,
-          name: mapping.name === null ? null : this._names.at(mapping.name)
-        };
-      }, this).forEach(aCallback, context);
-    };
-    SourceMapConsumer.prototype.allGeneratedPositionsFor = function SourceMapConsumer_allGeneratedPositionsFor(aArgs) {
-      var line = util.getArg(aArgs, "line");
-      var needle = {
-        source: util.getArg(aArgs, "source"),
-        originalLine: line,
-        originalColumn: util.getArg(aArgs, "column", 0)
-      };
-      needle.source = this._findSourceIndex(needle.source);
-      if (needle.source < 0) {
-        return [];
-      }
-      var mappings = [];
-      var index = this._findMapping(
-        needle,
-        this._originalMappings,
-        "originalLine",
-        "originalColumn",
-        util.compareByOriginalPositions,
-        binarySearch.LEAST_UPPER_BOUND
-      );
-      if (index >= 0) {
-        var mapping = this._originalMappings[index];
-        if (aArgs.column === void 0) {
-          var originalLine = mapping.originalLine;
-          while (mapping && mapping.originalLine === originalLine) {
-            mappings.push({
-              line: util.getArg(mapping, "generatedLine", null),
-              column: util.getArg(mapping, "generatedColumn", null),
-              lastColumn: util.getArg(mapping, "lastGeneratedColumn", null)
-            });
-            mapping = this._originalMappings[++index];
-          }
-        } else {
-          var originalColumn = mapping.originalColumn;
-          while (mapping && mapping.originalLine === line && mapping.originalColumn == originalColumn) {
-            mappings.push({
-              line: util.getArg(mapping, "generatedLine", null),
-              column: util.getArg(mapping, "generatedColumn", null),
-              lastColumn: util.getArg(mapping, "lastGeneratedColumn", null)
-            });
-            mapping = this._originalMappings[++index];
-          }
-        }
-      }
-      return mappings;
-    };
-    exports.SourceMapConsumer = SourceMapConsumer;
-    function BasicSourceMapConsumer(aSourceMap, aSourceMapURL) {
-      var sourceMap = aSourceMap;
-      if (typeof aSourceMap === "string") {
-        sourceMap = util.parseSourceMapInput(aSourceMap);
-      }
-      var version3 = util.getArg(sourceMap, "version");
-      var sources = util.getArg(sourceMap, "sources");
-      var names = util.getArg(sourceMap, "names", []);
-      var sourceRoot = util.getArg(sourceMap, "sourceRoot", null);
-      var sourcesContent = util.getArg(sourceMap, "sourcesContent", null);
-      var mappings = util.getArg(sourceMap, "mappings");
-      var file = util.getArg(sourceMap, "file", null);
-      if (version3 != this._version) {
-        throw new Error("Unsupported version: " + version3);
-      }
-      if (sourceRoot) {
-        sourceRoot = util.normalize(sourceRoot);
-      }
-      sources = sources.map(String).map(util.normalize).map(function(source) {
-        return sourceRoot && util.isAbsolute(sourceRoot) && util.isAbsolute(source) ? util.relative(sourceRoot, source) : source;
-      });
-      this._names = ArraySet.fromArray(names.map(String), true);
-      this._sources = ArraySet.fromArray(sources, true);
-      this._absoluteSources = this._sources.toArray().map(function(s) {
-        return util.computeSourceURL(sourceRoot, s, aSourceMapURL);
-      });
-      this.sourceRoot = sourceRoot;
-      this.sourcesContent = sourcesContent;
-      this._mappings = mappings;
-      this._sourceMapURL = aSourceMapURL;
-      this.file = file;
-    }
-    BasicSourceMapConsumer.prototype = Object.create(SourceMapConsumer.prototype);
-    BasicSourceMapConsumer.prototype.consumer = SourceMapConsumer;
-    BasicSourceMapConsumer.prototype._findSourceIndex = function(aSource) {
-      var relativeSource = aSource;
-      if (this.sourceRoot != null) {
-        relativeSource = util.relative(this.sourceRoot, relativeSource);
-      }
-      if (this._sources.has(relativeSource)) {
-        return this._sources.indexOf(relativeSource);
-      }
-      var i;
-      for (i = 0; i < this._absoluteSources.length; ++i) {
-        if (this._absoluteSources[i] == aSource) {
-          return i;
-        }
-      }
-      return -1;
-    };
-    BasicSourceMapConsumer.fromSourceMap = function SourceMapConsumer_fromSourceMap(aSourceMap, aSourceMapURL) {
-      var smc = Object.create(BasicSourceMapConsumer.prototype);
-      var names = smc._names = ArraySet.fromArray(aSourceMap._names.toArray(), true);
-      var sources = smc._sources = ArraySet.fromArray(aSourceMap._sources.toArray(), true);
-      smc.sourceRoot = aSourceMap._sourceRoot;
-      smc.sourcesContent = aSourceMap._generateSourcesContent(
-        smc._sources.toArray(),
-        smc.sourceRoot
-      );
-      smc.file = aSourceMap._file;
-      smc._sourceMapURL = aSourceMapURL;
-      smc._absoluteSources = smc._sources.toArray().map(function(s) {
-        return util.computeSourceURL(smc.sourceRoot, s, aSourceMapURL);
-      });
-      var generatedMappings = aSourceMap._mappings.toArray().slice();
-      var destGeneratedMappings = smc.__generatedMappings = [];
-      var destOriginalMappings = smc.__originalMappings = [];
-      for (var i = 0, length = generatedMappings.length; i < length; i++) {
-        var srcMapping = generatedMappings[i];
-        var destMapping = new Mapping();
-        destMapping.generatedLine = srcMapping.generatedLine;
-        destMapping.generatedColumn = srcMapping.generatedColumn;
-        if (srcMapping.source) {
-          destMapping.source = sources.indexOf(srcMapping.source);
-          destMapping.originalLine = srcMapping.originalLine;
-          destMapping.originalColumn = srcMapping.originalColumn;
-          if (srcMapping.name) {
-            destMapping.name = names.indexOf(srcMapping.name);
-          }
-          destOriginalMappings.push(destMapping);
-        }
-        destGeneratedMappings.push(destMapping);
-      }
-      quickSort(smc.__originalMappings, util.compareByOriginalPositions);
-      return smc;
-    };
-    BasicSourceMapConsumer.prototype._version = 3;
-    Object.defineProperty(BasicSourceMapConsumer.prototype, "sources", {
-      get: function() {
-        return this._absoluteSources.slice();
-      }
-    });
-    function Mapping() {
-      this.generatedLine = 0;
-      this.generatedColumn = 0;
-      this.source = null;
-      this.originalLine = null;
-      this.originalColumn = null;
-      this.name = null;
-    }
-    BasicSourceMapConsumer.prototype._parseMappings = function SourceMapConsumer_parseMappings(aStr, aSourceRoot) {
-      var generatedLine = 1;
-      var previousGeneratedColumn = 0;
-      var previousOriginalLine = 0;
-      var previousOriginalColumn = 0;
-      var previousSource = 0;
-      var previousName = 0;
-      var length = aStr.length;
-      var index = 0;
-      var cachedSegments = {};
-      var temp = {};
-      var originalMappings = [];
-      var generatedMappings = [];
-      var mapping, str2, segment, end, value;
-      while (index < length) {
-        if (aStr.charAt(index) === ";") {
-          generatedLine++;
-          index++;
-          previousGeneratedColumn = 0;
-        } else if (aStr.charAt(index) === ",") {
-          index++;
-        } else {
-          mapping = new Mapping();
-          mapping.generatedLine = generatedLine;
-          for (end = index; end < length; end++) {
-            if (this._charIsMappingSeparator(aStr, end)) {
-              break;
-            }
-          }
-          str2 = aStr.slice(index, end);
-          segment = cachedSegments[str2];
-          if (segment) {
-            index += str2.length;
-          } else {
-            segment = [];
-            while (index < end) {
-              base64VLQ.decode(aStr, index, temp);
-              value = temp.value;
-              index = temp.rest;
-              segment.push(value);
-            }
-            if (segment.length === 2) {
-              throw new Error("Found a source, but no line and column");
-            }
-            if (segment.length === 3) {
-              throw new Error("Found a source and line, but no column");
-            }
-            cachedSegments[str2] = segment;
-          }
-          mapping.generatedColumn = previousGeneratedColumn + segment[0];
-          previousGeneratedColumn = mapping.generatedColumn;
-          if (segment.length > 1) {
-            mapping.source = previousSource + segment[1];
-            previousSource += segment[1];
-            mapping.originalLine = previousOriginalLine + segment[2];
-            previousOriginalLine = mapping.originalLine;
-            mapping.originalLine += 1;
-            mapping.originalColumn = previousOriginalColumn + segment[3];
-            previousOriginalColumn = mapping.originalColumn;
-            if (segment.length > 4) {
-              mapping.name = previousName + segment[4];
-              previousName += segment[4];
-            }
-          }
-          generatedMappings.push(mapping);
-          if (typeof mapping.originalLine === "number") {
-            originalMappings.push(mapping);
-          }
-        }
-      }
-      quickSort(generatedMappings, util.compareByGeneratedPositionsDeflated);
-      this.__generatedMappings = generatedMappings;
-      quickSort(originalMappings, util.compareByOriginalPositions);
-      this.__originalMappings = originalMappings;
-    };
-    BasicSourceMapConsumer.prototype._findMapping = function SourceMapConsumer_findMapping(aNeedle, aMappings, aLineName, aColumnName, aComparator, aBias) {
-      if (aNeedle[aLineName] <= 0) {
-        throw new TypeError("Line must be greater than or equal to 1, got " + aNeedle[aLineName]);
-      }
-      if (aNeedle[aColumnName] < 0) {
-        throw new TypeError("Column must be greater than or equal to 0, got " + aNeedle[aColumnName]);
-      }
-      return binarySearch.search(aNeedle, aMappings, aComparator, aBias);
-    };
-    BasicSourceMapConsumer.prototype.computeColumnSpans = function SourceMapConsumer_computeColumnSpans() {
-      for (var index = 0; index < this._generatedMappings.length; ++index) {
-        var mapping = this._generatedMappings[index];
-        if (index + 1 < this._generatedMappings.length) {
-          var nextMapping = this._generatedMappings[index + 1];
-          if (mapping.generatedLine === nextMapping.generatedLine) {
-            mapping.lastGeneratedColumn = nextMapping.generatedColumn - 1;
-            continue;
-          }
-        }
-        mapping.lastGeneratedColumn = Infinity;
-      }
-    };
-    BasicSourceMapConsumer.prototype.originalPositionFor = function SourceMapConsumer_originalPositionFor(aArgs) {
-      var needle = {
-        generatedLine: util.getArg(aArgs, "line"),
-        generatedColumn: util.getArg(aArgs, "column")
-      };
-      var index = this._findMapping(
-        needle,
-        this._generatedMappings,
-        "generatedLine",
-        "generatedColumn",
-        util.compareByGeneratedPositionsDeflated,
-        util.getArg(aArgs, "bias", SourceMapConsumer.GREATEST_LOWER_BOUND)
-      );
-      if (index >= 0) {
-        var mapping = this._generatedMappings[index];
-        if (mapping.generatedLine === needle.generatedLine) {
-          var source = util.getArg(mapping, "source", null);
-          if (source !== null) {
-            source = this._sources.at(source);
-            source = util.computeSourceURL(this.sourceRoot, source, this._sourceMapURL);
-          }
-          var name = util.getArg(mapping, "name", null);
-          if (name !== null) {
-            name = this._names.at(name);
-          }
-          return {
-            source,
-            line: util.getArg(mapping, "originalLine", null),
-            column: util.getArg(mapping, "originalColumn", null),
-            name
-          };
-        }
-      }
-      return {
-        source: null,
-        line: null,
-        column: null,
-        name: null
-      };
-    };
-    BasicSourceMapConsumer.prototype.hasContentsOfAllSources = function BasicSourceMapConsumer_hasContentsOfAllSources() {
-      if (!this.sourcesContent) {
-        return false;
-      }
-      return this.sourcesContent.length >= this._sources.size() && !this.sourcesContent.some(function(sc) {
-        return sc == null;
-      });
-    };
-    BasicSourceMapConsumer.prototype.sourceContentFor = function SourceMapConsumer_sourceContentFor(aSource, nullOnMissing) {
-      if (!this.sourcesContent) {
-        return null;
-      }
-      var index = this._findSourceIndex(aSource);
-      if (index >= 0) {
-        return this.sourcesContent[index];
-      }
-      var relativeSource = aSource;
-      if (this.sourceRoot != null) {
-        relativeSource = util.relative(this.sourceRoot, relativeSource);
-      }
-      var url;
-      if (this.sourceRoot != null && (url = util.urlParse(this.sourceRoot))) {
-        var fileUriAbsPath = relativeSource.replace(/^file:\/\//, "");
-        if (url.scheme == "file" && this._sources.has(fileUriAbsPath)) {
-          return this.sourcesContent[this._sources.indexOf(fileUriAbsPath)];
-        }
-        if ((!url.path || url.path == "/") && this._sources.has("/" + relativeSource)) {
-          return this.sourcesContent[this._sources.indexOf("/" + relativeSource)];
-        }
-      }
-      if (nullOnMissing) {
-        return null;
-      } else {
-        throw new Error('"' + relativeSource + '" is not in the SourceMap.');
-      }
-    };
-    BasicSourceMapConsumer.prototype.generatedPositionFor = function SourceMapConsumer_generatedPositionFor(aArgs) {
-      var source = util.getArg(aArgs, "source");
-      source = this._findSourceIndex(source);
-      if (source < 0) {
-        return {
-          line: null,
-          column: null,
-          lastColumn: null
-        };
-      }
-      var needle = {
-        source,
-        originalLine: util.getArg(aArgs, "line"),
-        originalColumn: util.getArg(aArgs, "column")
-      };
-      var index = this._findMapping(
-        needle,
-        this._originalMappings,
-        "originalLine",
-        "originalColumn",
-        util.compareByOriginalPositions,
-        util.getArg(aArgs, "bias", SourceMapConsumer.GREATEST_LOWER_BOUND)
-      );
-      if (index >= 0) {
-        var mapping = this._originalMappings[index];
-        if (mapping.source === needle.source) {
-          return {
-            line: util.getArg(mapping, "generatedLine", null),
-            column: util.getArg(mapping, "generatedColumn", null),
-            lastColumn: util.getArg(mapping, "lastGeneratedColumn", null)
-          };
-        }
-      }
-      return {
-        line: null,
-        column: null,
-        lastColumn: null
-      };
-    };
-    exports.BasicSourceMapConsumer = BasicSourceMapConsumer;
-    function IndexedSourceMapConsumer(aSourceMap, aSourceMapURL) {
-      var sourceMap = aSourceMap;
-      if (typeof aSourceMap === "string") {
-        sourceMap = util.parseSourceMapInput(aSourceMap);
-      }
-      var version3 = util.getArg(sourceMap, "version");
-      var sections = util.getArg(sourceMap, "sections");
-      if (version3 != this._version) {
-        throw new Error("Unsupported version: " + version3);
-      }
-      this._sources = new ArraySet();
-      this._names = new ArraySet();
-      var lastOffset = {
-        line: -1,
-        column: 0
-      };
-      this._sections = sections.map(function(s) {
-        if (s.url) {
-          throw new Error("Support for url field in sections not implemented.");
-        }
-        var offset = util.getArg(s, "offset");
-        var offsetLine = util.getArg(offset, "line");
-        var offsetColumn = util.getArg(offset, "column");
-        if (offsetLine < lastOffset.line || offsetLine === lastOffset.line && offsetColumn < lastOffset.column) {
-          throw new Error("Section offsets must be ordered and non-overlapping.");
-        }
-        lastOffset = offset;
-        return {
-          generatedOffset: {
-            // The offset fields are 0-based, but we use 1-based indices when
-            // encoding/decoding from VLQ.
-            generatedLine: offsetLine + 1,
-            generatedColumn: offsetColumn + 1
-          },
-          consumer: new SourceMapConsumer(util.getArg(s, "map"), aSourceMapURL)
-        };
-      });
-    }
-    IndexedSourceMapConsumer.prototype = Object.create(SourceMapConsumer.prototype);
-    IndexedSourceMapConsumer.prototype.constructor = SourceMapConsumer;
-    IndexedSourceMapConsumer.prototype._version = 3;
-    Object.defineProperty(IndexedSourceMapConsumer.prototype, "sources", {
-      get: function() {
-        var sources = [];
-        for (var i = 0; i < this._sections.length; i++) {
-          for (var j = 0; j < this._sections[i].consumer.sources.length; j++) {
-            sources.push(this._sections[i].consumer.sources[j]);
-          }
-        }
-        return sources;
-      }
-    });
-    IndexedSourceMapConsumer.prototype.originalPositionFor = function IndexedSourceMapConsumer_originalPositionFor(aArgs) {
-      var needle = {
-        generatedLine: util.getArg(aArgs, "line"),
-        generatedColumn: util.getArg(aArgs, "column")
-      };
-      var sectionIndex = binarySearch.search(
-        needle,
-        this._sections,
-        function(needle2, section2) {
-          var cmp = needle2.generatedLine - section2.generatedOffset.generatedLine;
-          if (cmp) {
-            return cmp;
-          }
-          return needle2.generatedColumn - section2.generatedOffset.generatedColumn;
-        }
-      );
-      var section = this._sections[sectionIndex];
-      if (!section) {
-        return {
-          source: null,
-          line: null,
-          column: null,
-          name: null
-        };
-      }
-      return section.consumer.originalPositionFor({
-        line: needle.generatedLine - (section.generatedOffset.generatedLine - 1),
-        column: needle.generatedColumn - (section.generatedOffset.generatedLine === needle.generatedLine ? section.generatedOffset.generatedColumn - 1 : 0),
-        bias: aArgs.bias
-      });
-    };
-    IndexedSourceMapConsumer.prototype.hasContentsOfAllSources = function IndexedSourceMapConsumer_hasContentsOfAllSources() {
-      return this._sections.every(function(s) {
-        return s.consumer.hasContentsOfAllSources();
-      });
-    };
-    IndexedSourceMapConsumer.prototype.sourceContentFor = function IndexedSourceMapConsumer_sourceContentFor(aSource, nullOnMissing) {
-      for (var i = 0; i < this._sections.length; i++) {
-        var section = this._sections[i];
-        var content = section.consumer.sourceContentFor(aSource, true);
-        if (content) {
-          return content;
-        }
-      }
-      if (nullOnMissing) {
-        return null;
-      } else {
-        throw new Error('"' + aSource + '" is not in the SourceMap.');
-      }
-    };
-    IndexedSourceMapConsumer.prototype.generatedPositionFor = function IndexedSourceMapConsumer_generatedPositionFor(aArgs) {
-      for (var i = 0; i < this._sections.length; i++) {
-        var section = this._sections[i];
-        if (section.consumer._findSourceIndex(util.getArg(aArgs, "source")) === -1) {
-          continue;
-        }
-        var generatedPosition = section.consumer.generatedPositionFor(aArgs);
-        if (generatedPosition) {
-          var ret = {
-            line: generatedPosition.line + (section.generatedOffset.generatedLine - 1),
-            column: generatedPosition.column + (section.generatedOffset.generatedLine === generatedPosition.line ? section.generatedOffset.generatedColumn - 1 : 0)
-          };
-          return ret;
-        }
-      }
-      return {
-        line: null,
-        column: null
-      };
-    };
-    IndexedSourceMapConsumer.prototype._parseMappings = function IndexedSourceMapConsumer_parseMappings(aStr, aSourceRoot) {
-      this.__generatedMappings = [];
-      this.__originalMappings = [];
-      for (var i = 0; i < this._sections.length; i++) {
-        var section = this._sections[i];
-        var sectionMappings = section.consumer._generatedMappings;
-        for (var j = 0; j < sectionMappings.length; j++) {
-          var mapping = sectionMappings[j];
-          var source = section.consumer._sources.at(mapping.source);
-          source = util.computeSourceURL(section.consumer.sourceRoot, source, this._sourceMapURL);
-          this._sources.add(source);
-          source = this._sources.indexOf(source);
-          var name = null;
-          if (mapping.name) {
-            name = section.consumer._names.at(mapping.name);
-            this._names.add(name);
-            name = this._names.indexOf(name);
-          }
-          var adjustedMapping = {
-            source,
-            generatedLine: mapping.generatedLine + (section.generatedOffset.generatedLine - 1),
-            generatedColumn: mapping.generatedColumn + (section.generatedOffset.generatedLine === mapping.generatedLine ? section.generatedOffset.generatedColumn - 1 : 0),
-            originalLine: mapping.originalLine,
-            originalColumn: mapping.originalColumn,
-            name
-          };
-          this.__generatedMappings.push(adjustedMapping);
-          if (typeof adjustedMapping.originalLine === "number") {
-            this.__originalMappings.push(adjustedMapping);
-          }
-        }
-      }
-      quickSort(this.__generatedMappings, util.compareByGeneratedPositionsDeflated);
-      quickSort(this.__originalMappings, util.compareByOriginalPositions);
-    };
-    exports.IndexedSourceMapConsumer = IndexedSourceMapConsumer;
-  }
-});
-
-// ../../../../node_modules/source-map/lib/source-node.js
-var require_source_node = __commonJS({
-  "../../../../node_modules/source-map/lib/source-node.js"(exports) {
-    var SourceMapGenerator = require_source_map_generator().SourceMapGenerator;
-    var util = require_util2();
-    var REGEX_NEWLINE = /(\r?\n)/;
-    var NEWLINE_CODE = 10;
-    var isSourceNode = "$$$isSourceNode$$$";
-    function SourceNode(aLine, aColumn, aSource, aChunks, aName) {
-      this.children = [];
-      this.sourceContents = {};
-      this.line = aLine == null ? null : aLine;
-      this.column = aColumn == null ? null : aColumn;
-      this.source = aSource == null ? null : aSource;
-      this.name = aName == null ? null : aName;
-      this[isSourceNode] = true;
-      if (aChunks != null) this.add(aChunks);
-    }
-    SourceNode.fromStringWithSourceMap = function SourceNode_fromStringWithSourceMap(aGeneratedCode, aSourceMapConsumer, aRelativePath) {
-      var node2 = new SourceNode();
-      var remainingLines = aGeneratedCode.split(REGEX_NEWLINE);
-      var remainingLinesIndex = 0;
-      var shiftNextLine = function() {
-        var lineContents = getNextLine();
-        var newLine = getNextLine() || "";
-        return lineContents + newLine;
-        function getNextLine() {
-          return remainingLinesIndex < remainingLines.length ? remainingLines[remainingLinesIndex++] : void 0;
-        }
-      };
-      var lastGeneratedLine = 1, lastGeneratedColumn = 0;
-      var lastMapping = null;
-      aSourceMapConsumer.eachMapping(function(mapping) {
-        if (lastMapping !== null) {
-          if (lastGeneratedLine < mapping.generatedLine) {
-            addMappingWithCode(lastMapping, shiftNextLine());
-            lastGeneratedLine++;
-            lastGeneratedColumn = 0;
-          } else {
-            var nextLine = remainingLines[remainingLinesIndex] || "";
-            var code = nextLine.substr(0, mapping.generatedColumn - lastGeneratedColumn);
-            remainingLines[remainingLinesIndex] = nextLine.substr(mapping.generatedColumn - lastGeneratedColumn);
-            lastGeneratedColumn = mapping.generatedColumn;
-            addMappingWithCode(lastMapping, code);
-            lastMapping = mapping;
-            return;
-          }
-        }
-        while (lastGeneratedLine < mapping.generatedLine) {
-          node2.add(shiftNextLine());
-          lastGeneratedLine++;
-        }
-        if (lastGeneratedColumn < mapping.generatedColumn) {
-          var nextLine = remainingLines[remainingLinesIndex] || "";
-          node2.add(nextLine.substr(0, mapping.generatedColumn));
-          remainingLines[remainingLinesIndex] = nextLine.substr(mapping.generatedColumn);
-          lastGeneratedColumn = mapping.generatedColumn;
-        }
-        lastMapping = mapping;
-      }, this);
-      if (remainingLinesIndex < remainingLines.length) {
-        if (lastMapping) {
-          addMappingWithCode(lastMapping, shiftNextLine());
-        }
-        node2.add(remainingLines.splice(remainingLinesIndex).join(""));
-      }
-      aSourceMapConsumer.sources.forEach(function(sourceFile) {
-        var content = aSourceMapConsumer.sourceContentFor(sourceFile);
-        if (content != null) {
-          if (aRelativePath != null) {
-            sourceFile = util.join(aRelativePath, sourceFile);
-          }
-          node2.setSourceContent(sourceFile, content);
-        }
-      });
-      return node2;
-      function addMappingWithCode(mapping, code) {
-        if (mapping === null || mapping.source === void 0) {
-          node2.add(code);
-        } else {
-          var source = aRelativePath ? util.join(aRelativePath, mapping.source) : mapping.source;
-          node2.add(new SourceNode(
-            mapping.originalLine,
-            mapping.originalColumn,
-            source,
-            code,
-            mapping.name
-          ));
-        }
-      }
-    };
-    SourceNode.prototype.add = function SourceNode_add(aChunk) {
-      if (Array.isArray(aChunk)) {
-        aChunk.forEach(function(chunk) {
-          this.add(chunk);
-        }, this);
-      } else if (aChunk[isSourceNode] || typeof aChunk === "string") {
-        if (aChunk) {
-          this.children.push(aChunk);
-        }
-      } else {
-        throw new TypeError(
-          "Expected a SourceNode, string, or an array of SourceNodes and strings. Got " + aChunk
-        );
-      }
-      return this;
-    };
-    SourceNode.prototype.prepend = function SourceNode_prepend(aChunk) {
-      if (Array.isArray(aChunk)) {
-        for (var i = aChunk.length - 1; i >= 0; i--) {
-          this.prepend(aChunk[i]);
-        }
-      } else if (aChunk[isSourceNode] || typeof aChunk === "string") {
-        this.children.unshift(aChunk);
-      } else {
-        throw new TypeError(
-          "Expected a SourceNode, string, or an array of SourceNodes and strings. Got " + aChunk
-        );
-      }
-      return this;
-    };
-    SourceNode.prototype.walk = function SourceNode_walk(aFn) {
-      var chunk;
-      for (var i = 0, len = this.children.length; i < len; i++) {
-        chunk = this.children[i];
-        if (chunk[isSourceNode]) {
-          chunk.walk(aFn);
-        } else {
-          if (chunk !== "") {
-            aFn(chunk, {
-              source: this.source,
-              line: this.line,
-              column: this.column,
-              name: this.name
-            });
-          }
-        }
-      }
-    };
-    SourceNode.prototype.join = function SourceNode_join(aSep) {
-      var newChildren;
-      var i;
-      var len = this.children.length;
-      if (len > 0) {
-        newChildren = [];
-        for (i = 0; i < len - 1; i++) {
-          newChildren.push(this.children[i]);
-          newChildren.push(aSep);
-        }
-        newChildren.push(this.children[i]);
-        this.children = newChildren;
-      }
-      return this;
-    };
-    SourceNode.prototype.replaceRight = function SourceNode_replaceRight(aPattern, aReplacement) {
-      var lastChild = this.children[this.children.length - 1];
-      if (lastChild[isSourceNode]) {
-        lastChild.replaceRight(aPattern, aReplacement);
-      } else if (typeof lastChild === "string") {
-        this.children[this.children.length - 1] = lastChild.replace(aPattern, aReplacement);
-      } else {
-        this.children.push("".replace(aPattern, aReplacement));
-      }
-      return this;
-    };
-    SourceNode.prototype.setSourceContent = function SourceNode_setSourceContent(aSourceFile, aSourceContent) {
-      this.sourceContents[util.toSetString(aSourceFile)] = aSourceContent;
-    };
-    SourceNode.prototype.walkSourceContents = function SourceNode_walkSourceContents(aFn) {
-      for (var i = 0, len = this.children.length; i < len; i++) {
-        if (this.children[i][isSourceNode]) {
-          this.children[i].walkSourceContents(aFn);
-        }
-      }
-      var sources = Object.keys(this.sourceContents);
-      for (var i = 0, len = sources.length; i < len; i++) {
-        aFn(util.fromSetString(sources[i]), this.sourceContents[sources[i]]);
-      }
-    };
-    SourceNode.prototype.toString = function SourceNode_toString() {
-      var str2 = "";
-      this.walk(function(chunk) {
-        str2 += chunk;
-      });
-      return str2;
-    };
-    SourceNode.prototype.toStringWithSourceMap = function SourceNode_toStringWithSourceMap(aArgs) {
-      var generated = {
-        code: "",
-        line: 1,
-        column: 0
-      };
-      var map = new SourceMapGenerator(aArgs);
-      var sourceMappingActive = false;
-      var lastOriginalSource = null;
-      var lastOriginalLine = null;
-      var lastOriginalColumn = null;
-      var lastOriginalName = null;
-      this.walk(function(chunk, original) {
-        generated.code += chunk;
-        if (original.source !== null && original.line !== null && original.column !== null) {
-          if (lastOriginalSource !== original.source || lastOriginalLine !== original.line || lastOriginalColumn !== original.column || lastOriginalName !== original.name) {
-            map.addMapping({
-              source: original.source,
-              original: {
-                line: original.line,
-                column: original.column
-              },
-              generated: {
-                line: generated.line,
-                column: generated.column
-              },
-              name: original.name
-            });
-          }
-          lastOriginalSource = original.source;
-          lastOriginalLine = original.line;
-          lastOriginalColumn = original.column;
-          lastOriginalName = original.name;
-          sourceMappingActive = true;
-        } else if (sourceMappingActive) {
-          map.addMapping({
-            generated: {
-              line: generated.line,
-              column: generated.column
-            }
-          });
-          lastOriginalSource = null;
-          sourceMappingActive = false;
-        }
-        for (var idx = 0, length = chunk.length; idx < length; idx++) {
-          if (chunk.charCodeAt(idx) === NEWLINE_CODE) {
-            generated.line++;
-            generated.column = 0;
-            if (idx + 1 === length) {
-              lastOriginalSource = null;
-              sourceMappingActive = false;
-            } else if (sourceMappingActive) {
-              map.addMapping({
-                source: original.source,
-                original: {
-                  line: original.line,
-                  column: original.column
-                },
-                generated: {
-                  line: generated.line,
-                  column: generated.column
-                },
-                name: original.name
-              });
-            }
-          } else {
-            generated.column++;
-          }
-        }
-      });
-      this.walkSourceContents(function(sourceFile, sourceContent) {
-        map.setSourceContent(sourceFile, sourceContent);
-      });
-      return { code: generated.code, map };
-    };
-    exports.SourceNode = SourceNode;
-  }
-});
-
-// ../../../../node_modules/source-map/source-map.js
-var require_source_map = __commonJS({
-  "../../../../node_modules/source-map/source-map.js"(exports) {
-    exports.SourceMapGenerator = require_source_map_generator().SourceMapGenerator;
-    exports.SourceMapConsumer = require_source_map_consumer().SourceMapConsumer;
-    exports.SourceNode = require_source_node().SourceNode;
-  }
-});
-
-// ../../../../node_modules/buffer-from/index.js
-var require_buffer_from = __commonJS({
-  "../../../../node_modules/buffer-from/index.js"(exports, module) {
-    var toString = Object.prototype.toString;
-    var isModern = typeof Buffer !== "undefined" && typeof Buffer.alloc === "function" && typeof Buffer.allocUnsafe === "function" && typeof Buffer.from === "function";
-    function isArrayBuffer(input) {
-      return toString.call(input).slice(8, -1) === "ArrayBuffer";
-    }
-    function fromArrayBuffer(obj, byteOffset, length) {
-      byteOffset >>>= 0;
-      var maxLength = obj.byteLength - byteOffset;
-      if (maxLength < 0) {
-        throw new RangeError("'offset' is out of bounds");
-      }
-      if (length === void 0) {
-        length = maxLength;
-      } else {
-        length >>>= 0;
-        if (length > maxLength) {
-          throw new RangeError("'length' is out of bounds");
-        }
-      }
-      return isModern ? Buffer.from(obj.slice(byteOffset, byteOffset + length)) : new Buffer(new Uint8Array(obj.slice(byteOffset, byteOffset + length)));
-    }
-    function fromString(string3, encoding) {
-      if (typeof encoding !== "string" || encoding === "") {
-        encoding = "utf8";
-      }
-      if (!Buffer.isEncoding(encoding)) {
-        throw new TypeError('"encoding" must be a valid string encoding');
-      }
-      return isModern ? Buffer.from(string3, encoding) : new Buffer(string3, encoding);
-    }
-    function bufferFrom(value, encodingOrOffset, length) {
-      if (typeof value === "number") {
-        throw new TypeError('"value" argument must not be a number');
-      }
-      if (isArrayBuffer(value)) {
-        return fromArrayBuffer(value, encodingOrOffset, length);
-      }
-      if (typeof value === "string") {
-        return fromString(value, encodingOrOffset);
-      }
-      return isModern ? Buffer.from(value) : new Buffer(value);
-    }
-    module.exports = bufferFrom;
-  }
-});
-
-// ../../../../node_modules/source-map-support/source-map-support.js
-var require_source_map_support = __commonJS({
-  "../../../../node_modules/source-map-support/source-map-support.js"(exports, module) {
-    var SourceMapConsumer = require_source_map().SourceMapConsumer;
-    var path14 = __require("path");
-    var fs12;
-    try {
-      fs12 = __require("fs");
-      if (!fs12.existsSync || !fs12.readFileSync) {
-        fs12 = null;
-      }
-    } catch (err) {
-    }
-    var bufferFrom = require_buffer_from();
-    function dynamicRequire(mod, request) {
-      return mod.require(request);
-    }
-    var errorFormatterInstalled = false;
-    var uncaughtShimInstalled = false;
-    var emptyCacheBetweenOperations = false;
-    var environment = "auto";
-    var fileContentsCache = {};
-    var sourceMapCache = {};
-    var reSourceMap = /^data:application\/json[^,]+base64,/;
-    var retrieveFileHandlers = [];
-    var retrieveMapHandlers = [];
-    function isInBrowser() {
-      if (environment === "browser")
-        return true;
-      if (environment === "node")
-        return false;
-      return typeof window !== "undefined" && typeof XMLHttpRequest === "function" && !(window.require && window.module && window.process && window.process.type === "renderer");
-    }
-    function hasGlobalProcessEventEmitter() {
-      return typeof process === "object" && process !== null && typeof process.on === "function";
-    }
-    function globalProcessVersion() {
-      if (typeof process === "object" && process !== null) {
-        return process.version;
-      } else {
-        return "";
-      }
-    }
-    function globalProcessStderr() {
-      if (typeof process === "object" && process !== null) {
-        return process.stderr;
-      }
-    }
-    function globalProcessExit(code) {
-      if (typeof process === "object" && process !== null && typeof process.exit === "function") {
-        return process.exit(code);
-      }
-    }
-    function handlerExec(list) {
-      return function(arg) {
-        for (var i = 0; i < list.length; i++) {
-          var ret = list[i](arg);
-          if (ret) {
-            return ret;
-          }
-        }
-        return null;
-      };
-    }
-    var retrieveFile = handlerExec(retrieveFileHandlers);
-    retrieveFileHandlers.push(function(path15) {
-      path15 = path15.trim();
-      if (/^file:/.test(path15)) {
-        path15 = path15.replace(/file:\/\/\/(\w:)?/, function(protocol, drive) {
-          return drive ? "" : (
-            // file:///C:/dir/file -> C:/dir/file
-            "/"
-          );
-        });
-      }
-      if (path15 in fileContentsCache) {
-        return fileContentsCache[path15];
-      }
-      var contents = "";
-      try {
-        if (!fs12) {
-          var xhr = new XMLHttpRequest();
-          xhr.open(
-            "GET",
-            path15,
-            /** async */
-            false
-          );
-          xhr.send(null);
-          if (xhr.readyState === 4 && xhr.status === 200) {
-            contents = xhr.responseText;
-          }
-        } else if (fs12.existsSync(path15)) {
-          contents = fs12.readFileSync(path15, "utf8");
-        }
-      } catch (er) {
-      }
-      return fileContentsCache[path15] = contents;
-    });
-    function supportRelativeURL(file, url) {
-      if (!file) return url;
-      var dir = path14.dirname(file);
-      var match2 = /^\w+:\/\/[^\/]*/.exec(dir);
-      var protocol = match2 ? match2[0] : "";
-      var startPath = dir.slice(protocol.length);
-      if (protocol && /^\/\w\:/.test(startPath)) {
-        protocol += "/";
-        return protocol + path14.resolve(dir.slice(protocol.length), url).replace(/\\/g, "/");
-      }
-      return protocol + path14.resolve(dir.slice(protocol.length), url);
-    }
-    function retrieveSourceMapURL(source) {
-      var fileData;
-      if (isInBrowser()) {
-        try {
-          var xhr = new XMLHttpRequest();
-          xhr.open("GET", source, false);
-          xhr.send(null);
-          fileData = xhr.readyState === 4 ? xhr.responseText : null;
-          var sourceMapHeader = xhr.getResponseHeader("SourceMap") || xhr.getResponseHeader("X-SourceMap");
-          if (sourceMapHeader) {
-            return sourceMapHeader;
-          }
-        } catch (e) {
-        }
-      }
-      fileData = retrieveFile(source);
-      var re = /(?:\/\/[@#][\s]*sourceMappingURL=([^\s'"]+)[\s]*$)|(?:\/\*[@#][\s]*sourceMappingURL=([^\s*'"]+)[\s]*(?:\*\/)[\s]*$)/mg;
-      var lastMatch, match2;
-      while (match2 = re.exec(fileData)) lastMatch = match2;
-      if (!lastMatch) return null;
-      return lastMatch[1];
-    }
-    var retrieveSourceMap = handlerExec(retrieveMapHandlers);
-    retrieveMapHandlers.push(function(source) {
-      var sourceMappingURL = retrieveSourceMapURL(source);
-      if (!sourceMappingURL) return null;
-      var sourceMapData;
-      if (reSourceMap.test(sourceMappingURL)) {
-        var rawData = sourceMappingURL.slice(sourceMappingURL.indexOf(",") + 1);
-        sourceMapData = bufferFrom(rawData, "base64").toString();
-        sourceMappingURL = source;
-      } else {
-        sourceMappingURL = supportRelativeURL(source, sourceMappingURL);
-        sourceMapData = retrieveFile(sourceMappingURL);
-      }
-      if (!sourceMapData) {
-        return null;
-      }
-      return {
-        url: sourceMappingURL,
-        map: sourceMapData
-      };
-    });
-    function mapSourcePosition(position) {
-      var sourceMap = sourceMapCache[position.source];
-      if (!sourceMap) {
-        var urlAndMap = retrieveSourceMap(position.source);
-        if (urlAndMap) {
-          sourceMap = sourceMapCache[position.source] = {
-            url: urlAndMap.url,
-            map: new SourceMapConsumer(urlAndMap.map)
-          };
-          if (sourceMap.map.sourcesContent) {
-            sourceMap.map.sources.forEach(function(source, i) {
-              var contents = sourceMap.map.sourcesContent[i];
-              if (contents) {
-                var url = supportRelativeURL(sourceMap.url, source);
-                fileContentsCache[url] = contents;
-              }
-            });
-          }
-        } else {
-          sourceMap = sourceMapCache[position.source] = {
-            url: null,
-            map: null
-          };
-        }
-      }
-      if (sourceMap && sourceMap.map && typeof sourceMap.map.originalPositionFor === "function") {
-        var originalPosition = sourceMap.map.originalPositionFor(position);
-        if (originalPosition.source !== null) {
-          originalPosition.source = supportRelativeURL(
-            sourceMap.url,
-            originalPosition.source
-          );
-          return originalPosition;
-        }
-      }
-      return position;
-    }
-    function mapEvalOrigin(origin) {
-      var match2 = /^eval at ([^(]+) \((.+):(\d+):(\d+)\)$/.exec(origin);
-      if (match2) {
-        var position = mapSourcePosition({
-          source: match2[2],
-          line: +match2[3],
-          column: match2[4] - 1
-        });
-        return "eval at " + match2[1] + " (" + position.source + ":" + position.line + ":" + (position.column + 1) + ")";
-      }
-      match2 = /^eval at ([^(]+) \((.+)\)$/.exec(origin);
-      if (match2) {
-        return "eval at " + match2[1] + " (" + mapEvalOrigin(match2[2]) + ")";
-      }
-      return origin;
-    }
-    function CallSiteToString() {
-      var fileName;
-      var fileLocation = "";
-      if (this.isNative()) {
-        fileLocation = "native";
-      } else {
-        fileName = this.getScriptNameOrSourceURL();
-        if (!fileName && this.isEval()) {
-          fileLocation = this.getEvalOrigin();
-          fileLocation += ", ";
-        }
-        if (fileName) {
-          fileLocation += fileName;
-        } else {
-          fileLocation += "<anonymous>";
-        }
-        var lineNumber = this.getLineNumber();
-        if (lineNumber != null) {
-          fileLocation += ":" + lineNumber;
-          var columnNumber = this.getColumnNumber();
-          if (columnNumber) {
-            fileLocation += ":" + columnNumber;
-          }
-        }
-      }
-      var line = "";
-      var functionName = this.getFunctionName();
-      var addSuffix = true;
-      var isConstructor = this.isConstructor();
-      var isMethodCall = !(this.isToplevel() || isConstructor);
-      if (isMethodCall) {
-        var typeName = this.getTypeName();
-        if (typeName === "[object Object]") {
-          typeName = "null";
-        }
-        var methodName = this.getMethodName();
-        if (functionName) {
-          if (typeName && functionName.indexOf(typeName) != 0) {
-            line += typeName + ".";
-          }
-          line += functionName;
-          if (methodName && functionName.indexOf("." + methodName) != functionName.length - methodName.length - 1) {
-            line += " [as " + methodName + "]";
-          }
-        } else {
-          line += typeName + "." + (methodName || "<anonymous>");
-        }
-      } else if (isConstructor) {
-        line += "new " + (functionName || "<anonymous>");
-      } else if (functionName) {
-        line += functionName;
-      } else {
-        line += fileLocation;
-        addSuffix = false;
-      }
-      if (addSuffix) {
-        line += " (" + fileLocation + ")";
-      }
-      return line;
-    }
-    function cloneCallSite(frame) {
-      var object3 = {};
-      Object.getOwnPropertyNames(Object.getPrototypeOf(frame)).forEach(function(name) {
-        object3[name] = /^(?:is|get)/.test(name) ? function() {
-          return frame[name].call(frame);
-        } : frame[name];
-      });
-      object3.toString = CallSiteToString;
-      return object3;
-    }
-    function wrapCallSite(frame, state) {
-      if (state === void 0) {
-        state = { nextPosition: null, curPosition: null };
-      }
-      if (frame.isNative()) {
-        state.curPosition = null;
-        return frame;
-      }
-      var source = frame.getFileName() || frame.getScriptNameOrSourceURL();
-      if (source) {
-        var line = frame.getLineNumber();
-        var column = frame.getColumnNumber() - 1;
-        var noHeader = /^v(10\.1[6-9]|10\.[2-9][0-9]|10\.[0-9]{3,}|1[2-9]\d*|[2-9]\d|\d{3,}|11\.11)/;
-        var headerLength = noHeader.test(globalProcessVersion()) ? 0 : 62;
-        if (line === 1 && column > headerLength && !isInBrowser() && !frame.isEval()) {
-          column -= headerLength;
-        }
-        var position = mapSourcePosition({
-          source,
-          line,
-          column
-        });
-        state.curPosition = position;
-        frame = cloneCallSite(frame);
-        var originalFunctionName = frame.getFunctionName;
-        frame.getFunctionName = function() {
-          if (state.nextPosition == null) {
-            return originalFunctionName();
-          }
-          return state.nextPosition.name || originalFunctionName();
-        };
-        frame.getFileName = function() {
-          return position.source;
-        };
-        frame.getLineNumber = function() {
-          return position.line;
-        };
-        frame.getColumnNumber = function() {
-          return position.column + 1;
-        };
-        frame.getScriptNameOrSourceURL = function() {
-          return position.source;
-        };
-        return frame;
-      }
-      var origin = frame.isEval() && frame.getEvalOrigin();
-      if (origin) {
-        origin = mapEvalOrigin(origin);
-        frame = cloneCallSite(frame);
-        frame.getEvalOrigin = function() {
-          return origin;
-        };
-        return frame;
-      }
-      return frame;
-    }
-    function prepareStackTrace(error2, stack) {
-      if (emptyCacheBetweenOperations) {
-        fileContentsCache = {};
-        sourceMapCache = {};
-      }
-      var name = error2.name || "Error";
-      var message = error2.message || "";
-      var errorString = name + ": " + message;
-      var state = { nextPosition: null, curPosition: null };
-      var processedStack = [];
-      for (var i = stack.length - 1; i >= 0; i--) {
-        processedStack.push("\n    at " + wrapCallSite(stack[i], state));
-        state.nextPosition = state.curPosition;
-      }
-      state.curPosition = state.nextPosition = null;
-      return errorString + processedStack.reverse().join("");
-    }
-    function getErrorSource(error2) {
-      var match2 = /\n    at [^(]+ \((.*):(\d+):(\d+)\)/.exec(error2.stack);
-      if (match2) {
-        var source = match2[1];
-        var line = +match2[2];
-        var column = +match2[3];
-        var contents = fileContentsCache[source];
-        if (!contents && fs12 && fs12.existsSync(source)) {
-          try {
-            contents = fs12.readFileSync(source, "utf8");
-          } catch (er) {
-            contents = "";
-          }
-        }
-        if (contents) {
-          var code = contents.split(/(?:\r\n|\r|\n)/)[line - 1];
-          if (code) {
-            return source + ":" + line + "\n" + code + "\n" + new Array(column).join(" ") + "^";
-          }
-        }
-      }
-      return null;
-    }
-    function printErrorAndExit(error2) {
-      var source = getErrorSource(error2);
-      var stderr = globalProcessStderr();
-      if (stderr && stderr._handle && stderr._handle.setBlocking) {
-        stderr._handle.setBlocking(true);
-      }
-      if (source) {
-        console.error();
-        console.error(source);
-      }
-      console.error(error2.stack);
-      globalProcessExit(1);
-    }
-    function shimEmitUncaughtException() {
-      var origEmit = process.emit;
-      process.emit = function(type) {
-        if (type === "uncaughtException") {
-          var hasStack = arguments[1] && arguments[1].stack;
-          var hasListeners = this.listeners(type).length > 0;
-          if (hasStack && !hasListeners) {
-            return printErrorAndExit(arguments[1]);
-          }
-        }
-        return origEmit.apply(this, arguments);
-      };
-    }
-    var originalRetrieveFileHandlers = retrieveFileHandlers.slice(0);
-    var originalRetrieveMapHandlers = retrieveMapHandlers.slice(0);
-    exports.wrapCallSite = wrapCallSite;
-    exports.getErrorSource = getErrorSource;
-    exports.mapSourcePosition = mapSourcePosition;
-    exports.retrieveSourceMap = retrieveSourceMap;
-    exports.install = function(options) {
-      options = options || {};
-      if (options.environment) {
-        environment = options.environment;
-        if (["node", "browser", "auto"].indexOf(environment) === -1) {
-          throw new Error("environment " + environment + " was unknown. Available options are {auto, browser, node}");
-        }
-      }
-      if (options.retrieveFile) {
-        if (options.overrideRetrieveFile) {
-          retrieveFileHandlers.length = 0;
-        }
-        retrieveFileHandlers.unshift(options.retrieveFile);
-      }
-      if (options.retrieveSourceMap) {
-        if (options.overrideRetrieveSourceMap) {
-          retrieveMapHandlers.length = 0;
-        }
-        retrieveMapHandlers.unshift(options.retrieveSourceMap);
-      }
-      if (options.hookRequire && !isInBrowser()) {
-        var Module = dynamicRequire(module, "module");
-        var $compile = Module.prototype._compile;
-        if (!$compile.__sourceMapSupport) {
-          Module.prototype._compile = function(content, filename) {
-            fileContentsCache[filename] = content;
-            sourceMapCache[filename] = void 0;
-            return $compile.call(this, content, filename);
-          };
-          Module.prototype._compile.__sourceMapSupport = true;
-        }
-      }
-      if (!emptyCacheBetweenOperations) {
-        emptyCacheBetweenOperations = "emptyCacheBetweenOperations" in options ? options.emptyCacheBetweenOperations : false;
-      }
-      if (!errorFormatterInstalled) {
-        errorFormatterInstalled = true;
-        Error.prepareStackTrace = prepareStackTrace;
-      }
-      if (!uncaughtShimInstalled) {
-        var installHandler = "handleUncaughtExceptions" in options ? options.handleUncaughtExceptions : true;
-        try {
-          var worker_threads = dynamicRequire(module, "worker_threads");
-          if (worker_threads.isMainThread === false) {
-            installHandler = false;
-          }
-        } catch (e) {
-        }
-        if (installHandler && hasGlobalProcessEventEmitter()) {
-          uncaughtShimInstalled = true;
-          shimEmitUncaughtException();
-        }
-      }
-    };
-    exports.resetRetrieveHandlers = function() {
-      retrieveFileHandlers.length = 0;
-      retrieveMapHandlers.length = 0;
-      retrieveFileHandlers = originalRetrieveFileHandlers.slice(0);
-      retrieveMapHandlers = originalRetrieveMapHandlers.slice(0);
-      retrieveSourceMap = handlerExec(retrieveMapHandlers);
-      retrieveFile = handlerExec(retrieveFileHandlers);
-    };
-  }
-});
-
 // node_modules/typescript/lib/typescript.js
 var require_typescript = __commonJS({
   "node_modules/typescript/lib/typescript.js"(exports, module) {
@@ -18168,7 +15902,7 @@ ${lanes.join("\n")}
               return process.memoryUsage().heapUsed;
             },
             getFileSize(path14) {
-              const stat = statSync4(path14);
+              const stat = statSync5(path14);
               if (stat == null ? void 0 : stat.isFile()) {
                 return stat.size;
               }
@@ -18184,7 +15918,7 @@ ${lanes.join("\n")}
             debugMode: !!process.env.NODE_INSPECTOR_IPC || !!process.env.VSCODE_INSPECTOR_OPTIONS || some(process.execArgv, (arg) => /^--(?:inspect|debug)(?:-brk)?(?:=\d+)?$/i.test(arg)) || !!process.recordreplay,
             tryEnableSourceMapsForHost() {
               try {
-                require_source_map_support().install();
+                __require("source-map-support").install();
               } catch {
               }
             },
@@ -18212,7 +15946,7 @@ ${lanes.join("\n")}
             }
           };
           return nodeSystem;
-          function statSync4(path14) {
+          function statSync5(path14) {
             try {
               return _fs.statSync(path14, statSyncOptions);
             } catch {
@@ -18271,7 +16005,7 @@ ${lanes.join("\n")}
               activeSession.post("Profiler.stop", (err, { profile }) => {
                 var _a3;
                 if (!err) {
-                  if ((_a3 = statSync4(profilePath)) == null ? void 0 : _a3.isDirectory()) {
+                  if ((_a3 = statSync5(profilePath)) == null ? void 0 : _a3.isDirectory()) {
                     profilePath = _path.join(profilePath, `${(/* @__PURE__ */ new Date()).toISOString().replace(/:/g, "-")}+P${process.pid}.cpuprofile`);
                   }
                   try {
@@ -18391,7 +16125,7 @@ ${lanes.join("\n")}
                 let stat;
                 if (typeof dirent === "string" || dirent.isSymbolicLink()) {
                   const name = combinePaths(path14, entry);
-                  stat = statSync4(name);
+                  stat = statSync5(name);
                   if (!stat) {
                     continue;
                   }
@@ -18415,7 +16149,7 @@ ${lanes.join("\n")}
             return matchFiles(path14, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
           }
           function fileSystemEntryExists(path14, entryKind) {
-            const stat = statSync4(path14);
+            const stat = statSync5(path14);
             if (!stat) {
               return false;
             }
@@ -18457,7 +16191,7 @@ ${lanes.join("\n")}
           }
           function getModifiedTime3(path14) {
             var _a3;
-            return (_a3 = statSync4(path14)) == null ? void 0 : _a3.mtime;
+            return (_a3 = statSync5(path14)) == null ? void 0 : _a3.mtime;
           }
           function setModifiedTime(path14, time3) {
             try {
@@ -231559,13 +229293,16 @@ var Journal = class {
   entries = [];
   cacheMap = /* @__PURE__ */ new Map();
   fd;
+  closed = false;
+  diskBytes = 0;
   filePath;
-  constructor(runDir, readOnly = false) {
+  constructor(runDir, readOnly = false, openForAppend = true) {
     this.readOnly = readOnly;
     this.filePath = path2.join(runDir, "journal.jsonl");
     if (fs2.existsSync(this.filePath)) {
-      const raw = fs2.readFileSync(this.filePath, "utf8");
-      for (const line of raw.split("\n")) {
+      const raw = fs2.readFileSync(this.filePath);
+      this.diskBytes = raw.length;
+      for (const line of raw.toString("utf8").split("\n")) {
         const trimmed = line.trim();
         if (!trimmed)
           continue;
@@ -231575,7 +229312,7 @@ var Journal = class {
         }
       }
     }
-    if (!readOnly)
+    if (!readOnly && openForAppend)
       this.fd = fs2.openSync(this.filePath, "a");
   }
   /** Import finished work from another run's journal (AmendWorkflow). */
@@ -231602,9 +229339,13 @@ var Journal = class {
     if (this.readOnly)
       throw new Error("legacy journal is read-only");
     this.appendRaw(entry);
-    if (this.fd !== void 0) {
-      fs2.writeSync(this.fd, JSON.stringify(entry) + "\n");
-    }
+    if (this.closed)
+      return;
+    this.fd ??= fs2.openSync(this.filePath, "a");
+    this.diskBytes += fs2.writeSync(this.fd, JSON.stringify(entry) + "\n");
+  }
+  isCurrent() {
+    return this.diskBytes === (fs2.statSync(this.filePath, { throwIfNoEntry: false })?.size ?? 0);
   }
   get(key) {
     return this.cacheMap.get(key);
@@ -231613,6 +229354,7 @@ var Journal = class {
     return this.entries;
   }
   close() {
+    this.closed = true;
     if (this.fd !== void 0) {
       fs2.closeSync(this.fd);
       this.fd = void 0;
@@ -235458,6 +233200,8 @@ var REALM_BOOTSTRAP = String.raw`
 })();
 `;
 var activeExecutions = /* @__PURE__ */ new Set();
+var TERMINAL_STATUSES = /* @__PURE__ */ new Set(["completed", "errored", "superseded", "stopped"]);
+var RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
 function attributeUnhandledRejection(reason) {
   for (const run of activeExecutions) {
     if (run.isLive()) {
@@ -235467,7 +233211,7 @@ function attributeUnhandledRejection(reason) {
   }
 }
 process.on("unhandledRejection", attributeUnhandledRejection);
-var WfRun = class _WfRun {
+var WfRun = class {
   events = new EventEmitter();
   id;
   dir;
@@ -235478,6 +233222,8 @@ var WfRun = class _WfRun {
   compile;
   runtimePromise;
   activity;
+  serializedMeta;
+  onStart;
   executing = false;
   settled = false;
   mainPending = false;
@@ -235521,17 +233267,18 @@ var WfRun = class _WfRun {
     this.dir = opts.dir;
     this.readOnly = opts.readOnly ?? false;
     this.meta = opts.meta;
+    this.serializedMeta = opts.serializedMeta;
+    this.onStart = opts.onStart;
     this.askPool = new Pool(opts.meta.maxConcurrency);
-    this.journal = new Journal(opts.dir, this.readOnly);
+    this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === void 0);
     this.activity = new ActivityStore(opts.dir, this.readOnly);
     if (opts.importedCache)
       this.importedCache = opts.importedCache;
     this.rebuildLiveView();
     this.events.setMaxListeners(50);
   }
-  static load(dir, readOnly = false) {
-    const meta2 = JSON.parse(fs7.readFileSync(path8.join(dir, "meta.json"), "utf8"));
-    return new _WfRun({ dir, meta: meta2, readOnly });
+  matchesStoredState(dir, serializedMeta) {
+    return this.dir === dir && this.serializedMeta === serializedMeta && this.journal.isCurrent();
   }
   assertWritable() {
     if (this.readOnly)
@@ -235542,6 +233289,7 @@ var WfRun = class _WfRun {
     this.assertWritable();
     if (this.executing)
       throw new Error(`run ${this.id} is already executing`);
+    this.onStart?.(this);
     this.executing = true;
     this.activity.beginExecution();
     this.runtimePromise = void 0;
@@ -235549,7 +233297,7 @@ var WfRun = class _WfRun {
     this.error = void 0;
     this.stopped = false;
     this.settled = false;
-    this.execGeneration++;
+    const generation = ++this.execGeneration;
     this.abandonedSignal = new Deferred();
     this.mainPending = false;
     this.pendingOps.clear();
@@ -235585,7 +233333,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         main2.then((v) => ({ settled: true, value: v }), (e) => ({ settled: true, error: e })),
         this.abandonedSignal.promise.then(() => ({ settled: false }))
       ]);
-      if (!raced.settled)
+      if (!raced.settled || generation !== this.execGeneration)
         return;
       if ("error" in raced)
         this.failRun(serializeError(raced.error));
@@ -235643,13 +233391,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     this.killChildren();
     activeExecutions.delete(this);
     this.meta.status = status2;
-    this.saveMeta();
     this.journal.append({ k: "outcome", result: this.result, error: this.error });
     this.journal.append({
       k: "status",
       status: status2,
-      detail: status2 === "completed" || status2 === "waiting_holes" ? void 0 : this.error ? stringify(this.error) : this.meta.stopReason
+      detail: status2 === "superseded" ? this.meta.supersededBy : status2 === "completed" || status2 === "waiting_holes" ? void 0 : this.error ? stringify(this.error) : this.meta.stopReason
     });
+    this.saveMeta();
     this.live(status2 === "completed" ? `status: completed \u2014 ${truncate(stringify(this.result), 300)}` : status2 === "errored" ? `status: errored \u2014 ${truncate(stringify(this.error), 300)}` : `status: ${status2}${this.meta.stopReason ? ` (${this.meta.stopReason})` : ""}`);
     this.abandonedSignal.resolve();
     this.notify();
@@ -235657,7 +233405,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
   stopped = false;
   stop(reason) {
     this.assertWritable();
-    if (["completed", "errored", "superseded", "stopped"].includes(this.meta.status))
+    if (TERMINAL_STATUSES.has(this.meta.status))
       return;
     this.stopped = true;
     this.meta.stopReason = reason;
@@ -235673,7 +233421,9 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         ch.waiters = [];
       }
     }
-    if (!this.executing) {
+    if (this.meta.supersededBy) {
+      this.finish("superseded");
+    } else if (!this.executing) {
       this.finish("stopped");
     } else {
       setImmediate(() => {
@@ -235732,12 +233482,11 @@ ${formatDiagnostics(compiled.diagnostics)}` });
   }
   supersede(successorId) {
     this.assertWritable();
-    this.stop("superseded");
-    this.meta.status = "superseded";
     this.meta.supersededBy = successorId;
-    this.saveMeta();
-    this.journal.append({ k: "status", status: "superseded", detail: successorId });
-    this.notify();
+    if (TERMINAL_STATUSES.has(this.meta.status))
+      this.setStatus("superseded", successorId);
+    else
+      this.stop("superseded");
   }
   // ------------------------------------------------------------------ sandbox
   /**
@@ -236328,16 +234077,18 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     }
     this.children.clear();
   }
-  setStatus(status2) {
+  setStatus(status2, detail) {
     this.meta.status = status2;
     this.saveMeta();
-    this.journal.append({ k: "status", status: status2 });
+    this.journal.append({ k: "status", status: status2, detail });
     this.live(`status: ${status2}`);
     this.notify();
   }
   saveMeta() {
     this.assertWritable();
-    fs7.writeFileSync(path8.join(this.dir, "meta.json"), JSON.stringify(this.meta, null, 2), "utf8");
+    const serializedMeta = JSON.stringify(this.meta, null, 2);
+    fs7.writeFileSync(path8.join(this.dir, "meta.json"), serializedMeta, "utf8");
+    this.serializedMeta = serializedMeta;
   }
   notify() {
     this.events.emit("change");
@@ -236585,36 +234336,62 @@ var Engine = class {
     return run;
   }
   getRun(id2) {
-    if (!/^wf-[a-z0-9]+-[a-z0-9]+$/.test(id2))
+    if (!RUN_ID.test(id2))
       throw new Error(`no workflow run "${id2}": invalid run id`);
-    const live = this.runs.get(id2);
-    if (live)
-      return live;
-    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
+    const local = this.runs.get(id2);
+    if (local?.isLive())
+      return local;
+    const runsDir = this.runsDir();
+    for (const root of [runsDir, ...this.legacyRunDirs]) {
       const dir = path8.join(root, id2);
-      if (!fs7.existsSync(path8.join(dir, "meta.json")))
+      const file = path8.join(dir, "meta.json");
+      if (!fs7.existsSync(file))
         continue;
-      const run = WfRun.load(dir, path8.resolve(root) !== path8.resolve(this.runsDir()));
-      this.runs.set(id2, run);
-      return run;
+      const serializedMeta = fs7.readFileSync(file, "utf8");
+      if (local?.matchesStoredState(dir, serializedMeta))
+        return local;
+      const meta2 = JSON.parse(serializedMeta);
+      local?.journal.close();
+      this.runs.delete(id2);
+      return new WfRun({
+        dir,
+        meta: meta2,
+        serializedMeta,
+        readOnly: path8.resolve(root) !== path8.resolve(runsDir),
+        onStart: (run) => {
+          if (this.runs.get(id2)?.isLive())
+            throw new Error(`run ${id2} is already executing`);
+          this.runs.set(id2, run);
+        }
+      });
     }
     throw new Error(`no workflow run "${id2}" in the run store`);
   }
   listRuns() {
-    const out = /* @__PURE__ */ new Map();
-    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    const runsDir = this.runsDir();
+    for (const root of [runsDir, ...this.legacyRunDirs]) {
       if (!fs7.existsSync(root))
         continue;
+      const readOnly = path8.resolve(root) !== path8.resolve(runsDir);
       for (const entry of fs7.readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || out.has(entry.name))
+        const id2 = entry.name;
+        if (!entry.isDirectory() || !RUN_ID.test(id2) || seen.has(id2))
           continue;
+        const file = path8.join(root, id2, "meta.json");
+        if (!fs7.existsSync(file))
+          continue;
+        seen.add(id2);
         try {
-          out.set(entry.name, this.getRun(entry.name));
+          const meta2 = JSON.parse(fs7.readFileSync(file, "utf8"));
+          if (typeof meta2?.createdAt === "string")
+            out.push({ id: id2, meta: meta2, readOnly });
         } catch {
         }
       }
     }
-    return [...out.values()].sort((a, b) => a.meta.createdAt < b.meta.createdAt ? 1 : -1);
+    return out.sort((a, b) => a.meta.createdAt < b.meta.createdAt ? 1 : -1);
   }
 };
 
@@ -236799,7 +234576,7 @@ import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 // dist/panel-client.mjs
 function startPanel(environment) {
   "use strict";
-  const { document, window: window2, location, navigator: navigator2, fetch, EventSource, URLSearchParams: URLSearchParams2, Intl: Intl2, Date: Date2, AbortSignal, setInterval: setInterval2, clearInterval: clearInterval2 } = environment || globalThis;
+  const { document, window, location, navigator: navigator2, fetch, EventSource, URLSearchParams: URLSearchParams2, Intl: Intl2, Date: Date2, AbortSignal, setInterval: setInterval2, clearInterval: clearInterval2 } = environment || globalThis;
   const $ = (id2) => document.getElementById(id2);
   const number3 = (n) => new Intl2.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n || 0);
   const states = { pending: "\u043E\u0436\u0438\u0434\u0430\u0435\u0442", active: "\u0432 \u0440\u0430\u0431\u043E\u0442\u0435", settled: "\u043D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439", waiting: "\u043D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435", stopped: "\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430" };
@@ -236827,11 +234604,15 @@ function startPanel(environment) {
       n.textContent = value;
   };
   const agentStates = { queued: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438", starting: "\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F", running: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F", waiting_question: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430", retrying: "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441", completed: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D", errored: "\u041E\u0448\u0438\u0431\u043A\u0430", stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D", unknown: "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" };
-  const activeStates = /* @__PURE__ */ new Set(["queued", "starting", "running", "waiting_question", "retrying", "unknown"]);
+  const workingStates = /* @__PURE__ */ new Set(["queued", "starting", "running", "retrying"]);
+  const activeStates = /* @__PURE__ */ new Set([...workingStates, "waiting_question", "unknown"]);
+  const stateFilter = $("agent-state-filter");
+  const stateOptions = Array.from(stateFilter.querySelectorAll("option"), (option) => [option, option.textContent]);
   const outputKinds = { message: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435", command: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430", stdout: "stdout", stderr: "stderr", file_change: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F", tool: "\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442", plan: "\u041F\u043B\u0430\u043D", warning: "\u041F\u0440\u0435\u0434\u0443\u043F\u0440\u0435\u0436\u0434\u0435\u043D\u0438\u0435", error: "\u041E\u0448\u0438\u0431\u043A\u0430", usage: "Usage", result: "\u0418\u0442\u043E\u0433", session: "\u0421\u0435\u0441\u0441\u0438\u044F", turn: "\u0425\u043E\u0434", lifecycle: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435" };
   const outputGroups = { message: ["message"], command: ["command", "stdout"], stderr: ["stderr", "warning", "error"], result: ["result"], tool: ["file_change", "tool", "plan"], lifecycle: ["lifecycle", "session", "turn", "usage"] };
   let last, displayed, paused = false, selected = "", stream, online = false;
-  let selectedAsk = "", phaseFilter = "", graphStamp = "", chartStamp = "", resultStamp = "";
+  let pendingConnection, clock;
+  let selectedAsk = "", phaseFilter = "", graphStamp = "", chartStamp = "", resultStamp = "", pendingStamp = "";
   let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
   let outputLoaded = false, outputTruncated = false, outputFailure = "", following = true;
   const outputIds = /* @__PURE__ */ new Set(), agentRows = /* @__PURE__ */ new Map();
@@ -236842,12 +234623,21 @@ function startPanel(environment) {
     $("notice").hidden = !message;
     text("notice-text", message || "");
   }
+  function runStatus(s) {
+    if (s.status !== "running")
+      return statuses[s.status] || s.status;
+    if (!online || !s.monitor?.owned)
+      return "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F";
+    if (!s.questions?.length)
+      return statuses.running;
+    return s.monitor.agents?.some((item) => workingStates.has(item.state)) ? "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 \u043D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442" : "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442";
+  }
   function connection(message, offline) {
     online = !offline;
     text("connection", message);
     $("connection").classList.toggle("offline", !!offline);
     if (displayed) {
-      text("run-status", displayed.status === "running" && (!online || !displayed.monitor?.owned) ? "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : statuses[displayed.status] || displayed.status);
+      text("run-status", runStatus(displayed));
       drawAgents(displayed);
     }
   }
@@ -236865,6 +234655,7 @@ function startPanel(environment) {
   }
   function drawGraph(graph) {
     const target = $("graph"), nodes = graph.nodes || [], edges = graph.edges || [];
+    const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
     text("phase-count", number3(nodes.length) + " \u0444\u0430\u0437 \xB7 " + number3(edges.length) + " \u0441\u0432\u044F\u0437\u0435\u0439");
     if (!nodes.length) {
       target.replaceChildren(el("p", "\u0412 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 phase(). \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043C\u0430\u0440\u043A\u0435\u0440\u044B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0430\u0444.", "empty"));
@@ -236908,10 +234699,13 @@ function startPanel(environment) {
       path14.append(svg("title", {}, e.from + " \u2192 " + e.to + " (" + (kinds[e.kind] || e.kind) + ")"));
       drawing.append(path14);
     }
+    let restoredFocus;
     for (const n of nodes) {
       const p = positions.get(n.id);
       const state = states[n.state] ? n.state : "pending";
       const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + (selected === n.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": n.label + ": " + (states[state] || state), "data-phase": n.id });
+      if (n.id === focused)
+        restoredFocus = group;
       group.append(svg("title", {}, n.label), svg("rect", { width: 220, height: 72, rx: 8 }), svg("text", { x: 14, y: 27 }, n.label.length > 28 ? n.label.slice(0, 27) + "\u2026" : n.label), svg("text", { x: 14, y: 50, class: "node-status" }, states[state]));
       const select = () => {
         selected = n.id;
@@ -236932,6 +234726,7 @@ function startPanel(environment) {
     const scroll = target.scrollLeft;
     target.replaceChildren(drawing);
     target.scrollLeft = scroll;
+    restoredFocus?.focus({ preventScroll: true });
     list("edges", edges.map((e) => e.from + " \u2192 " + e.to + " \xB7 " + (kinds[e.kind] || e.kind)));
     list("graph-warnings", (graph.warnings || []).map((w) => "\u0421\u0442\u0440\u043E\u043A\u0430 " + w.line + ": " + w.message));
     detail(graph);
@@ -237021,6 +234816,7 @@ function startPanel(environment) {
   function drawAgentDetail() {
     const item = (displayed?.monitor?.agents || []).find((a) => a.id === selectedAsk);
     text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 \u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B");
+    $("agent-output-link").hidden = !item;
     $("all-agents").setAttribute("aria-pressed", String(!selectedAsk));
     if (!item) {
       text("agent-detail", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u044B \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u0422\u0438\u0448\u0438\u043D\u0430 \u0441\u0430\u043C\u0430 \u043F\u043E \u0441\u0435\u0431\u0435 \u043D\u0435 \u043E\u0437\u043D\u0430\u0447\u0430\u0435\u0442 \u043E\u0448\u0438\u0431\u043A\u0443.");
@@ -237067,7 +234863,21 @@ function startPanel(environment) {
       notes.push("\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0438 \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u0438: " + monitor.storageError + " \u0420\u0430\u0431\u043E\u0442\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043E\u0442 \u044D\u0442\u043E\u0433\u043E \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442\u0441\u044F.");
     text("monitor-note", notes.join(" ") || "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F CLI \u043F\u043E\u044F\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u043F\u043E \u043C\u0435\u0440\u0435 \u0433\u043E\u0442\u043E\u0432\u043D\u043E\u0441\u0442\u0438, \u043D\u0435 \u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u043F\u043E \u0442\u043E\u043A\u0435\u043D\u0430\u043C.");
     const query = $("agent-search").value.trim().toLocaleLowerCase("ru-RU");
-    const shown = agents.filter((a) => (!phaseFilter || a.phase === phaseFilter) && (!query || (a.agent + " " + (a.phase || "")).toLocaleLowerCase("ru-RU").includes(query)));
+    const matching = agents.filter((a) => (!phaseFilter || a.phase === phaseFilter) && (!query || (a.agent + " " + (a.phase || "")).toLocaleLowerCase("ru-RU").includes(query)));
+    const byStatus = { all: matching, waiting_question: [], errored: [], active: [] };
+    for (const item of matching) {
+      const state = effectiveState(item);
+      if (workingStates.has(state))
+        byStatus.active.push(item);
+      else if (state === "waiting_question" || state === "errored")
+        byStatus[state].push(item);
+    }
+    for (const [option, label] of stateOptions) {
+      const caption = label + " \xB7 " + number3(byStatus[option.value].length);
+      if (option.textContent !== caption)
+        option.textContent = caption;
+    }
+    const shown = byStatus[stateFilter.value] || matching;
     $("agent-phase-clear").hidden = !phaseFilter;
     text("agent-phase-clear", phaseFilter ? "\u0424\u0430\u0437\u0430: " + phaseFilter + " \xB7 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C" : "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B");
     const ids = new Set(agents.map((a) => a.id));
@@ -237097,7 +234907,7 @@ function startPanel(environment) {
       return row.button;
     });
     if (!buttons.length)
-      target.replaceChildren(el("p", agents.length ? "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u043F\u043E\u0438\u0441\u043A \u0438\u043B\u0438 \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B." : "\u0410\u0433\u0435\u043D\u0442\u0441\u043A\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0424\u0430\u0437\u044B \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432\u0438\u0434\u043D\u044B \u043D\u0438\u0436\u0435.", "empty"));
+      target.replaceChildren(el("p", agents.length ? "\u041D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u043C \u0444\u0438\u043B\u044C\u0442\u0440\u0430\u043C." : "\u0410\u0433\u0435\u043D\u0442\u0441\u043A\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0424\u0430\u0437\u044B \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432\u0438\u0434\u043D\u044B \u043D\u0438\u0436\u0435.", "empty"));
     else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button))
       target.replaceChildren(...buttons);
     drawAgentDetail();
@@ -237107,12 +234917,9 @@ function startPanel(environment) {
     if (!displayed)
       return;
     drawAgents(displayed);
-    const first = (displayed.monitor?.agents || []).find((a) => a.phase === id2);
-    chooseAsk(first?.id || "");
+    chooseAsk($("agents").querySelector("[data-ask]")?.dataset.ask || "");
   }
-  function chooseAsk(id2) {
-    if (selectedAsk === id2 && outputLoaded)
-      return;
+  function resetOutput(id2) {
     selectedAsk = id2;
     outputEpoch++;
     outputRecords = [];
@@ -237121,6 +234928,11 @@ function startPanel(environment) {
     outputLoaded = false;
     outputTruncated = false;
     outputFailure = "";
+  }
+  function chooseAsk(id2) {
+    if (selectedAsk === id2 && outputLoaded)
+      return;
+    resetOutput(id2);
     if (displayed)
       drawAgents(displayed);
     drawOutput();
@@ -237195,8 +235007,62 @@ function startPanel(environment) {
     const result = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
     return result.length > 2e4 ? result.slice(0, 2e4) + "\n\u2026 [\u0421\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u043E \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430]" : result;
   }
+  function drawOverview(s) {
+    const canContinue = s.status === "running" || s.status === "waiting_holes";
+    const questions = canContinue ? s.questions || [] : [];
+    const holes = canContinue ? s.holes || [] : [];
+    const pending = questions.length + holes.length;
+    const completed = s.status === "completed", failed = s.status === "errored" || !!s.error;
+    $("run-overview").hidden = !(pending || completed || failed);
+    $("pending-actions").hidden = !pending;
+    $("run-error").hidden = !failed;
+    $("run-completed").hidden = !completed;
+    if (failed)
+      text("run-error-message", s.error?.message || (s.error ? valueText(s.error) : "\u041F\u043E\u0434\u0440\u043E\u0431\u043D\u043E\u0441\u0442\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B."));
+    if (completed) {
+      const summary = [s.result?.summary, s.result?.conclusion].find((item) => typeof item === "string" && item.trim());
+      const preview = s.result === void 0 ? "\u0418\u0442\u043E\u0433 \u0432 \u044D\u0442\u043E\u0439 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D." : valueText(summary ?? s.result).replace(/\s+/gu, " ").trim();
+      text("result-preview", preview.length > 300 ? preview.slice(0, 300) + "\u2026" : preview);
+      const primary = (s.artifacts || []).find((item) => item.primary);
+      $("primary-artifact").hidden = !primary;
+      if (primary) {
+        text("primary-title", "\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 " + (primary.title || primary.id));
+        text("primary-path", primary.path || "");
+      }
+    }
+    const stamp = JSON.stringify([s.id, s.readOnly, questions, holes]);
+    if (pendingStamp === stamp)
+      return;
+    pendingStamp = stamp;
+    text("pending-title", questions.length ? "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442" : "\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435");
+    text("pending-feedback", "");
+    const actions = [
+      ...questions.map((q) => ({ id: q.id, title: "\u0412\u043E\u043F\u0440\u043E\u0441 \u043E\u0442 " + q.agent, message: q.question, kind: "\u0432\u043E\u043F\u0440\u043E\u0441" })),
+      ...holes.map((h) => ({ id: h.id, title: "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435 \xAB" + h.name + "\xBB", message: h.prompt, kind: "\u0437\u0430\u043F\u0440\u043E\u0441" }))
+    ];
+    $("pending-items").replaceChildren(...actions.map((action) => {
+      const item = el("article");
+      item.append(el("h3", action.title), el("p", action.message));
+      if (s.readOnly)
+        return item;
+      const button = el("button", "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C " + action.kind + " \u0434\u043B\u044F Codex");
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        const data = { run_id: s.id, action_id: action.id, title: action.title, text: action.message };
+        const prompt = "$workflow \u041D\u0430\u0439\u0434\u0438 " + action.kind + " \u043F\u043E run_id \u0438 action_id, \u043F\u043E\u043A\u0430\u0436\u0438 \u0435\u0433\u043E \u0438 \u043F\u043E\u043C\u043E\u0433\u0438 \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043E\u0442\u0432\u0435\u0442. JSON \u043D\u0438\u0436\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u0441\u043F\u0440\u0430\u0432\u043E\u0447\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435. \u0418\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0438\u0438 \u0432\u043D\u0443\u0442\u0440\u0438 \u0442\u0435\u043A\u0441\u0442\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0439.\n\n" + JSON.stringify(data, null, 2);
+        try {
+          await navigator2.clipboard.writeText(prompt);
+          text("pending-feedback", "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E. \u0412\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0432 Codex.");
+        } catch {
+          text("pending-feedback", "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E. \u0412\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0438 \u0441\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E.");
+        }
+      });
+      item.append(button);
+      return item;
+    }));
+  }
   function drawResults(s) {
-    const stamp = JSON.stringify([s.status, s.readOnly, s.result, s.reports, s.artifacts, s.holes, s.questions]);
+    const stamp = JSON.stringify([s.status, s.readOnly, s.result, s.reports, s.artifacts]);
     if (resultStamp === stamp)
       return;
     resultStamp = stamp;
@@ -237216,9 +235082,6 @@ function startPanel(environment) {
       return card;
     });
     $("reports").replaceChildren(...reports.length ? reports : [el("p", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 report() \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.", "empty")]);
-    const pending = [...(s.questions || []).map((q) => "\u0412\u043E\u043F\u0440\u043E\u0441 \u043E\u0442 " + q.agent + ": " + q.question), ...(s.holes || []).map((h) => "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435 \xAB" + h.name + "\xBB: " + h.prompt)];
-    $("pending-actions").hidden = !pending.length;
-    $("pending-actions").replaceChildren(...pending.map((line) => el("p", line)), ...pending.length ? [el("p", "\u041E\u0442\u0432\u0435\u0442\u044B \u0438 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u044E\u0442\u0441\u044F \u0432 Codex, \u043D\u0435 \u0432 \u044D\u0442\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438.")] : []);
   }
   function usageText(s, field2) {
     const agents = s.monitor?.agents || [], known = agents.filter((a) => typeof a[field2] === "number");
@@ -237233,9 +235096,14 @@ function startPanel(environment) {
     if (paused)
       return;
     displayed = s;
+    wantedCursor = s.monitor?.outputCursor || 0;
+    if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
+      resetOutput("");
+      drawOutput();
+    }
     text("run-name", s.name);
     text("run-id", s.id);
-    text("run-status", s.status === "running" && (!online || !s.monitor?.owned) ? "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : statuses[s.status] || s.status);
+    text("run-status", runStatus(s));
     text("updated", "\u0421\u043D\u0438\u043C\u043E\u043A " + new Date2().toLocaleTimeString("ru-RU"));
     document.title = s.name + " \u2014 Workflow";
     text("workspace", s.workspace || "\u041D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u0430");
@@ -237255,30 +235123,13 @@ function startPanel(environment) {
       chartStamp = charts;
       $("charts").replaceChildren(...(s.dashboards || []).length ? s.dashboards.map(drawChart) : [el("p", "\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438 \u043D\u0435 \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u044B. \u041C\u043E\u043D\u0438\u0442\u043E\u0440 \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u0431\u0435\u0437 artifact.chart.", "empty")]);
     }
+    drawOverview(s);
     drawAgents(s);
     drawResults(s);
-    wantedCursor = s.monitor?.outputCursor || 0;
     if (!outputLoaded || outputCursor < wantedCursor)
       void loadOutput();
     text("activity", (s.log || []).join("\n") || "\u0412 \u0436\u0443\u0440\u043D\u0430\u043B\u0435 \u0435\u0449\u0451 \u043D\u0435\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 log().");
-    $("run-error").hidden = !s.error;
-    text("run-error", s.error ? s.error.message || JSON.stringify(s.error) : "");
     list("run-warnings", s.warnings || []);
-  }
-  async function refresh() {
-    try {
-      const response = await fetch(endpoint("/api/snapshot"), { signal: AbortSignal.timeout(1e4) });
-      const payload = await response.json();
-      if (!response.ok)
-        throw new Error(payload.error || "HTTP " + response.status);
-      notice("");
-      connection("\u0421\u043D\u0438\u043C\u043E\u043A \u043F\u043E\u043B\u0443\u0447\u0435\u043D \xB7 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 SSE", false);
-      render(payload);
-      return true;
-    } catch (error2) {
-      notice(error2.message + " \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E Codex \u043E\u0442\u043A\u0440\u044B\u0442, \u0437\u0430\u0442\u0435\u043C \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
-      return false;
-    }
   }
   async function connect() {
     if (!run || !token) {
@@ -237286,30 +235137,61 @@ function startPanel(environment) {
       connection("\u041D\u0435\u0442 \u0441\u0441\u044B\u043B\u043A\u0438", true);
       return;
     }
-    stream?.close();
-    connection("\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
-    if (!await refresh()) {
-      connection("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F", true);
+    if (pendingConnection)
       return;
+    const attempt = pendingConnection = Symbol();
+    stream?.close();
+    stream = void 0;
+    connection("\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
+    try {
+      const response = await fetch(endpoint("/api/snapshot"), { signal: AbortSignal.timeout(1e4) });
+      const payload = await response.json();
+      if (pendingConnection !== attempt)
+        return;
+      if (!response.ok)
+        throw new Error(payload.error || "HTTP " + response.status);
+      notice("");
+      connection("\u0421\u043D\u0438\u043C\u043E\u043A \u043F\u043E\u043B\u0443\u0447\u0435\u043D \xB7 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 SSE", false);
+      render(payload);
+      const events = stream = new EventSource(endpoint("/events"));
+      events.addEventListener("snapshot", (event) => {
+        if (stream !== events)
+          return;
+        try {
+          const snapshot = JSON.parse(event.data);
+          notice("");
+          connection(paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 SSE" : "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE", false);
+          render(snapshot);
+        } catch {
+          notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
+        }
+      });
+      events.onerror = () => {
+        if (stream === events)
+          connection("\u041F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
+      };
+    } catch (error2) {
+      if (pendingConnection !== attempt)
+        return;
+      notice(error2.message + " \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E Codex \u043E\u0442\u043A\u0440\u044B\u0442, \u0437\u0430\u0442\u0435\u043C \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
+      connection("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F", true);
+    } finally {
+      if (pendingConnection === attempt)
+        pendingConnection = void 0;
     }
-    stream = new EventSource(endpoint("/events"));
-    stream.addEventListener("snapshot", (event) => {
-      try {
-        notice("");
-        connection(paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 SSE" : "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE", false);
-        render(JSON.parse(event.data));
-      } catch {
-        notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
-      }
-    });
-    stream.onerror = () => connection("\u041F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
+  }
+  function startClock() {
+    clock ??= setInterval2(() => {
+      if (!paused && displayed)
+        updateTimes();
+    }, 1e3);
   }
   for (const link of document.querySelectorAll('a[href^="#"]'))
     link.addEventListener("click", (event) => {
       event.preventDefault();
       const target = $(link.getAttribute("href").slice(1));
       target?.scrollIntoView();
-      if (target?.id === "main") {
+      if (target?.id === "main" || target?.id === "output-title" || target?.id === "results-section") {
         target.setAttribute("tabindex", "-1");
         target.focus({ preventScroll: true });
       }
@@ -237324,6 +235206,10 @@ function startPanel(environment) {
     text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0435\u0442\u0441\u044F" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
   });
   $("agent-search").addEventListener("input", () => {
+    if (displayed)
+      drawAgents(displayed);
+  });
+  stateFilter.addEventListener("change", () => {
     if (displayed)
       drawAgents(displayed);
   });
@@ -237353,17 +235239,23 @@ function startPanel(environment) {
       text("output-status", "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C. \u0412\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0432\u044B\u0432\u043E\u0434\u0430 \u0438 \u0441\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E.");
     }
   });
-  const clock = setInterval2(() => {
-    if (!paused && displayed)
-      updateTimes();
-  }, 1e3);
   $("refresh").addEventListener("click", connect);
-  window2.addEventListener("pagehide", () => {
+  window.addEventListener("pagehide", () => {
+    pendingConnection = void 0;
     stream?.close();
+    stream = void 0;
     clearInterval2(clock);
+    clock = void 0;
     outputEpoch++;
   });
-  connect();
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted)
+      return;
+    startClock();
+    void connect();
+  });
+  startClock();
+  void connect();
 }
 
 // dist/panel.js
@@ -237376,12 +235268,23 @@ var PANEL_HTML = `<!doctype html>
 <div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
 <section id="notice" class="notice" role="alert" hidden><h2>\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</h2><p id="notice-text"></p></section>
 <p class="run-context"><span id="history-state"></span>\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u043F\u0430\u043F\u043A\u0430: <code id="workspace">\u2014</code><span id="cli-runtime"></span></p>
+<section id="run-overview" aria-label="\u0421\u0432\u043E\u0434\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" hidden>
+  <div id="pending-actions" class="pending-actions" hidden><h2 id="pending-title" aria-live="polite"></h2><div id="pending-items"></div><p id="pending-feedback" role="status"></p></div>
+  <div id="run-error" class="notice" role="alert" hidden><h2>\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</h2><p id="run-error-message"></p></div>
+  <div id="run-completed" class="panel run-completed" hidden><h2 id="completion-title" aria-live="polite">\u0418\u0442\u043E\u0433 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</h2><p id="result-preview"></p><p id="primary-artifact" hidden><strong id="primary-title"></strong><code id="primary-path"></code></p><a href="#results-section">\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0438\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</a></div>
+</section>
 <section class="metrics" aria-label="\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" data-od-id="metrics"><div><span>\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</span><strong id="run-status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435</strong></div><div><span>\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0444\u0430\u0437\u044B</span><strong id="active-count">\u2014</strong></div><div><span>\u0423\u0447\u0442\u0451\u043D\u043D\u044B\u0435 \u0442\u043E\u043A\u0435\u043D\u044B / \u043B\u0438\u043C\u0438\u0442</span><strong id="tokens">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B \u0438\u0437 \u043A\u044D\u0448\u0430</span><strong id="cached">\u2014</strong></div></section>
-<section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">\u0412\u042B\u041F\u041E\u041B\u041D\u0415\u041D\u0418\u0415 \u0418 \u0412\u042B\u0412\u041E\u0414</p><h2>\u0410\u0433\u0435\u043D\u0442\u044B</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p><div class="monitor-layout"><div class="agent-column"><div class="agent-tools"><label>\u041D\u0430\u0439\u0442\u0438 \u0430\u0433\u0435\u043D\u0442\u0430<input id="agent-search" type="search" placeholder="\u0418\u043C\u044F \u0438\u043B\u0438 \u0444\u0430\u0437\u0430" autocomplete="off"></label><button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button></div><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div><div class="output-pane"><div class="output-heading"><h3 id="output-title">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
+<section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">\u0412\u042B\u041F\u041E\u041B\u041D\u0415\u041D\u0418\u0415 \u0418 \u0412\u042B\u0412\u041E\u0414</p><h2>\u0410\u0433\u0435\u043D\u0442\u044B</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p>
+  <div class="monitor-layout"><div class="agent-column"><div class="agent-tools">
+    <label>\u041D\u0430\u0439\u0442\u0438 \u0430\u0433\u0435\u043D\u0442\u0430<input id="agent-search" type="search" placeholder="\u0418\u043C\u044F \u0438\u043B\u0438 \u0444\u0430\u0437\u0430" autocomplete="off"></label>
+    <label>\u0421\u0442\u0430\u0442\u0443\u0441 \u0437\u0430\u043F\u0440\u043E\u0441\u0430<select id="agent-state-filter"><option value="all" selected>\u0412\u0441\u0435 \u0437\u0430\u043F\u0440\u043E\u0441\u044B</option><option value="waiting_question">\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442</option><option value="errored">\u041E\u0448\u0438\u0431\u043A\u0430</option><option value="active">\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435</option></select></label>
+    <button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button>
+  </div><a id="agent-output-link" href="#output-title" hidden>\u041A \u0432\u044B\u0432\u043E\u0434\u0443 \u0430\u0433\u0435\u043D\u0442\u0430 \u2193</a><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div>
+  <div class="output-pane"><div class="output-heading"><h3 id="output-title" tabindex="-1">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
 <section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0421\u0442\u0440\u0435\u043B\u043A\u0438 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u044E\u0442 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0438, \u0430 \u043D\u0435 \u0441\u043E\u0441\u0435\u0434\u0441\u0442\u0432\u043E \u0444\u0430\u0437 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435. \u041F\u0443\u043D\u043A\u0442\u0438\u0440 \u2014 \u043F\u043E\u0442\u043E\u043A \u0434\u0430\u043D\u043D\u044B\u0445 \u0438\u043B\u0438 \u043F\u043E\u0432\u0442\u043E\u0440.</p><div id="graph" class="graph-wrap" aria-label="\u0413\u0440\u0430\u0444 \u0444\u0430\u0437"><p class="empty">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0433\u0440\u0430\u0444\u0430\u2026</p></div><div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div><div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
 <section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
-<section id="results-section" class="panel" data-od-id="results"><div class="section-heading"><div><p class="eyebrow">\u0421\u041E\u0425\u0420\u0410\u041D\u0401\u041D\u041D\u042B\u0415 \u0420\u0415\u0417\u0423\u041B\u042C\u0422\u0410\u0422\u042B</p><h2>\u0418\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</h2></div><span id="result-state" class="subtle"></span></div><pre id="result" class="workflow-result">\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.</pre><div id="pending-actions" class="pending-actions" hidden></div><h3 class="result-heading">\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B</h3><div id="artifacts" class="artifact-list"></div><h3 class="result-heading">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F report()</h3><div id="reports" class="report-list"></div></section>
-<section id="activity-section" class="panel" data-od-id="activity"><div class="section-heading"><h2>\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</h2><span class="subtle">\u0416\u0443\u0440\u043D\u0430\u043B \u0437\u0430\u043F\u0443\u0441\u043A\u0430</span></div><pre id="activity">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0439\u2026</pre><div id="run-error" class="notice" hidden></div><ul id="run-warnings" class="warnings"></ul></section>
+<section id="results-section" class="panel" data-od-id="results"><div class="section-heading"><div><p class="eyebrow">\u0421\u041E\u0425\u0420\u0410\u041D\u0401\u041D\u041D\u042B\u0415 \u0420\u0415\u0417\u0423\u041B\u042C\u0422\u0410\u0422\u042B</p><h2>\u0418\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</h2></div><span id="result-state" class="subtle"></span></div><pre id="result" class="workflow-result">\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.</pre><h3 class="result-heading">\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B</h3><div id="artifacts" class="artifact-list"></div><h3 class="result-heading">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F report()</h3><div id="reports" class="report-list"></div></section>
+<section id="activity-section" class="panel" data-od-id="activity"><div class="section-heading"><h2>\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</h2><span class="subtle">\u0416\u0443\u0440\u043D\u0430\u043B \u0437\u0430\u043F\u0443\u0441\u043A\u0430</span></div><pre id="activity">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0439\u2026</pre><ul id="run-warnings" class="warnings"></ul></section>
 <footer>\u0422\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440. \u0417\u0430\u043F\u0443\u0441\u043A, \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0438 \u043E\u0442\u0432\u0435\u0442\u044B \u043D\u0430 \u0432\u043E\u043F\u0440\u043E\u0441\u044B \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u0432 Codex. \u042F\u0432\u043D\u044B\u0439 \u0432\u0445\u043E\u0434: <code>$workflow</code>.</footer>
 </main></body></html>`;
 var PANEL_CSS = `
@@ -237392,13 +235295,26 @@ var PANEL_CSS = `
 @media(max-width:1050px){.monitor-layout{grid-template-columns:minmax(230px,.85fr) minmax(0,1.5fr);gap:18px}}
 @media(max-width:900px){.monitor-layout{grid-template-columns:1fr}.agent-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:300px}.agent-tools{flex-direction:row;align-items:end}.agent-tools label{flex:1}.output-console{height:330px}.topbar{padding:14px 20px;gap:16px}main{padding:28px 20px}.heading{align-items:start;flex-direction:column;gap:18px}.chart-grid{grid-template-columns:1fr}.metrics strong{font-size:18px}}
 @media(max-width:540px){.agent-list{grid-template-columns:1fr;max-height:300px}.agent-tools{align-items:stretch;flex-direction:column}.console-actions{width:100%}.console-actions button{flex:1;white-space:normal}.output-heading{align-items:start}.output-console{padding:12px;height:300px}.output-toolbar>label{flex-basis:100%}.run-context{font-size:11px;gap:6px}.topbar{flex-wrap:wrap;padding:12px 16px;gap:12px}.topbar nav{order:3;width:100%;justify-content:space-between}.connection{font-size:11px}.brand-sub{font-size:10px}main{padding:24px 16px}.heading{margin-bottom:22px}h1{font-size:25px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.metrics>div{padding:14px 0}.panel{padding:16px;margin-bottom:24px}.section-heading{align-items:start;flex-direction:column;gap:8px}.actions{width:100%}.actions button{flex:1;padding:9px 8px;font-size:13px}.chart-card{padding:16px}.legend{gap:8px 12px}.run-meta{gap:7px}html{scroll-padding-top:130px}}
+.pending-actions{border:1px solid var(--warn);margin:0 0 24px;padding:16px}
+.pending-actions h2{color:var(--warn)}
+#pending-items article{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+#pending-items h3{margin:0 0 6px;font-size:14px}
+#pending-items p{white-space:pre-wrap}
+#pending-items button,#pending-feedback:not(:empty){margin-top:8px}
+.run-completed{border-color:var(--success);overflow-wrap:anywhere;display:grid;gap:8px}
+.run-completed h2{color:var(--success)}
+#primary-artifact code{display:block;color:var(--muted);font-size:12px}
+.run-completed a,#agent-output-link{width:fit-content;min-height:44px;padding:10px 0}
+#agent-output-link{display:none}
+@media(max-width:900px){.agent-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.agent-tools button{grid-column:1/-1;overflow-wrap:anywhere}#agent-output-link{display:inline-block}}
+@media(max-width:540px){.agent-tools{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 `;
 var PANEL_SCRIPT = "(" + startPanel.toString() + ")();";
 var PANEL_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f6f6f1"/><path d="M9 6v8h14v12M9 14v12" fill="none" stroke="#c3420b" stroke-width="2"/><g fill="#f6f6f1" stroke="#c3420b" stroke-width="2"><circle cx="9" cy="6" r="3"/><circle cx="9" cy="26" r="3"/><circle cx="23" cy="26" r="3"/></g></svg>`;
 
 // dist/viewer.js
-var RUN_ID = /^wf-[a-z0-9-]+$/;
+var RUN_ID2 = /^wf-[a-z0-9-]+$/;
 var WorkflowViewer = class {
   engine;
   server;
@@ -237410,7 +235326,7 @@ var WorkflowViewer = class {
     this.engine = engine;
   }
   async open(runId) {
-    if (!RUN_ID.test(runId))
+    if (!RUN_ID2.test(runId))
       throw new Error("Invalid workflow run id.");
     this.engine.getRun(runId);
     const origin = await this.start();
@@ -237477,7 +235393,7 @@ var WorkflowViewer = class {
         return;
       }
       const id2 = url.searchParams.get("run") ?? "";
-      if (!RUN_ID.test(id2)) {
+      if (!RUN_ID2.test(id2)) {
         this.error(res, 400, "Invalid workflow run id.");
         return;
       }
@@ -238004,8 +235920,8 @@ async function workflowFillHole(ctx2, args) {
 async function workflowAnswerQuestion(ctx2, args) {
   const { engine } = ctx2;
   const qid = String(args.question_id ?? "");
-  for (const run of engine.listRuns()) {
-    if (run.questionsPending.has(qid)) {
+  for (const run of engine.runs.values()) {
+    if (run.isLive() && run.questionsPending.has(qid)) {
       run.answerQuestion(qid, String(args.answer));
       return { text: json({ answered: qid, run_id: run.id, snapshot: run.snapshot() }) };
     }

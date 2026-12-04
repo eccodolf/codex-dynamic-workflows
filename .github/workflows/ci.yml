@@ -22,6 +22,14 @@ jobs:
       - run: npm ci
       - name: Build + test (unit, engine, tools, JSON-RPC E2E, coverage thresholds)
         run: npm test
+      - name: Verify that dist matches the build
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: |
+          dist_status=$(git status --porcelain=v1 --untracked-files=all -- dist)
+          if [ -n "$dist_status" ]; then
+            printf '%s\n' "$dist_status"
+            exit 1
+          fi
 
   bundle-smoke:
     # A marketplace checkout has no node_modules: use only built-in Node modules

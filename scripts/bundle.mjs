@@ -14,6 +14,8 @@ const packageVersion = JSON.parse(fs.readFileSync(new URL("../package.json", imp
 await build({
   entryPoints: ["dist/index.js"],
   bundle: true,
+  // TypeScript optionally loads this from a try/catch and can run without it.
+  external: ["source-map-support"],
   platform: "node",
   format: "esm",
   target: "node20",

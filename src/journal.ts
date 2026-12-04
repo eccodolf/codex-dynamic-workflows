@@ -35,13 +35,16 @@ export class Journal {
   private entries: JournalEntry[] = [];
   private cacheMap = new Map<string, Extract<JournalEntry, { key: string }>>();
   private fd: number | undefined;
+  private closed = false;
+  private diskBytes = 0;
   private readonly filePath: string;
 
-  constructor(runDir: string, readonly readOnly = false) {
+  constructor(runDir: string, readonly readOnly = false, openForAppend = true) {
     this.filePath = path.join(runDir, "journal.jsonl");
     if (fs.existsSync(this.filePath)) {
-      const raw = fs.readFileSync(this.filePath, "utf8");
-      for (const line of raw.split("\n")) {
+      const raw = fs.readFileSync(this.filePath);
+      this.diskBytes = raw.length;
+      for (const line of raw.toString("utf8").split("\n")) {
         const trimmed = line.trim();
         if (!trimmed) continue;
         try {
@@ -51,7 +54,7 @@ export class Journal {
         }
       }
     }
-    if (!readOnly) this.fd = fs.openSync(this.filePath, "a");
+    if (!readOnly && openForAppend) this.fd = fs.openSync(this.filePath, "a");
   }
 
   /** Import finished work from another run's journal (AmendWorkflow). */
@@ -77,9 +80,13 @@ export class Journal {
   append(entry: JournalEntry): void {
     if (this.readOnly) throw new Error("legacy journal is read-only");
     this.appendRaw(entry);
-    if (this.fd !== undefined) {
-      fs.writeSync(this.fd, JSON.stringify(entry) + "\n");
-    }
+    if (this.closed) return;
+    this.fd ??= fs.openSync(this.filePath, "a");
+    this.diskBytes += fs.writeSync(this.fd, JSON.stringify(entry) + "\n");
+  }
+
+  isCurrent(): boolean {
+    return this.diskBytes === (fs.statSync(this.filePath, { throwIfNoEntry: false })?.size ?? 0);
   }
 
   get(key: string): Extract<JournalEntry, { key: string }> | undefined {
@@ -91,6 +98,7 @@ export class Journal {
   }
 
   close(): void {
+    this.closed = true;
     if (this.fd !== undefined) {
       fs.closeSync(this.fd);
       this.fd = undefined;

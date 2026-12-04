@@ -146,6 +146,53 @@ test("stored run status remains readable when an optional caller workspace no lo
   assert.equal(result.id,run.id);assert.equal(result.workspace,f.project);
 });
 
+test("another engine sees a run finish after first reading its history", async (t) => {
+  const f = fixture(t);
+  const run = f.engine.createRun({ name: "shared", workspace: f.project, script: "return 42;" });
+  const observer = new Engine(f.project, { runsRoot: f.runsRoot });
+  const ctx = { engine: observer, store: new Store(f.project) };
+  assert.equal(parse(await callTool(ctx, "workflow_status", { run_id: run.id })).status, "awaiting_confirmation");
+  assert.equal(parse(await callTool(ctx, "workflow_list_runs", {})).runs[0].status, "awaiting_confirmation");
+
+  await run.startExecution();
+
+  const status = parse(await callTool(ctx, "workflow_status", { run_id: run.id }));
+  assert.equal(status.status, "completed");
+  assert.equal(status.result, 42);
+  assert.equal(parse(await callTool(ctx, "workflow_list_runs", {})).runs[0].status, "completed");
+});
+
+test("another engine can reach the next hole without changing the saved status", async (t) => {
+  const f = fixture(t);
+  const run = f.engine.createRun({
+    name: "two holes",
+    script: 'await hole<void>("first", "Continue"); await hole<void>("second", "Continue");',
+  });
+  await run.startExecution();
+  assert.deepEqual(run.snapshot().holes.map((hole) => hole.name), ["first"]);
+
+  const observer = new Engine(f.project, { runsRoot: f.runsRoot });
+  const other = observer.getRun(run.id);
+  assert.deepEqual(other.fillHole("first", "return;"), { ok: true, restarted: true });
+  await waitFor(() => other.meta.status === "waiting_holes");
+
+  const refreshed = f.engine.getRun(run.id).snapshot();
+  assert.equal(refreshed.status, "waiting_holes");
+  assert.deepEqual(refreshed.holes.map((hole) => hole.name), ["second"]);
+});
+
+test("history lists metadata even when the execution journal cannot be opened", (t) => {
+  const f = fixture(t);
+  const run = f.engine.createRun({ name: "metadata only", script: "return 1;" });
+  run.journal.close();
+  const journal = path.join(run.dir, "journal.jsonl");
+  fs.rmSync(journal, { force: true });
+  fs.mkdirSync(journal);
+
+  const observer = new Engine(f.project, { runsRoot: f.runsRoot });
+  assert.deepEqual(observer.listRuns().map((entry) => entry.id), [run.id]);
+});
+
 test("new prepared runs survive a server restart and invalid run ids cannot escape the store", (t)=>{
   const f=fixture(t);
   const run=f.engine.createRun({name:"prepared",workspace:f.project,script:"return 1;"});
