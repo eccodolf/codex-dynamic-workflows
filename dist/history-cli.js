@@ -5,6 +5,7 @@ import { Engine } from "./engine.js";
 import { listRunPage } from "./history.js";
 import { pruneRunLogs } from "./maintenance.js";
 import { exportMarkdown, exportRun } from "./run-export.js";
+import { publishRun } from "./run-publish.js";
 import { storageOptions } from "./storage.js";
 const USAGE = [
     "Usage: codex-dynamic-workflows <command> [options]",
@@ -12,6 +13,7 @@ const USAGE = [
     "  status RUN_ID [--project PATH]",
     "  watch RUN_ID [--project PATH] [--timeout-ms N]",
     "  export RUN_ID [--project PATH] [--format json|markdown] [--include-output]",
+    "  publish RUN_ID --destination PATH [--project PATH] [--format json|markdown] [--include result|reports] [--attachment ID[:VERSION]] [--confirmation DIGEST]",
     "  prune-logs --project PATH --before DATE [--confirmation DIGEST]",
     "With no arguments, start the stdio MCP server.",
 ].join("\n");
@@ -95,6 +97,24 @@ export async function historyCli(argv, workspace, pluginRoot) {
             throw new Error("prune-logs requires --project and --before");
         const engine = readHistory(workspace, pluginRoot, values.project);
         console.log(JSON.stringify(pruneRunLogs(engine, { project: values.project, before: values.before, confirmation: values.confirmation }), null, 2));
+        return;
+    }
+    if (command === "publish") {
+        const { values, positionals } = parseArgs({
+            args, allowPositionals: true, options: {
+                project: STRING, destination: STRING, format: STRING, confirmation: STRING,
+                include: { type: "string", multiple: true }, attachment: { type: "string", multiple: true },
+            },
+        });
+        const [id] = positionals;
+        if (!id || positionals.length !== 1 || !values.destination)
+            throw new Error("publish requires exactly one RUN_ID and --destination.");
+        const run = readHistory(workspace, pluginRoot, values.project).getRun(id);
+        const result = publishRun(run, {
+            destination: values.destination, format: values.format ?? "json", include: values.include ?? [],
+            attachments: values.attachment ?? [], confirmation: values.confirmation,
+        });
+        console.log(JSON.stringify(result, null, 2));
         return;
     }
     if (command === "list") {
