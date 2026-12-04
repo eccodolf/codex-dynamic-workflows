@@ -172,9 +172,12 @@ A channel nobody closes fails the run as `ChannelDeadlock`.
   alone, or a `world.run` when a command can decide. The finder never confirms its own
   finding. A finding that fails confirmation is kept and labelled `unconfirmed`, never
   silently dropped.
-- **Publish a dashboard when there is a number to watch** with
-  `artifact.chart("perf", { title, points: [{ label, value }] })` — it renders a table
-  with bars as a card. Declare it once, then `report(item, "perf")` as rounds land.
+- **Publish a live dashboard when there is a measured number to watch.** Declare
+  `await artifact.chart("perf", { title: "Latency", x: { field: "round" }, y: { field: "ms" } })`
+  once, then `report({ round, ms }, "perf")` as observations land. The tag is the chart
+  id; definitions and points survive reload and report replay is deduplicated. Invalid
+  point records are counted in the dashboard rather than fabricated. Static
+  `{ points: [{ label, value }] }` charts are still supported.
 - **`report(...)` as you go.** Reported items are delivered with the completion of the run
   even when it later errors — an array accumulated for the `return` is what a failure on
   the last task loses.
@@ -226,6 +229,14 @@ result of that ask, verbatim, and the subagent continues from there. If the ques
 reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 
 ## 8. After you submit
+
+- **Offer the local viewer** with `workflow_view { run_id }`, including before a prepared
+  run starts. Show its returned private local link; it exposes the phase dependency
+  graph, live dashboards and logs, without granting execution controls. The compiler
+  derives dependencies from supported data/control flow, not phase source order;
+  surface graph warnings about opaque calls or mutations. Treat the link as a private
+  session capability and do not publish it outside the user's local session.
+
 
 - `workflow_create` compiles first. **Diagnostics mean nothing ran** — they name the draft
   file; `Edit` that file and resubmit with `path` instead of pasting the script again.

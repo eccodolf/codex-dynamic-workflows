@@ -43,7 +43,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Determinism** | no clock, no randomness, no direct filesystem in scripts — everything replays |
 | **Saved workflows** | `workflow_save` / `workflow_list_saved`, project scope shadows global |
 | **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |
-| **Hardened sandbox** | the script runs in a sealed vm realm: the facade is realm-native, every value crossing back is cloned, and no host promise, error or object reference is reachable from script code (the `.constructor.constructor` chain is cut and guarded by tests) |
+| **Runtime hardening** | realm-local facade wrappers and cloned return values provide defense in depth; `node:vm` is not a security boundary and must not run untrusted workflow code |
 | **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
 | **Cost visibility & caps** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts; `max_tokens` caps a run's total spend — over budget it stops as `budget_exceeded`, and an amend with a higher cap continues from the journal |
 | **Model routing** | one typed table per script: `agent(n, { model: model(kind, ROUTES) })` — the key must exist in the table (compile error otherwise), ids are cross-checked against codex's own local model registry (read for free from `~/.codex/models_cache.json` via `workflow_list_models`), and each ask journals which model actually ran |
@@ -55,7 +55,7 @@ git clone <this repo> && cd codex-dynamic-workflows
 npm install
 npm run build
 node install.mjs          # registers the MCP server in ~/.codex/config.toml
-                          # and installs the authoring skill to ~/.codex/skills/dynamic-workflows
+                          # and installs both workflow skills into CODEX_HOME/skills
 # node install.mjs --remove   to uninstall
 ```
 
@@ -64,9 +64,9 @@ Restart Codex afterwards. The plugin also ships `plugin.json` + `mcp.json`
 
 ### Tool approvals (verified against a live session)
 
-Codex gates MCP tool calls behind its own approval. Interactively that is one prompt too
-many — the workflow surface already has its user-confirmation step (`workflow_start`) —
-and in non-interactive `codex exec` an unapproved call is **blocked outright**
+Codex gates MCP tool calls behind its own approval. Workflow tools can execute code;
+auto-approving them grants that capability to the calling session. Use it only for
+trusted scripts. In non-interactive `codex exec` an unapproved call is **blocked outright**
 (`MCP tool call requires approval, but approval policy is never`). Two ways out, both
 verified with a live two-tool session (`workflow_create` → `workflow_wait`):
 
@@ -87,9 +87,48 @@ Requirements: Node ≥ 20, a signed-in `codex` CLI on PATH (set `CODEX_BIN` to p
 specific binary). Subagent sessions run with `--sandbox workspace-write` by default;
 override per run via `workflow_create`'s `sandbox` field.
 
+## Explicit entry and live viewer
+
+Invoke **`$workflow`**, or select **Workflow** in `/skills`. The small entry skill loads
+`dynamic-workflows` when a script needs to be authored. No native `/workflow` command
+or Codex fork is required.
+
+`workflow_view { run_id }` returns a private `http://127.0.0.1:...` link. It shows the
+planned/live dependency graph, per-phase activity, report-backed dashboards and logs.
+The viewer is read-only: execution, approvals, holes and questions stay in Codex.
+It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
+and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
+after restarting the MCP server, request a new one.
+
+The compiler follows plain variable flow, awaited operations, futures, joins, branches,
+loop feedback and channel streams. Independent siblings are not linked by source order.
+Container mutation and opaque flow produce graph warnings rather than guessed edges;
+the graph is a conservative analysis of the supported DSL, not a JavaScript proof.
+Runtime effects carry lexical phase stamps so interleaved futures stay in their own
+phase. The existing `phasesTimeline` remains available alongside `phaseGraph`.
+
+Declare a streaming chart once, then publish real observations:
+
+```ts
+await artifact.chart("latency", {
+  title: "Latency by round",
+  x: { field: "round", label: "Round" },
+  y: { field: "ms", label: "ms" },
+  maxPoints: 2000,
+});
+report({ round: 1, ms: measuredLatency }, "latency");
+```
+
+The tag is the chart id. Definitions and report identities are journaled; hole replay
+and reload do not duplicate points. Reports published before their definition are
+projected when the chart is registered. Invalid records remain in reports and are
+counted as skipped chart points. The live view supports line/bar charts and a bounded
+window (`maxPoints`: 1–10000, default 2000). Static `{ points: [...] }` charts remain
+supported; their downloadable Markdown fallback is retained.
+
 ## The tool surface
 
-`workflow_create` · `workflow_start` · `workflow_status` · `workflow_wait` ·
+`workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
 `workflow_stop` · `workflow_resume` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
@@ -126,14 +165,14 @@ checkout with no `node_modules`) on ubuntu and windows.
 
 ## Status & scope
 
-v0.2 — the full authoring/execution surface described above: 134 tests, ~97% line
-coverage, CI on ubuntu and windows, verified end-to-end against a signed-in codex CLI
-(typed asks, session resume with ~79% cached tokens, deterministic gates). Escalations
-survive engine restarts (re-parked under their original id), the sandbox is realm-sealed
-and escape-tested, stalled asks are tree-killed and retried, and snapshots carry per-phase
-timelines, per-agent token breakdowns and codex config warnings.
+The plugin includes dependency graphs, a read-only loopback SSE viewer, replay-safe
+report projections, model routing and an explicit workflow entry skill. Backend tests
+and a clean-checkout bundle E2E run on Ubuntu/Windows with Node 22/24. Browser checks
+cover desktop/mobile layout, live updates, safe text labels, pause/resume and reconnect.
 
-Known simplifications vs. the ZCode original: `artifact.chart` renders a static table
-with ASCII bars (no live-updating dashboards), no per-agent model routing tables or
-pre-run cost estimates, and the phase timeline is a linear list with per-phase counters
-rather than a dependency graph.
+Remaining limitations: graph analysis is conservative and reports ambiguous flow;
+`node:vm` is defense in depth, not an isolation boundary for untrusted code. Token
+budgets are observed after completed asks, not hard prepaid spending quotas; model
+pricing estimates and native Codex graphical panels are not provided. Broader runtime
+correctness work (same-agent FIFO, cancellation and deeper typed validation) is outside
+this observability release.

@@ -128,6 +128,32 @@ return { approved: v.approved };
   assert.ok(fs.existsSync(body.scriptPath));
 });
 
+test("the standalone bundle serves its authenticated graph and live chart viewer", async () => {
+  const created = await callTool("workflow_create", { name: "viewer-rpc", auto_confirm: true, script: `
+phase("Report");
+await artifact.chart("perf", { x: { field: "round" }, y: { field: "ms" } });
+report({ round: 1, ms: 8 }, "perf");
+report({ round: 2, ms: 4 }, "perf");
+return 1;
+` });
+  const id = JSON.parse(created.result.content[0].text).run_id;
+  assert.ok(id);
+  const status = await callTool("workflow_wait", { run_id: id, timeout_ms: 1000 });
+  assert.equal(JSON.parse(status.result.content[0].text).status, "completed");
+  const viewed = await callTool("workflow_view", { run_id: id });
+  assert.equal(viewed.result.isError, false);
+  const link = new URL(JSON.parse(viewed.result.content[0].text).url);
+  assert.equal(link.hostname, "127.0.0.1");
+  const snapshot = await fetch(new URL("/api/snapshot?" + link.hash.slice(1), link));
+  assert.equal(snapshot.status, 200);
+  const data = await snapshot.json();
+  assert.equal(data.phaseGraph.nodes[0].id, "Report");
+  assert.deepEqual(data.dashboards[0].points, [{ label: "1", value: 8 }, { label: "2", value: 4 }]);
+  const page = await fetch(new URL("/", link));
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-security-policy"), /default-src 'none'/);
+});
+
 test("tool errors come back as isError with a message", async () => {
   const res = await callTool("workflow_status", { run_id: "wf-does-not-exist" });
   assert.equal(res.result.isError, true);
