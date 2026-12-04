@@ -238106,7 +238106,7 @@ function json(v) {
 }
 
 // dist/index.js
-var version2 = false ? "development" : "0.5.0";
+var version2 = false ? "development" : "0.6.0";
 var workspace = path13.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 var server2 = new Server({ name: "codex-dynamic-workflows", version: version2 }, { capabilities: { tools: {} } });
