@@ -11,6 +11,7 @@ import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
 import { listRunPage, projectKey } from "./history.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
+import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { clamp, sha256, truncate } from "./util.js";
 const confirmationKey = randomBytes(32);
 const str = (description) => ({ type: "string", description });
@@ -238,6 +239,30 @@ export const TOOLS = [
         },
     },
     {
+        name: "workflow_schedule_saved",
+        description: "Preview a recurring schedule for a saved revision. Repeat the exact call with its confirmation only after user approval.",
+        inputSchema: { type: "object", properties: {
+                ...savedSelectionFields,
+                args: { type: "object", description: "Values for the saved workflow arguments." },
+                start_at: str("First eligible occurrence in UTC, for example 2026-12-04T12:00:00Z."),
+                every_minutes: int("Recurring interval in minutes."),
+                model: str("Optional Codex default model for this schedule."),
+                max_tokens: int("Token budget per run. Default 10000."),
+                confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
+            }, required: ["name", "scope", "expected_id", "expected_revision", "start_at", "every_minutes"], additionalProperties: false },
+    },
+    {
+        name: "workflow_list_schedules",
+        description: "List durable local schedules and their next due times.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+        name: "workflow_disable_schedule",
+        description: "Disable a local schedule after the user requests it. Existing runs remain available.",
+        inputSchema: { type: "object", properties: { schedule_id: str("The id from workflow_list_schedules.") },
+            required: ["schedule_id"], additionalProperties: false },
+    },
+    {
         name: "workflow_list_saved",
         description: "List saved workflow definitions. With scope all, project and global are listed separately. Otherwise the default lookup lets project shadow global.",
         inputSchema: { type: "object", properties: { workspace: workspaceField,
@@ -410,6 +435,12 @@ export async function callTool(ctx, name, args) {
                 return await evalSnippet(ctx, args);
             case "workflow_save":
                 return await saveWorkflow(ctx, args);
+            case "workflow_schedule_saved":
+                return await scheduleSavedWorkflow(ctx, args);
+            case "workflow_list_schedules":
+                return { text: json({ schedules: new ScheduleStore(engine).list() }) };
+            case "workflow_disable_schedule":
+                return { text: json({ schedule: new ScheduleStore(engine).disable(String(args.schedule_id ?? "")) }) };
             case "workflow_list_saved": {
                 const scope = args.scope === undefined || args.scope === "all" ? args.scope : requireSavedScope(args.scope);
                 return { text: json(new Store(await selectWorkspace(ctx, args)).list(scope)) };
@@ -474,6 +505,27 @@ function getSavedDefinition(store, args) {
     const scope = pinned || args.scope !== undefined ? requireSavedScope(args.scope) : undefined;
     return store.get(requiredSavedName(args.name), scope, pinned ? savedExpectation(args) : undefined);
 }
+async function scheduleSavedWorkflow(ctx, args) {
+    requireWorkflowsEnabled();
+    const workspace = await selectWorkspace(ctx, args);
+    const catalog = new Store(workspace);
+    const workflow = catalog.get(requiredSavedName(args.name), requireSavedScope(args.scope), savedExpectation(args));
+    if (args.args !== undefined && (typeof args.args !== "object" || args.args === null || Array.isArray(args.args))) {
+        throw new Error("args must be an object");
+    }
+    const schedule = prepareSchedule({
+        workspace, savedWorkflow: savedIdentity(workflow), script: workflow.script, scriptPath: workflow.file,
+        args: catalog.validateArgs(workflow, args.args ?? {}),
+        startAt: args.start_at, everyMinutes: args.every_minutes, model: args.model, maxTokens: args.max_tokens,
+    });
+    const confirmation = createHmac("sha256", confirmationKey).update("schedule:" + schedule.id).digest("hex");
+    if (args.confirmation === undefined) {
+        return { text: json({ prepared: true, schedule: schedulePreview(schedule), confirmation }) };
+    }
+    if (args.confirmation !== confirmation)
+        throw new Error("Schedule confirmation does not match the current plan. Prepare it again.");
+    return { text: json({ schedule: new ScheduleStore(ctx.engine).save(schedule) }) };
+}
 function savedWriteOptions(args) {
     const pinned = args.overwrite === true || args.expected_id !== undefined || args.expected_revision !== undefined;
     return { scope: requireSavedScope(args.scope), overwrite: args.overwrite === true,
@@ -535,7 +587,7 @@ function workflowMode() {
         return mode;
     throw new Error("CODEX_WF_MODE must be explicit, off or auto");
 }
-function requireWorkflowsEnabled() {
+export function requireWorkflowsEnabled() {
     const mode = workflowMode();
     if (mode === "off")
         throw new Error("Workflows are off (CODEX_WF_MODE=off). Existing run history remains available.");

@@ -266,10 +266,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path22) {
-  if (!path22)
+function getElementAtPath(obj, path23) {
+  if (!path23)
     return obj;
-  return path22.reduce((acc, key) => acc?.[key], obj);
+  return path23.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -528,11 +528,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path22, issues) {
+function prefixIssues(path23, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path22);
+    iss.path.unshift(path23);
     return iss;
   });
 }
@@ -1061,16 +1061,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path22 = []) => {
+  const processError = (error3, path23 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path23, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path23, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path23, ...issue2.path]);
       } else {
-        const fullpath = [...path22, ...issue2.path];
+        const fullpath = [...path23, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12916,8 +12916,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path22) {
-      let input = path22;
+    function removeDotSegments(path23) {
+      let input = path23;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -12991,11 +12991,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path22) {
-      if (path22 === "" || path22[0] === "/") {
-        return removeDotSegments(path22);
+    function removeDotSegmentsRelative(path23) {
+      if (path23 === "" || path23[0] === "/") {
+        return removeDotSegments(path23);
       }
-      const segments = path22.split("/");
+      const segments = path23.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -13358,8 +13358,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path22 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path22 && path22 !== "/" ? path22 : void 0;
+        const path23 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path23 && path23 !== "/" ? path23 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -16896,12 +16896,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs19, exportName) {
+    function addFormats(ajv, list, fs20, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs19[f]);
+        ajv.addFormat(f, fs20[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -20720,10 +20720,10 @@ var require_typescript = __commonJS({
       function and(f, g) {
         return (arg) => f(arg) && g(arg);
       }
-      function or(...fs19) {
+      function or(...fs20) {
         return (...args) => {
           let lastResult;
-          for (const f of fs19) {
+          for (const f of fs20) {
             lastResult = f(...args);
             if (lastResult) {
               return lastResult;
@@ -22298,7 +22298,7 @@ ${lanes.join("\n")}
       var tracing;
       var tracingEnabled;
       ((tracingEnabled2) => {
-        let fs19;
+        let fs20;
         let traceCount = 0;
         let traceFd = 0;
         let mode;
@@ -22307,9 +22307,9 @@ ${lanes.join("\n")}
         const legend = [];
         function startTracing2(tracingMode, traceDir, configFilePath) {
           Debug.assert(!tracing, "Tracing already started");
-          if (fs19 === void 0) {
+          if (fs20 === void 0) {
             try {
-              fs19 = __require("fs");
+              fs20 = __require("fs");
             } catch (e) {
               throw new Error(`tracing requires having fs
 (original error: ${e.message || e})`);
@@ -22320,8 +22320,8 @@ ${lanes.join("\n")}
           if (legendPath === void 0) {
             legendPath = combinePaths(traceDir, "legend.json");
           }
-          if (!fs19.existsSync(traceDir)) {
-            fs19.mkdirSync(traceDir, { recursive: true });
+          if (!fs20.existsSync(traceDir)) {
+            fs20.mkdirSync(traceDir, { recursive: true });
           }
           const countPart = mode === "build" ? `.${process.pid}-${++traceCount}` : mode === "server" ? `.${process.pid}` : ``;
           const tracePath = combinePaths(traceDir, `trace${countPart}.json`);
@@ -22331,10 +22331,10 @@ ${lanes.join("\n")}
             tracePath,
             typesPath
           });
-          traceFd = fs19.openSync(tracePath, "w");
+          traceFd = fs20.openSync(tracePath, "w");
           tracing = tracingEnabled2;
           const meta2 = { cat: "__metadata", ph: "M", ts: 1e3 * timestamp(), pid: 1, tid: 1 };
-          fs19.writeSync(
+          fs20.writeSync(
             traceFd,
             "[\n" + [{ name: "process_name", args: { name: "tsc" }, ...meta2 }, { name: "thread_name", args: { name: "Main" }, ...meta2 }, { name: "TracingStartedInBrowser", ...meta2, cat: "disabled-by-default-devtools.timeline" }].map((v) => JSON.stringify(v)).join(",\n")
           );
@@ -22343,10 +22343,10 @@ ${lanes.join("\n")}
         function stopTracing() {
           Debug.assert(tracing, "Tracing is not in progress");
           Debug.assert(!!typeCatalog.length === (mode !== "server"));
-          fs19.writeSync(traceFd, `
+          fs20.writeSync(traceFd, `
 ]
 `);
-          fs19.closeSync(traceFd);
+          fs20.closeSync(traceFd);
           tracing = void 0;
           if (typeCatalog.length) {
             dumpTypes(typeCatalog);
@@ -22418,11 +22418,11 @@ ${lanes.join("\n")}
         function writeEvent(eventType, phase, name, args, extras, time3 = 1e3 * timestamp()) {
           if (mode === "server" && phase === "checkTypes") return;
           mark("beginTracing");
-          fs19.writeSync(traceFd, `,
+          fs20.writeSync(traceFd, `,
 {"pid":1,"tid":1,"ph":"${eventType}","cat":"${phase}","ts":${time3},"name":"${name}"`);
-          if (extras) fs19.writeSync(traceFd, `,${extras}`);
-          if (args) fs19.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
-          fs19.writeSync(traceFd, `}`);
+          if (extras) fs20.writeSync(traceFd, `,${extras}`);
+          if (args) fs20.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
+          fs20.writeSync(traceFd, `}`);
           mark("endTracing");
           measure("Tracing", "beginTracing", "endTracing");
         }
@@ -22444,9 +22444,9 @@ ${lanes.join("\n")}
           var _a3, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
           mark("beginDumpTypes");
           const typesPath = legend[legend.length - 1].typesPath;
-          const typesFd = fs19.openSync(typesPath, "w");
+          const typesFd = fs20.openSync(typesPath, "w");
           const recursionIdentityMap = /* @__PURE__ */ new Map();
-          fs19.writeSync(typesFd, "[");
+          fs20.writeSync(typesFd, "[");
           const numTypes = types.length;
           for (let i = 0; i < numTypes; i++) {
             const type = types[i];
@@ -22542,13 +22542,13 @@ ${lanes.join("\n")}
               flags: Debug.formatTypeFlags(type.flags).split("|"),
               display: display2
             };
-            fs19.writeSync(typesFd, JSON.stringify(descriptor));
+            fs20.writeSync(typesFd, JSON.stringify(descriptor));
             if (i < numTypes - 1) {
-              fs19.writeSync(typesFd, ",\n");
+              fs20.writeSync(typesFd, ",\n");
             }
           }
-          fs19.writeSync(typesFd, "]\n");
-          fs19.closeSync(typesFd);
+          fs20.writeSync(typesFd, "]\n");
+          fs20.closeSync(typesFd);
           mark("endDumpTypes");
           measure("Dump types", "beginDumpTypes", "endDumpTypes");
         }
@@ -22556,7 +22556,7 @@ ${lanes.join("\n")}
           if (!legendPath) {
             return;
           }
-          fs19.writeFileSync(legendPath, JSON.stringify(legend));
+          fs20.writeFileSync(legendPath, JSON.stringify(legend));
         }
         tracingEnabled2.dumpLegend = dumpLegend;
       })(tracingEnabled || (tracingEnabled = {}));
@@ -24938,17 +24938,17 @@ ${lanes.join("\n")}
       }
       function createSingleWatcherPerName(cache2, useCaseSensitiveFileNames2, name, callback, createWatcher) {
         const toCanonicalFileName = createGetCanonicalFileName(useCaseSensitiveFileNames2);
-        const path22 = toCanonicalFileName(name);
-        const existing = cache2.get(path22);
+        const path23 = toCanonicalFileName(name);
+        const existing = cache2.get(path23);
         if (existing) {
           existing.callbacks.push(callback);
         } else {
-          cache2.set(path22, {
+          cache2.set(path23, {
             watcher: createWatcher(
               // Cant infer types correctly so lets satisfy checker
               (param1, param2, param3) => {
                 var _a3;
-                return (_a3 = cache2.get(path22)) == null ? void 0 : _a3.callbacks.slice().forEach((cb) => cb(param1, param2, param3));
+                return (_a3 = cache2.get(path23)) == null ? void 0 : _a3.callbacks.slice().forEach((cb) => cb(param1, param2, param3));
               }
             ),
             callbacks: [callback]
@@ -24956,10 +24956,10 @@ ${lanes.join("\n")}
         }
         return {
           close: () => {
-            const watcher = cache2.get(path22);
+            const watcher = cache2.get(path23);
             if (!watcher) return;
             if (!orderedRemoveItem(watcher.callbacks, callback) || watcher.callbacks.length) return;
-            cache2.delete(path22);
+            cache2.delete(path23);
             closeFileWatcherOf(watcher);
           }
         };
@@ -25211,13 +25211,13 @@ ${lanes.join("\n")}
             (newChildWatches || (newChildWatches = [])).push(childWatcher);
           }
         }
-        function isIgnoredPath(path22, options) {
-          return some(ignoredPaths, (searchPath) => isInPath(path22, searchPath)) || isIgnoredByWatchOptions(path22, options, useCaseSensitiveFileNames2, getCurrentDirectory);
+        function isIgnoredPath(path23, options) {
+          return some(ignoredPaths, (searchPath) => isInPath(path23, searchPath)) || isIgnoredByWatchOptions(path23, options, useCaseSensitiveFileNames2, getCurrentDirectory);
         }
-        function isInPath(path22, searchPath) {
-          if (path22.includes(searchPath)) return true;
+        function isInPath(path23, searchPath) {
+          if (path23.includes(searchPath)) return true;
           if (useCaseSensitiveFileNames2) return false;
-          return toCanonicalFilePath(path22).includes(searchPath);
+          return toCanonicalFilePath(path23).includes(searchPath);
         }
       }
       var FileSystemEntryKind = /* @__PURE__ */ ((FileSystemEntryKind2) => {
@@ -25595,13 +25595,13 @@ ${lanes.join("\n")}
       }
       function patchWriteFileEnsuringDirectory(sys2) {
         const originalWriteFile = sys2.writeFile;
-        sys2.writeFile = (path22, data, writeBom) => writeFileEnsuringDirectories(
-          path22,
+        sys2.writeFile = (path23, data, writeBom) => writeFileEnsuringDirectories(
+          path23,
           data,
           !!writeBom,
-          (path23, data2, writeByteOrderMark) => originalWriteFile.call(sys2, path23, data2, writeByteOrderMark),
-          (path23) => sys2.createDirectory(path23),
-          (path23) => sys2.directoryExists(path23)
+          (path24, data2, writeByteOrderMark) => originalWriteFile.call(sys2, path24, data2, writeByteOrderMark),
+          (path24) => sys2.createDirectory(path24),
+          (path24) => sys2.directoryExists(path24)
         );
       }
       var sys = (() => {
@@ -25640,7 +25640,7 @@ ${lanes.join("\n")}
             // Node 4.0 `fs.watch` function supports the "recursive" option on both OSX and Windows
             // (ref: https://github.com/nodejs/node/pull/2649 and https://github.com/Microsoft/TypeScript/issues/4643)
             fsSupportsRecursiveFsWatch,
-            getAccessibleSortedChildDirectories: (path22) => getAccessibleFileSystemEntries(path22).directories,
+            getAccessibleSortedChildDirectories: (path23) => getAccessibleFileSystemEntries(path23).directories,
             realpath,
             tscWatchFile: process.env.TSC_WATCHFILE,
             useNonPollingWatchers: !!process.env.TSC_NONPOLLING_WATCHER,
@@ -25667,7 +25667,7 @@ ${lanes.join("\n")}
             watchFile: watchFile2,
             watchDirectory,
             preferNonRecursiveWatch: !fsSupportsRecursiveFsWatch,
-            resolvePath: (path22) => _path.resolve(path22),
+            resolvePath: (path23) => _path.resolve(path23),
             fileExists,
             directoryExists,
             getAccessibleFileSystemEntries,
@@ -25702,8 +25702,8 @@ ${lanes.join("\n")}
               }
               return process.memoryUsage().heapUsed;
             },
-            getFileSize(path22) {
-              const stat = statSync9(path22);
+            getFileSize(path23) {
+              const stat = statSync10(path23);
               if (stat == null ? void 0 : stat.isFile()) {
                 return stat.size;
               }
@@ -25747,14 +25747,14 @@ ${lanes.join("\n")}
             }
           };
           return nodeSystem;
-          function statSync9(path22) {
+          function statSync10(path23) {
             try {
-              return _fs.statSync(path22, statSyncOptions);
+              return _fs.statSync(path23, statSyncOptions);
             } catch {
               return void 0;
             }
           }
-          function enableCPUProfiler(path22, cb) {
+          function enableCPUProfiler(path23, cb) {
             if (activeSession) {
               cb();
               return false;
@@ -25769,7 +25769,7 @@ ${lanes.join("\n")}
             session.post("Profiler.enable", () => {
               session.post("Profiler.start", () => {
                 activeSession = session;
-                profilePath = path22;
+                profilePath = path23;
                 cb();
               });
             });
@@ -25806,7 +25806,7 @@ ${lanes.join("\n")}
               activeSession.post("Profiler.stop", (err, { profile }) => {
                 var _a3;
                 if (!err) {
-                  if ((_a3 = statSync9(profilePath)) == null ? void 0 : _a3.isDirectory()) {
+                  if ((_a3 = statSync10(profilePath)) == null ? void 0 : _a3.isDirectory()) {
                     profilePath = _path.join(profilePath, `${(/* @__PURE__ */ new Date()).toISOString().replace(/:/g, "-")}+P${process.pid}.cpuprofile`);
                   }
                   try {
@@ -25913,9 +25913,9 @@ ${lanes.join("\n")}
               }
             }
           }
-          function getAccessibleFileSystemEntries(path22) {
+          function getAccessibleFileSystemEntries(path23) {
             try {
-              const entries = _fs.readdirSync(path22 || ".", { withFileTypes: true });
+              const entries = _fs.readdirSync(path23 || ".", { withFileTypes: true });
               const files = [];
               const directories = [];
               for (const dirent of entries) {
@@ -25925,8 +25925,8 @@ ${lanes.join("\n")}
                 }
                 let stat;
                 if (typeof dirent === "string" || dirent.isSymbolicLink()) {
-                  const name = combinePaths(path22, entry);
-                  stat = statSync9(name);
+                  const name = combinePaths(path23, entry);
+                  stat = statSync10(name);
                   if (!stat) {
                     continue;
                   }
@@ -25946,11 +25946,11 @@ ${lanes.join("\n")}
               return emptyFileSystemEntries;
             }
           }
-          function readDirectory(path22, extensions, excludes, includes, depth) {
-            return matchFiles(path22, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
+          function readDirectory(path23, extensions, excludes, includes, depth) {
+            return matchFiles(path23, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
           }
-          function fileSystemEntryExists(path22, entryKind) {
-            const stat = statSync9(path22);
+          function fileSystemEntryExists(path23, entryKind) {
+            const stat = statSync10(path23);
             if (!stat) {
               return false;
             }
@@ -25963,47 +25963,47 @@ ${lanes.join("\n")}
                 return false;
             }
           }
-          function fileExists(path22) {
+          function fileExists(path23) {
             return fileSystemEntryExists(
-              path22,
+              path23,
               0
               /* File */
             );
           }
-          function directoryExists(path22) {
+          function directoryExists(path23) {
             return fileSystemEntryExists(
-              path22,
+              path23,
               1
               /* Directory */
             );
           }
-          function getDirectories(path22) {
-            return getAccessibleFileSystemEntries(path22).directories.slice();
+          function getDirectories(path23) {
+            return getAccessibleFileSystemEntries(path23).directories.slice();
           }
-          function fsRealPathHandlingLongPath(path22) {
-            return path22.length < 260 ? _fs.realpathSync.native(path22) : _fs.realpathSync(path22);
+          function fsRealPathHandlingLongPath(path23) {
+            return path23.length < 260 ? _fs.realpathSync.native(path23) : _fs.realpathSync(path23);
           }
-          function realpath(path22) {
+          function realpath(path23) {
             try {
-              return fsRealpath(path22);
+              return fsRealpath(path23);
             } catch {
-              return path22;
+              return path23;
             }
           }
-          function getModifiedTime3(path22) {
+          function getModifiedTime3(path23) {
             var _a3;
-            return (_a3 = statSync9(path22)) == null ? void 0 : _a3.mtime;
+            return (_a3 = statSync10(path23)) == null ? void 0 : _a3.mtime;
           }
-          function setModifiedTime(path22, time3) {
+          function setModifiedTime(path23, time3) {
             try {
-              _fs.utimesSync(path22, time3, time3);
+              _fs.utimesSync(path23, time3, time3);
             } catch {
               return;
             }
           }
-          function deleteFile(path22) {
+          function deleteFile(path23) {
             try {
-              return _fs.unlinkSync(path22);
+              return _fs.unlinkSync(path23);
             } catch {
               return;
             }
@@ -26043,41 +26043,41 @@ ${lanes.join("\n")}
       function isAnyDirectorySeparator(charCode) {
         return charCode === 47 || charCode === 92;
       }
-      function isUrl(path22) {
-        return getEncodedRootLength(path22) < 0;
+      function isUrl(path23) {
+        return getEncodedRootLength(path23) < 0;
       }
-      function isRootedDiskPath(path22) {
-        return getEncodedRootLength(path22) > 0;
+      function isRootedDiskPath(path23) {
+        return getEncodedRootLength(path23) > 0;
       }
-      function isDiskPathRoot(path22) {
-        const rootLength = getEncodedRootLength(path22);
-        return rootLength > 0 && rootLength === path22.length;
+      function isDiskPathRoot(path23) {
+        const rootLength = getEncodedRootLength(path23);
+        return rootLength > 0 && rootLength === path23.length;
       }
-      function pathIsAbsolute(path22) {
-        return getEncodedRootLength(path22) !== 0;
+      function pathIsAbsolute(path23) {
+        return getEncodedRootLength(path23) !== 0;
       }
-      function pathIsRelative(path22) {
-        return /^\.\.?(?:$|[\\/])/.test(path22);
+      function pathIsRelative(path23) {
+        return /^\.\.?(?:$|[\\/])/.test(path23);
       }
-      function pathIsBareSpecifier(path22) {
-        return !pathIsAbsolute(path22) && !pathIsRelative(path22);
+      function pathIsBareSpecifier(path23) {
+        return !pathIsAbsolute(path23) && !pathIsRelative(path23);
       }
       function hasExtension(fileName) {
         return getBaseFileName(fileName).includes(".");
       }
-      function fileExtensionIs(path22, extension) {
-        return path22.length > extension.length && endsWith(path22, extension);
+      function fileExtensionIs(path23, extension) {
+        return path23.length > extension.length && endsWith(path23, extension);
       }
-      function fileExtensionIsOneOf(path22, extensions) {
+      function fileExtensionIsOneOf(path23, extensions) {
         for (const extension of extensions) {
-          if (fileExtensionIs(path22, extension)) {
+          if (fileExtensionIs(path23, extension)) {
             return true;
           }
         }
         return false;
       }
-      function hasTrailingDirectorySeparator(path22) {
-        return path22.length > 0 && isAnyDirectorySeparator(path22.charCodeAt(path22.length - 1));
+      function hasTrailingDirectorySeparator(path23) {
+        return path23.length > 0 && isAnyDirectorySeparator(path23.charCodeAt(path23.length - 1));
       }
       function isVolumeCharacter(charCode) {
         return charCode >= 97 && charCode <= 122 || charCode >= 65 && charCode <= 90;
@@ -26091,111 +26091,111 @@ ${lanes.join("\n")}
         }
         return -1;
       }
-      function getEncodedRootLength(path22) {
-        if (!path22) return 0;
-        const ch0 = path22.charCodeAt(0);
+      function getEncodedRootLength(path23) {
+        if (!path23) return 0;
+        const ch0 = path23.charCodeAt(0);
         if (ch0 === 47 || ch0 === 92) {
-          if (path22.charCodeAt(1) !== ch0) return 1;
-          const p1 = path22.indexOf(ch0 === 47 ? directorySeparator : altDirectorySeparator, 2);
-          if (p1 < 0) return path22.length;
+          if (path23.charCodeAt(1) !== ch0) return 1;
+          const p1 = path23.indexOf(ch0 === 47 ? directorySeparator : altDirectorySeparator, 2);
+          if (p1 < 0) return path23.length;
           return p1 + 1;
         }
-        if (isVolumeCharacter(ch0) && path22.charCodeAt(1) === 58) {
-          const ch2 = path22.charCodeAt(2);
+        if (isVolumeCharacter(ch0) && path23.charCodeAt(1) === 58) {
+          const ch2 = path23.charCodeAt(2);
           if (ch2 === 47 || ch2 === 92) return 3;
-          if (path22.length === 2) return 2;
+          if (path23.length === 2) return 2;
         }
-        const schemeEnd = path22.indexOf(urlSchemeSeparator);
+        const schemeEnd = path23.indexOf(urlSchemeSeparator);
         if (schemeEnd !== -1) {
           const authorityStart = schemeEnd + urlSchemeSeparator.length;
-          const authorityEnd = path22.indexOf(directorySeparator, authorityStart);
+          const authorityEnd = path23.indexOf(directorySeparator, authorityStart);
           if (authorityEnd !== -1) {
-            const scheme = path22.slice(0, schemeEnd);
-            const authority = path22.slice(authorityStart, authorityEnd);
-            if (scheme === "file" && (authority === "" || authority === "localhost") && isVolumeCharacter(path22.charCodeAt(authorityEnd + 1))) {
-              const volumeSeparatorEnd = getFileUrlVolumeSeparatorEnd(path22, authorityEnd + 2);
+            const scheme = path23.slice(0, schemeEnd);
+            const authority = path23.slice(authorityStart, authorityEnd);
+            if (scheme === "file" && (authority === "" || authority === "localhost") && isVolumeCharacter(path23.charCodeAt(authorityEnd + 1))) {
+              const volumeSeparatorEnd = getFileUrlVolumeSeparatorEnd(path23, authorityEnd + 2);
               if (volumeSeparatorEnd !== -1) {
-                if (path22.charCodeAt(volumeSeparatorEnd) === 47) {
+                if (path23.charCodeAt(volumeSeparatorEnd) === 47) {
                   return ~(volumeSeparatorEnd + 1);
                 }
-                if (volumeSeparatorEnd === path22.length) {
+                if (volumeSeparatorEnd === path23.length) {
                   return ~volumeSeparatorEnd;
                 }
               }
             }
             return ~(authorityEnd + 1);
           }
-          return ~path22.length;
+          return ~path23.length;
         }
         return 0;
       }
-      function getRootLength(path22) {
-        const rootLength = getEncodedRootLength(path22);
+      function getRootLength(path23) {
+        const rootLength = getEncodedRootLength(path23);
         return rootLength < 0 ? ~rootLength : rootLength;
       }
-      function getDirectoryPath(path22) {
-        path22 = normalizeSlashes(path22);
-        const rootLength = getRootLength(path22);
-        if (rootLength === path22.length) return path22;
-        path22 = removeTrailingDirectorySeparator(path22);
-        return path22.slice(0, Math.max(rootLength, path22.lastIndexOf(directorySeparator)));
+      function getDirectoryPath(path23) {
+        path23 = normalizeSlashes(path23);
+        const rootLength = getRootLength(path23);
+        if (rootLength === path23.length) return path23;
+        path23 = removeTrailingDirectorySeparator(path23);
+        return path23.slice(0, Math.max(rootLength, path23.lastIndexOf(directorySeparator)));
       }
-      function getBaseFileName(path22, extensions, ignoreCase) {
-        path22 = normalizeSlashes(path22);
-        const rootLength = getRootLength(path22);
-        if (rootLength === path22.length) return "";
-        path22 = removeTrailingDirectorySeparator(path22);
-        const name = path22.slice(Math.max(getRootLength(path22), path22.lastIndexOf(directorySeparator) + 1));
+      function getBaseFileName(path23, extensions, ignoreCase) {
+        path23 = normalizeSlashes(path23);
+        const rootLength = getRootLength(path23);
+        if (rootLength === path23.length) return "";
+        path23 = removeTrailingDirectorySeparator(path23);
+        const name = path23.slice(Math.max(getRootLength(path23), path23.lastIndexOf(directorySeparator) + 1));
         const extension = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(name, extensions, ignoreCase) : void 0;
         return extension ? name.slice(0, name.length - extension.length) : name;
       }
-      function tryGetExtensionFromPath(path22, extension, stringEqualityComparer) {
+      function tryGetExtensionFromPath(path23, extension, stringEqualityComparer) {
         if (!startsWith(extension, ".")) extension = "." + extension;
-        if (path22.length >= extension.length && path22.charCodeAt(path22.length - extension.length) === 46) {
-          const pathExtension = path22.slice(path22.length - extension.length);
+        if (path23.length >= extension.length && path23.charCodeAt(path23.length - extension.length) === 46) {
+          const pathExtension = path23.slice(path23.length - extension.length);
           if (stringEqualityComparer(pathExtension, extension)) {
             return pathExtension;
           }
         }
       }
-      function getAnyExtensionFromPathWorker(path22, extensions, stringEqualityComparer) {
+      function getAnyExtensionFromPathWorker(path23, extensions, stringEqualityComparer) {
         if (typeof extensions === "string") {
-          return tryGetExtensionFromPath(path22, extensions, stringEqualityComparer) || "";
+          return tryGetExtensionFromPath(path23, extensions, stringEqualityComparer) || "";
         }
         for (const extension of extensions) {
-          const result = tryGetExtensionFromPath(path22, extension, stringEqualityComparer);
+          const result = tryGetExtensionFromPath(path23, extension, stringEqualityComparer);
           if (result) return result;
         }
         return "";
       }
-      function getAnyExtensionFromPath(path22, extensions, ignoreCase) {
+      function getAnyExtensionFromPath(path23, extensions, ignoreCase) {
         if (extensions) {
-          return getAnyExtensionFromPathWorker(removeTrailingDirectorySeparator(path22), extensions, ignoreCase ? equateStringsCaseInsensitive : equateStringsCaseSensitive);
+          return getAnyExtensionFromPathWorker(removeTrailingDirectorySeparator(path23), extensions, ignoreCase ? equateStringsCaseInsensitive : equateStringsCaseSensitive);
         }
-        const baseFileName = getBaseFileName(path22);
+        const baseFileName = getBaseFileName(path23);
         const extensionIndex = baseFileName.lastIndexOf(".");
         if (extensionIndex >= 0) {
           return baseFileName.substring(extensionIndex);
         }
         return "";
       }
-      function pathComponents(path22, rootLength) {
-        const root = path22.substring(0, rootLength);
-        const rest = path22.substring(rootLength).split(directorySeparator);
+      function pathComponents(path23, rootLength) {
+        const root = path23.substring(0, rootLength);
+        const rest = path23.substring(rootLength).split(directorySeparator);
         if (rest.length && !lastOrUndefined(rest)) rest.pop();
         return [root, ...rest];
       }
-      function getPathComponents(path22, currentDirectory = "") {
-        path22 = combinePaths(currentDirectory, path22);
-        return pathComponents(path22, getRootLength(path22));
+      function getPathComponents(path23, currentDirectory = "") {
+        path23 = combinePaths(currentDirectory, path23);
+        return pathComponents(path23, getRootLength(path23));
       }
       function getPathFromPathComponents(pathComponents2, length2) {
         if (pathComponents2.length === 0) return "";
         const root = pathComponents2[0] && ensureTrailingDirectorySeparator(pathComponents2[0]);
         return root + pathComponents2.slice(1, length2).join(directorySeparator);
       }
-      function normalizeSlashes(path22) {
-        return path22.includes("\\") ? path22.replace(backslashRegExp, directorySeparator) : path22;
+      function normalizeSlashes(path23) {
+        return path23.includes("\\") ? path23.replace(backslashRegExp, directorySeparator) : path23;
       }
       function reducePathComponents(components) {
         if (!some(components)) return [];
@@ -26216,39 +26216,39 @@ ${lanes.join("\n")}
         }
         return reduced;
       }
-      function combinePaths(path22, ...paths) {
-        if (path22) path22 = normalizeSlashes(path22);
+      function combinePaths(path23, ...paths) {
+        if (path23) path23 = normalizeSlashes(path23);
         for (let relativePath of paths) {
           if (!relativePath) continue;
           relativePath = normalizeSlashes(relativePath);
-          if (!path22 || getRootLength(relativePath) !== 0) {
-            path22 = relativePath;
+          if (!path23 || getRootLength(relativePath) !== 0) {
+            path23 = relativePath;
           } else {
-            path22 = ensureTrailingDirectorySeparator(path22) + relativePath;
+            path23 = ensureTrailingDirectorySeparator(path23) + relativePath;
           }
         }
-        return path22;
+        return path23;
       }
-      function resolvePath(path22, ...paths) {
-        return normalizePath(some(paths) ? combinePaths(path22, ...paths) : normalizeSlashes(path22));
+      function resolvePath(path23, ...paths) {
+        return normalizePath(some(paths) ? combinePaths(path23, ...paths) : normalizeSlashes(path23));
       }
-      function getNormalizedPathComponents(path22, currentDirectory) {
-        return reducePathComponents(getPathComponents(path22, currentDirectory));
+      function getNormalizedPathComponents(path23, currentDirectory) {
+        return reducePathComponents(getPathComponents(path23, currentDirectory));
       }
-      function getNormalizedAbsolutePath(path22, currentDirectory) {
-        let rootLength = getRootLength(path22);
+      function getNormalizedAbsolutePath(path23, currentDirectory) {
+        let rootLength = getRootLength(path23);
         if (rootLength === 0 && currentDirectory) {
-          path22 = combinePaths(currentDirectory, path22);
-          rootLength = getRootLength(path22);
+          path23 = combinePaths(currentDirectory, path23);
+          rootLength = getRootLength(path23);
         } else {
-          path22 = normalizeSlashes(path22);
+          path23 = normalizeSlashes(path23);
         }
-        const simpleNormalized = simpleNormalizePath(path22);
+        const simpleNormalized = simpleNormalizePath(path23);
         if (simpleNormalized !== void 0) {
           return simpleNormalized.length > rootLength ? removeTrailingDirectorySeparator(simpleNormalized) : simpleNormalized;
         }
-        const length2 = path22.length;
-        const root = path22.substring(0, rootLength);
+        const length2 = path23.length;
+        const root = path23.substring(0, rootLength);
         let normalized;
         let index = rootLength;
         let segmentStart = index;
@@ -26256,23 +26256,23 @@ ${lanes.join("\n")}
         let seenNonDotDotSegment = rootLength !== 0;
         while (index < length2) {
           segmentStart = index;
-          let ch = path22.charCodeAt(index);
+          let ch = path23.charCodeAt(index);
           while (ch === 47 && index + 1 < length2) {
             index++;
-            ch = path22.charCodeAt(index);
+            ch = path23.charCodeAt(index);
           }
           if (index > segmentStart) {
-            normalized ?? (normalized = path22.substring(0, segmentStart - 1));
+            normalized ?? (normalized = path23.substring(0, segmentStart - 1));
             segmentStart = index;
           }
-          let segmentEnd = path22.indexOf(directorySeparator, index + 1);
+          let segmentEnd = path23.indexOf(directorySeparator, index + 1);
           if (segmentEnd === -1) {
             segmentEnd = length2;
           }
           const segmentLength = segmentEnd - segmentStart;
-          if (segmentLength === 1 && path22.charCodeAt(index) === 46) {
-            normalized ?? (normalized = path22.substring(0, normalizedUpTo));
-          } else if (segmentLength === 2 && path22.charCodeAt(index) === 46 && path22.charCodeAt(index + 1) === 46) {
+          if (segmentLength === 1 && path23.charCodeAt(index) === 46) {
+            normalized ?? (normalized = path23.substring(0, normalizedUpTo));
+          } else if (segmentLength === 2 && path23.charCodeAt(index) === 46 && path23.charCodeAt(index + 1) === 46) {
             if (!seenNonDotDotSegment) {
               if (normalized !== void 0) {
                 normalized += normalized.length === rootLength ? ".." : "/..";
@@ -26281,9 +26281,9 @@ ${lanes.join("\n")}
               }
             } else if (normalized === void 0) {
               if (normalizedUpTo - 2 >= 0) {
-                normalized = path22.substring(0, Math.max(rootLength, path22.lastIndexOf(directorySeparator, normalizedUpTo - 2)));
+                normalized = path23.substring(0, Math.max(rootLength, path23.lastIndexOf(directorySeparator, normalizedUpTo - 2)));
               } else {
-                normalized = path22.substring(0, normalizedUpTo);
+                normalized = path23.substring(0, normalizedUpTo);
               }
             } else {
               const lastSlash = normalized.lastIndexOf(directorySeparator);
@@ -26301,36 +26301,36 @@ ${lanes.join("\n")}
               normalized += directorySeparator;
             }
             seenNonDotDotSegment = true;
-            normalized += path22.substring(segmentStart, segmentEnd);
+            normalized += path23.substring(segmentStart, segmentEnd);
           } else {
             seenNonDotDotSegment = true;
             normalizedUpTo = segmentEnd;
           }
           index = segmentEnd + 1;
         }
-        return normalized ?? (length2 > rootLength ? removeTrailingDirectorySeparator(path22) : path22);
+        return normalized ?? (length2 > rootLength ? removeTrailingDirectorySeparator(path23) : path23);
       }
-      function normalizePath(path22) {
-        path22 = normalizeSlashes(path22);
-        let normalized = simpleNormalizePath(path22);
+      function normalizePath(path23) {
+        path23 = normalizeSlashes(path23);
+        let normalized = simpleNormalizePath(path23);
         if (normalized !== void 0) {
           return normalized;
         }
-        normalized = getNormalizedAbsolutePath(path22, "");
-        return normalized && hasTrailingDirectorySeparator(path22) ? ensureTrailingDirectorySeparator(normalized) : normalized;
+        normalized = getNormalizedAbsolutePath(path23, "");
+        return normalized && hasTrailingDirectorySeparator(path23) ? ensureTrailingDirectorySeparator(normalized) : normalized;
       }
-      function simpleNormalizePath(path22) {
-        if (!relativePathSegmentRegExp.test(path22)) {
-          return path22;
+      function simpleNormalizePath(path23) {
+        if (!relativePathSegmentRegExp.test(path23)) {
+          return path23;
         }
-        let simplified = path22.replace(/\/\.\//g, "/");
+        let simplified = path23.replace(/\/\.\//g, "/");
         if (simplified.startsWith("./")) {
           simplified = simplified.slice(2);
         }
-        if (simplified !== path22) {
-          path22 = simplified;
-          if (!relativePathSegmentRegExp.test(path22)) {
-            return path22;
+        if (simplified !== path23) {
+          path23 = simplified;
+          if (!relativePathSegmentRegExp.test(path23)) {
+            return path23;
           }
         }
         return void 0;
@@ -26346,31 +26346,31 @@ ${lanes.join("\n")}
         const nonCanonicalizedPath = isRootedDiskPath(fileName) ? normalizePath(fileName) : getNormalizedAbsolutePath(fileName, basePath);
         return getCanonicalFileName(nonCanonicalizedPath);
       }
-      function removeTrailingDirectorySeparator(path22) {
-        if (hasTrailingDirectorySeparator(path22)) {
-          return path22.substr(0, path22.length - 1);
+      function removeTrailingDirectorySeparator(path23) {
+        if (hasTrailingDirectorySeparator(path23)) {
+          return path23.substr(0, path23.length - 1);
         }
-        return path22;
+        return path23;
       }
-      function ensureTrailingDirectorySeparator(path22) {
-        if (!hasTrailingDirectorySeparator(path22)) {
-          return path22 + directorySeparator;
+      function ensureTrailingDirectorySeparator(path23) {
+        if (!hasTrailingDirectorySeparator(path23)) {
+          return path23 + directorySeparator;
         }
-        return path22;
+        return path23;
       }
-      function ensurePathIsNonModuleName(path22) {
-        return !pathIsAbsolute(path22) && !pathIsRelative(path22) ? "./" + path22 : path22;
+      function ensurePathIsNonModuleName(path23) {
+        return !pathIsAbsolute(path23) && !pathIsRelative(path23) ? "./" + path23 : path23;
       }
-      function changeAnyExtension(path22, ext2, extensions, ignoreCase) {
-        const pathext = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(path22, extensions, ignoreCase) : getAnyExtensionFromPath(path22);
-        return pathext ? path22.slice(0, path22.length - pathext.length) + (startsWith(ext2, ".") ? ext2 : "." + ext2) : path22;
+      function changeAnyExtension(path23, ext2, extensions, ignoreCase) {
+        const pathext = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(path23, extensions, ignoreCase) : getAnyExtensionFromPath(path23);
+        return pathext ? path23.slice(0, path23.length - pathext.length) + (startsWith(ext2, ".") ? ext2 : "." + ext2) : path23;
       }
-      function changeFullExtension(path22, newExtension) {
-        const declarationExtension = getDeclarationFileExtension(path22);
+      function changeFullExtension(path23, newExtension) {
+        const declarationExtension = getDeclarationFileExtension(path23);
         if (declarationExtension) {
-          return path22.slice(0, path22.length - declarationExtension.length) + (startsWith(newExtension, ".") ? newExtension : "." + newExtension);
+          return path23.slice(0, path23.length - declarationExtension.length) + (startsWith(newExtension, ".") ? newExtension : "." + newExtension);
         }
-        return changeAnyExtension(path22, newExtension);
+        return changeAnyExtension(path23, newExtension);
       }
       var relativePathSegmentRegExp = /\/\/|(?:^|\/)\.\.?(?:$|\/)/;
       function comparePathsWorker(a, b, componentComparer) {
@@ -37823,8 +37823,8 @@ ${lanes.join("\n")}
       function getResolvedExternalModuleName(host, file, referenceFile) {
         return file.moduleName || getExternalModuleNameFromPath(host, file.fileName, referenceFile && referenceFile.fileName);
       }
-      function getCanonicalAbsolutePath(host, path22) {
-        return host.getCanonicalFileName(getNormalizedAbsolutePath(path22, host.getCurrentDirectory()));
+      function getCanonicalAbsolutePath(host, path23) {
+        return host.getCanonicalFileName(getNormalizedAbsolutePath(path23, host.getCurrentDirectory()));
       }
       function getExternalModuleNameFromDeclaration(host, resolver, declaration) {
         const file = resolver.getExternalModuleFileFromDeclaration(declaration);
@@ -37867,20 +37867,20 @@ ${lanes.join("\n")}
       }
       function getDeclarationEmitOutputFilePathWorker(fileName, options, host) {
         const outputDir = options.declarationDir || options.outDir;
-        const path22 = outputDir ? getSourceFilePathInNewDirWorker(fileName, outputDir, host.getCurrentDirectory(), host.getCommonSourceDirectory(), (f) => host.getCanonicalFileName(f)) : fileName;
-        const declarationExtension = getDeclarationEmitExtensionForPath(path22);
-        return removeFileExtension(path22) + declarationExtension;
+        const path23 = outputDir ? getSourceFilePathInNewDirWorker(fileName, outputDir, host.getCurrentDirectory(), host.getCommonSourceDirectory(), (f) => host.getCanonicalFileName(f)) : fileName;
+        const declarationExtension = getDeclarationEmitExtensionForPath(path23);
+        return removeFileExtension(path23) + declarationExtension;
       }
-      function getDeclarationEmitExtensionForPath(path22) {
-        return fileExtensionIsOneOf(path22, [
+      function getDeclarationEmitExtensionForPath(path23) {
+        return fileExtensionIsOneOf(path23, [
           ".mjs",
           ".mts"
           /* Mts */
-        ]) ? ".d.mts" : fileExtensionIsOneOf(path22, [
+        ]) ? ".d.mts" : fileExtensionIsOneOf(path23, [
           ".cjs",
           ".cts"
           /* Cts */
-        ]) ? ".d.cts" : fileExtensionIsOneOf(path22, [
+        ]) ? ".d.cts" : fileExtensionIsOneOf(path23, [
           ".json"
           /* Json */
         ]) ? `.d.json.ts` : (
@@ -37888,8 +37888,8 @@ ${lanes.join("\n")}
           ".d.ts"
         );
       }
-      function getPossibleOriginalInputExtensionForExtension(path22) {
-        return fileExtensionIsOneOf(path22, [
+      function getPossibleOriginalInputExtensionForExtension(path23) {
+        return fileExtensionIsOneOf(path23, [
           ".d.mts",
           ".mjs",
           ".mts"
@@ -37898,7 +37898,7 @@ ${lanes.join("\n")}
           ".mts",
           ".mjs"
           /* Mjs */
-        ] : fileExtensionIsOneOf(path22, [
+        ] : fileExtensionIsOneOf(path23, [
           ".d.cts",
           ".cjs",
           ".cts"
@@ -37907,7 +37907,7 @@ ${lanes.join("\n")}
           ".cts",
           ".cjs"
           /* Cjs */
-        ] : fileExtensionIsOneOf(path22, [`.d.json.ts`]) ? [
+        ] : fileExtensionIsOneOf(path23, [`.d.json.ts`]) ? [
           ".json"
           /* Json */
         ] : [
@@ -37992,12 +37992,12 @@ ${lanes.join("\n")}
           createDirectory(directoryPath);
         }
       }
-      function writeFileEnsuringDirectories(path22, data, writeByteOrderMark, writeFile2, createDirectory, directoryExists) {
+      function writeFileEnsuringDirectories(path23, data, writeByteOrderMark, writeFile2, createDirectory, directoryExists) {
         try {
-          writeFile2(path22, data, writeByteOrderMark);
+          writeFile2(path23, data, writeByteOrderMark);
         } catch {
-          ensureDirectoriesExist(getDirectoryPath(normalizePath(path22)), createDirectory, directoryExists);
-          writeFile2(path22, data, writeByteOrderMark);
+          ensureDirectoriesExist(getDirectoryPath(normalizePath(path23)), createDirectory, directoryExists);
+          writeFile2(path23, data, writeByteOrderMark);
         }
       }
       function getLineOfLocalPosition(sourceFile, pos) {
@@ -38697,20 +38697,20 @@ ${lanes.join("\n")}
         }
         return getStringFromExpandedCharCodes(expandedCharCodes);
       }
-      function readJsonOrUndefined(path22, hostOrText) {
-        const jsonText = isString(hostOrText) ? hostOrText : hostOrText.readFile(path22);
+      function readJsonOrUndefined(path23, hostOrText) {
+        const jsonText = isString(hostOrText) ? hostOrText : hostOrText.readFile(path23);
         if (!jsonText) return void 0;
         let result = tryParseJson(jsonText);
         if (result === void 0) {
-          const looseResult = parseConfigFileTextToJson(path22, jsonText);
+          const looseResult = parseConfigFileTextToJson(path23, jsonText);
           if (!looseResult.error) {
             result = looseResult.config;
           }
         }
         return result;
       }
-      function readJson(path22, host) {
-        return readJsonOrUndefined(path22, host) || {};
+      function readJson(path23, host) {
+        return readJsonOrUndefined(path23, host) || {};
       }
       function tryParseJson(text) {
         try {
@@ -39860,7 +39860,7 @@ ${lanes.join("\n")}
           getSymlinkedFiles: () => symlinkedFiles,
           getSymlinkedDirectories: () => symlinkedDirectories,
           getSymlinkedDirectoriesByRealpath: () => symlinkedDirectoriesByRealpath,
-          setSymlinkedFile: (path22, real) => (symlinkedFiles || (symlinkedFiles = /* @__PURE__ */ new Map())).set(path22, real),
+          setSymlinkedFile: (path23, real) => (symlinkedFiles || (symlinkedFiles = /* @__PURE__ */ new Map())).set(path23, real),
           setSymlinkedDirectory: (symlink, real) => {
             let symlinkPath = toPath(symlink, cwd, getCanonicalFileName);
             if (!containsIgnoredPath(symlinkPath)) {
@@ -39920,8 +39920,8 @@ ${lanes.join("\n")}
       function stripLeadingDirectorySeparator(s) {
         return isAnyDirectorySeparator(s.charCodeAt(0)) ? s.slice(1) : void 0;
       }
-      function tryRemoveDirectoryPrefix(path22, dirPath, getCanonicalFileName) {
-        const withoutPrefix = tryRemovePrefix(path22, dirPath, getCanonicalFileName);
+      function tryRemoveDirectoryPrefix(path23, dirPath, getCanonicalFileName) {
+        const withoutPrefix = tryRemovePrefix(path23, dirPath, getCanonicalFileName);
         return withoutPrefix === void 0 ? void 0 : stripLeadingDirectorySeparator(withoutPrefix);
       }
       var reservedCharacterPattern = /[^\w\s/]/g;
@@ -40047,25 +40047,25 @@ ${lanes.join("\n")}
       function replaceWildcardCharacter(match2, singleAsteriskRegexFragment) {
         return match2 === "*" ? singleAsteriskRegexFragment : match2 === "?" ? "[^/]" : "\\" + match2;
       }
-      function getFileMatcherPatterns(path22, excludes, includes, useCaseSensitiveFileNames2, currentDirectory) {
-        path22 = normalizePath(path22);
+      function getFileMatcherPatterns(path23, excludes, includes, useCaseSensitiveFileNames2, currentDirectory) {
+        path23 = normalizePath(path23);
         currentDirectory = normalizePath(currentDirectory);
-        const absolutePath = combinePaths(currentDirectory, path22);
+        const absolutePath = combinePaths(currentDirectory, path23);
         return {
           includeFilePatterns: map(getRegularExpressionsForWildcards(includes, absolutePath, "files"), (pattern) => `^${pattern}$`),
           includeFilePattern: getRegularExpressionForWildcard(includes, absolutePath, "files"),
           includeDirectoryPattern: getRegularExpressionForWildcard(includes, absolutePath, "directories"),
           excludePattern: getRegularExpressionForWildcard(excludes, absolutePath, "exclude"),
-          basePaths: getBasePaths(path22, includes, useCaseSensitiveFileNames2)
+          basePaths: getBasePaths(path23, includes, useCaseSensitiveFileNames2)
         };
       }
       function getRegexFromPattern(pattern, useCaseSensitiveFileNames2) {
         return new RegExp(pattern, useCaseSensitiveFileNames2 ? "" : "i");
       }
-      function matchFiles(path22, extensions, excludes, includes, useCaseSensitiveFileNames2, currentDirectory, depth, getFileSystemEntries, realpath) {
-        path22 = normalizePath(path22);
+      function matchFiles(path23, extensions, excludes, includes, useCaseSensitiveFileNames2, currentDirectory, depth, getFileSystemEntries, realpath) {
+        path23 = normalizePath(path23);
         currentDirectory = normalizePath(currentDirectory);
-        const patterns = getFileMatcherPatterns(path22, excludes, includes, useCaseSensitiveFileNames2, currentDirectory);
+        const patterns = getFileMatcherPatterns(path23, excludes, includes, useCaseSensitiveFileNames2, currentDirectory);
         const includeFileRegexes = patterns.includeFilePatterns && patterns.includeFilePatterns.map((pattern) => getRegexFromPattern(pattern, useCaseSensitiveFileNames2));
         const includeDirectoryRegex = patterns.includeDirectoryPattern && getRegexFromPattern(patterns.includeDirectoryPattern, useCaseSensitiveFileNames2);
         const excludeRegex = patterns.excludePattern && getRegexFromPattern(patterns.excludePattern, useCaseSensitiveFileNames2);
@@ -40076,13 +40076,13 @@ ${lanes.join("\n")}
           visitDirectory(basePath, combinePaths(currentDirectory, basePath), depth);
         }
         return flatten(results);
-        function visitDirectory(path23, absolutePath, depth2) {
+        function visitDirectory(path24, absolutePath, depth2) {
           const canonicalPath = toCanonical(realpath(absolutePath));
           if (visited.has(canonicalPath)) return;
           visited.set(canonicalPath, true);
-          const { files, directories } = getFileSystemEntries(path23);
+          const { files, directories } = getFileSystemEntries(path24);
           for (const current of toSorted(files, compareStringsCaseSensitive)) {
-            const name = combinePaths(path23, current);
+            const name = combinePaths(path24, current);
             const absoluteName = combinePaths(absolutePath, current);
             if (extensions && !fileExtensionIsOneOf(name, extensions)) continue;
             if (excludeRegex && excludeRegex.test(absoluteName)) continue;
@@ -40102,7 +40102,7 @@ ${lanes.join("\n")}
             }
           }
           for (const current of toSorted(directories, compareStringsCaseSensitive)) {
-            const name = combinePaths(path23, current);
+            const name = combinePaths(path24, current);
             const absoluteName = combinePaths(absolutePath, current);
             if ((!includeDirectoryRegex || includeDirectoryRegex.test(absoluteName)) && (!excludeRegex || !excludeRegex.test(absoluteName))) {
               visitDirectory(name, absoluteName, depth2);
@@ -40110,17 +40110,17 @@ ${lanes.join("\n")}
           }
         }
       }
-      function getBasePaths(path22, includes, useCaseSensitiveFileNames2) {
-        const basePaths = [path22];
+      function getBasePaths(path23, includes, useCaseSensitiveFileNames2) {
+        const basePaths = [path23];
         if (includes) {
           const includeBasePaths = [];
           for (const include of includes) {
-            const absolute = isRootedDiskPath(include) ? include : normalizePath(combinePaths(path22, include));
+            const absolute = isRootedDiskPath(include) ? include : normalizePath(combinePaths(path23, include));
             includeBasePaths.push(getIncludeBasePath(absolute));
           }
           includeBasePaths.sort(getStringComparer(!useCaseSensitiveFileNames2));
           for (const includeBasePath of includeBasePaths) {
-            if (every(basePaths, (basePath) => !containsPath(basePath, includeBasePath, path22, !useCaseSensitiveFileNames2))) {
+            if (every(basePaths, (basePath) => !containsPath(basePath, includeBasePath, path23, !useCaseSensitiveFileNames2))) {
               basePaths.push(includeBasePath);
             }
           }
@@ -40363,10 +40363,10 @@ ${lanes.join("\n")}
         const match2 = str2.match(/\//g);
         return match2 ? match2.length : 0;
       }
-      function compareNumberOfDirectorySeparators(path1, path22) {
+      function compareNumberOfDirectorySeparators(path1, path23) {
         return compareValues(
           numberOfDirectorySeparators(path1),
-          numberOfDirectorySeparators(path22)
+          numberOfDirectorySeparators(path23)
         );
       }
       var extensionsToRemove = [
@@ -40384,24 +40384,24 @@ ${lanes.join("\n")}
         ".json"
         /* Json */
       ];
-      function removeFileExtension(path22) {
+      function removeFileExtension(path23) {
         for (const ext2 of extensionsToRemove) {
-          const extensionless = tryRemoveExtension(path22, ext2);
+          const extensionless = tryRemoveExtension(path23, ext2);
           if (extensionless !== void 0) {
             return extensionless;
           }
         }
-        return path22;
+        return path23;
       }
-      function tryRemoveExtension(path22, extension) {
-        return fileExtensionIs(path22, extension) ? removeExtension(path22, extension) : void 0;
+      function tryRemoveExtension(path23, extension) {
+        return fileExtensionIs(path23, extension) ? removeExtension(path23, extension) : void 0;
       }
-      function removeExtension(path22, extension) {
-        return path22.substring(0, path22.length - extension.length);
+      function removeExtension(path23, extension) {
+        return path23.substring(0, path23.length - extension.length);
       }
-      function changeExtension(path22, newExtension) {
+      function changeExtension(path23, newExtension) {
         return changeAnyExtension(
-          path22,
+          path23,
           newExtension,
           extensionsToRemove,
           /*ignoreCase*/
@@ -40427,8 +40427,8 @@ ${lanes.join("\n")}
         let matchableStringSet;
         let patterns;
         const pathList = getOwnKeys(paths);
-        for (const path22 of pathList) {
-          const patternOrStr = tryParsePattern(path22);
+        for (const path23 of pathList) {
+          const patternOrStr = tryParsePattern(path23);
           if (patternOrStr === void 0) {
             continue;
           } else if (typeof patternOrStr === "string") {
@@ -40455,15 +40455,15 @@ ${lanes.join("\n")}
       function resolutionExtensionIsTSOrJson(ext2) {
         return extensionIsTS(ext2) || ext2 === ".json";
       }
-      function extensionFromPath(path22) {
-        const ext2 = tryGetExtensionFromPath2(path22);
-        return ext2 !== void 0 ? ext2 : Debug.fail(`File ${path22} has unknown extension.`);
+      function extensionFromPath(path23) {
+        const ext2 = tryGetExtensionFromPath2(path23);
+        return ext2 !== void 0 ? ext2 : Debug.fail(`File ${path23} has unknown extension.`);
       }
-      function isAnySupportedFileExtension(path22) {
-        return tryGetExtensionFromPath2(path22) !== void 0;
+      function isAnySupportedFileExtension(path23) {
+        return tryGetExtensionFromPath2(path23) !== void 0;
       }
-      function tryGetExtensionFromPath2(path22) {
-        return find(extensionsToRemove, (e) => fileExtensionIs(path22, e));
+      function tryGetExtensionFromPath2(path23) {
+        return find(extensionsToRemove, (e) => fileExtensionIs(path23, e));
       }
       function isCheckJsEnabledForFile(sourceFile, compilerOptions) {
         return sourceFile.checkJsDirective ? sourceFile.checkJsDirective.enabled : compilerOptions.checkJs;
@@ -40772,8 +40772,8 @@ ${lanes.join("\n")}
           return false;
         }
       }
-      function containsIgnoredPath(path22) {
-        return some(ignoredPaths, (p) => path22.includes(p));
+      function containsIgnoredPath(path23) {
+        return some(ignoredPaths, (p) => path23.includes(p));
       }
       function getContainingNodeArray(node2) {
         if (!node2.parent) return void 0;
@@ -60581,7 +60581,7 @@ ${lanes.join("\n")}
               const typeReferenceDirectives = context.typeReferenceDirectives;
               const libReferenceDirectives = context.libReferenceDirectives;
               forEach(toArray(entryOrList), (arg) => {
-                const { types, lib, path: path22, ["resolution-mode"]: res, preserve: _preserve } = arg.arguments;
+                const { types, lib, path: path23, ["resolution-mode"]: res, preserve: _preserve } = arg.arguments;
                 const preserve = _preserve === "true" ? true : void 0;
                 if (arg.arguments["no-default-lib"] === "true") {
                   context.hasNoDefaultLib = true;
@@ -60590,8 +60590,8 @@ ${lanes.join("\n")}
                   typeReferenceDirectives.push({ pos: types.pos, end: types.end, fileName: types.value, ...parsed ? { resolutionMode: parsed } : {}, ...preserve ? { preserve } : {} });
                 } else if (lib) {
                   libReferenceDirectives.push({ pos: lib.pos, end: lib.end, fileName: lib.value, ...preserve ? { preserve } : {} });
-                } else if (path22) {
-                  referencedFiles.push({ pos: path22.pos, end: path22.end, fileName: path22.value, ...preserve ? { preserve } : {} });
+                } else if (path23) {
+                  referencedFiles.push({ pos: path23.pos, end: path23.end, fileName: path23.value, ...preserve ? { preserve } : {} });
                 } else {
                   reportDiagnostic(arg.range.pos, arg.range.end - arg.range.pos, Diagnostics.Invalid_reference_directive_syntax);
                 }
@@ -63020,19 +63020,19 @@ ${lanes.join("\n")}
         if (specs[0] === defaultIncludeSpec) return void 0;
         return specs;
       }
-      function matchesSpecs(path22, includeSpecs, excludeSpecs, host) {
+      function matchesSpecs(path23, includeSpecs, excludeSpecs, host) {
         if (!includeSpecs) return returnTrue;
-        const patterns = getFileMatcherPatterns(path22, excludeSpecs, includeSpecs, host.useCaseSensitiveFileNames, host.getCurrentDirectory());
+        const patterns = getFileMatcherPatterns(path23, excludeSpecs, includeSpecs, host.useCaseSensitiveFileNames, host.getCurrentDirectory());
         const excludeRe = patterns.excludePattern && getRegexFromPattern(patterns.excludePattern, host.useCaseSensitiveFileNames);
         const includeRe = patterns.includeFilePattern && getRegexFromPattern(patterns.includeFilePattern, host.useCaseSensitiveFileNames);
         if (includeRe) {
           if (excludeRe) {
-            return (path23) => !(includeRe.test(path23) && !excludeRe.test(path23));
+            return (path24) => !(includeRe.test(path24) && !excludeRe.test(path24));
           }
-          return (path23) => !includeRe.test(path23);
+          return (path24) => !includeRe.test(path24);
         }
         if (excludeRe) {
-          return (path23) => excludeRe.test(path23);
+          return (path24) => excludeRe.test(path24);
         }
         return returnTrue;
       }
@@ -63667,9 +63667,9 @@ ${lanes.join("\n")}
             const setPropertyInResultIfNotUndefined = (propertyName) => {
               if (ownConfig.raw[propertyName]) return;
               if (extendsRaw[propertyName]) {
-                result[propertyName] = map(extendsRaw[propertyName], (path22) => startsWithConfigDirTemplate(path22) || isRootedDiskPath(path22) ? path22 : combinePaths(
+                result[propertyName] = map(extendsRaw[propertyName], (path23) => startsWithConfigDirTemplate(path23) || isRootedDiskPath(path23) ? path23 : combinePaths(
                   relativeDifference || (relativeDifference = convertToRelativePath(getDirectoryPath(extendedConfigPath), basePath, createGetCanonicalFileName(host.useCaseSensitiveFileNames))),
-                  path22
+                  path23
                 ));
               }
             };
@@ -63823,14 +63823,14 @@ ${lanes.join("\n")}
         return void 0;
       }
       function getExtendedConfig(sourceFile, extendedConfigPath, host, resolutionStack, errors, extendedConfigCache, result) {
-        const path22 = host.useCaseSensitiveFileNames ? extendedConfigPath : toFileNameLowerCase(extendedConfigPath);
+        const path23 = host.useCaseSensitiveFileNames ? extendedConfigPath : toFileNameLowerCase(extendedConfigPath);
         let value;
         let extendedResult;
         let extendedConfig;
-        if (extendedConfigCache && (value = extendedConfigCache.get(path22))) {
+        if (extendedConfigCache && (value = extendedConfigCache.get(path23))) {
           ({ extendedResult, extendedConfig } = value);
         } else {
-          extendedResult = readJsonConfigFile(extendedConfigPath, (path23) => host.readFile(path23));
+          extendedResult = readJsonConfigFile(extendedConfigPath, (path24) => host.readFile(path24));
           if (!extendedResult.parseDiagnostics.length) {
             extendedConfig = parseConfig(
               /*json*/
@@ -63845,7 +63845,7 @@ ${lanes.join("\n")}
             );
           }
           if (extendedConfigCache) {
-            extendedConfigCache.set(path22, { extendedResult, extendedConfig });
+            extendedConfigCache.set(path23, { extendedResult, extendedConfig });
           }
         }
         if (sourceFile) {
@@ -64113,24 +64113,24 @@ ${lanes.join("\n")}
             }
             const match2 = getWildcardDirectoryFromSpec(spec, useCaseSensitiveFileNames2);
             if (match2) {
-              const { key, path: path22, flags } = match2;
+              const { key, path: path23, flags } = match2;
               const existingPath = wildCardKeyToPath.get(key);
               const existingFlags = existingPath !== void 0 ? wildcardDirectories[existingPath] : void 0;
               if (existingFlags === void 0 || existingFlags < flags) {
-                wildcardDirectories[existingPath !== void 0 ? existingPath : path22] = flags;
-                if (existingPath === void 0) wildCardKeyToPath.set(key, path22);
+                wildcardDirectories[existingPath !== void 0 ? existingPath : path23] = flags;
+                if (existingPath === void 0) wildCardKeyToPath.set(key, path23);
                 if (flags === 1) {
                   recursiveKeys.push(key);
                 }
               }
             }
           }
-          for (const path22 in wildcardDirectories) {
-            if (hasProperty(wildcardDirectories, path22)) {
+          for (const path23 in wildcardDirectories) {
+            if (hasProperty(wildcardDirectories, path23)) {
               for (const recursiveKey of recursiveKeys) {
-                const key = toCanonicalKey(path22, useCaseSensitiveFileNames2);
+                const key = toCanonicalKey(path23, useCaseSensitiveFileNames2);
                 if (key !== recursiveKey && containsPath(recursiveKey, key, basePath, !useCaseSensitiveFileNames2)) {
-                  delete wildcardDirectories[path22];
+                  delete wildcardDirectories[path23];
                 }
               }
             }
@@ -64138,8 +64138,8 @@ ${lanes.join("\n")}
         }
         return wildcardDirectories;
       }
-      function toCanonicalKey(path22, useCaseSensitiveFileNames2) {
-        return useCaseSensitiveFileNames2 ? path22 : toFileNameLowerCase(path22);
+      function toCanonicalKey(path23, useCaseSensitiveFileNames2) {
+        return useCaseSensitiveFileNames2 ? path23 : toFileNameLowerCase(path23);
       }
       function getWildcardDirectoryFromSpec(spec, useCaseSensitiveFileNames2) {
         const match2 = wildcardDirectoryPattern.exec(spec);
@@ -64155,10 +64155,10 @@ ${lanes.join("\n")}
           };
         }
         if (isImplicitGlob(spec.substring(spec.lastIndexOf(directorySeparator) + 1))) {
-          const path22 = removeTrailingDirectorySeparator(spec);
+          const path23 = removeTrailingDirectorySeparator(spec);
           return {
-            key: toCanonicalKey(path22, useCaseSensitiveFileNames2),
-            path: path22,
+            key: toCanonicalKey(path23, useCaseSensitiveFileNames2),
+            path: path23,
             flags: 1
             /* Recursive */
           };
@@ -64397,11 +64397,11 @@ ${lanes.join("\n")}
           }
           return;
         }
-        const path22 = normalizePath(combinePaths(baseDirectory, fileName));
+        const path23 = normalizePath(combinePaths(baseDirectory, fileName));
         if (state.traceEnabled) {
-          trace(state.host, Diagnostics.package_json_has_0_field_1_that_references_2, fieldName, fileName, path22);
+          trace(state.host, Diagnostics.package_json_has_0_field_1_that_references_2, fieldName, fileName, path23);
         }
-        return path22;
+        return path23;
       }
       function readPackageJsonTypesFields(jsonContent, baseDirectory, state) {
         return readPackageJsonPathField(jsonContent, "typings", baseDirectory, state) || readPackageJsonPathField(jsonContent, "types", baseDirectory, state);
@@ -64483,9 +64483,9 @@ ${lanes.join("\n")}
         return typeRoots;
       }
       var nodeModulesAtTypes = combinePaths("node_modules", "@types");
-      function arePathsEqual(path1, path22, host) {
+      function arePathsEqual(path1, path23, host) {
         const useCaseSensitiveFileNames2 = typeof host.useCaseSensitiveFileNames === "function" ? host.useCaseSensitiveFileNames() : host.useCaseSensitiveFileNames;
-        return comparePaths(path1, path22, !useCaseSensitiveFileNames2) === 0;
+        return comparePaths(path1, path23, !useCaseSensitiveFileNames2) === 0;
       }
       function getOriginalAndResolvedFileName(fileName, host, traceEnabled) {
         const resolvedFileName = realPath(fileName, host, traceEnabled);
@@ -64915,13 +64915,13 @@ ${lanes.join("\n")}
           directoryToModuleNameMap.update(options2);
         }
         function getOrCreateCacheForDirectory(directoryName, redirectedReference) {
-          const path22 = toPath(directoryName, currentDirectory, getCanonicalFileName);
-          return getOrCreateCache(directoryToModuleNameMap, redirectedReference, path22, () => createModeAwareCache());
+          const path23 = toPath(directoryName, currentDirectory, getCanonicalFileName);
+          return getOrCreateCache(directoryToModuleNameMap, redirectedReference, path23, () => createModeAwareCache());
         }
         function getFromDirectoryCache(name, mode, directoryName, redirectedReference) {
           var _a3, _b;
-          const path22 = toPath(directoryName, currentDirectory, getCanonicalFileName);
-          return (_b = (_a3 = directoryToModuleNameMap.getMapOfCacheRedirects(redirectedReference)) == null ? void 0 : _a3.get(path22)) == null ? void 0 : _b.get(name, mode);
+          const path23 = toPath(directoryName, currentDirectory, getCanonicalFileName);
+          return (_b = (_a3 = directoryToModuleNameMap.getMapOfCacheRedirects(redirectedReference)) == null ? void 0 : _a3.get(path23)) == null ? void 0 : _b.get(name, mode);
         }
       }
       function createModeAwareCacheKey(specifier, mode) {
@@ -64998,14 +64998,14 @@ ${lanes.join("\n")}
             return directoryPathMap.get(toPath(directory, currentDirectory, getCanonicalFileName));
           }
           function set(directory, result) {
-            const path22 = toPath(directory, currentDirectory, getCanonicalFileName);
-            if (directoryPathMap.has(path22)) {
+            const path23 = toPath(directory, currentDirectory, getCanonicalFileName);
+            if (directoryPathMap.has(path23)) {
               return;
             }
-            directoryPathMap.set(path22, result);
+            directoryPathMap.set(path23, result);
             const resolvedFileName = getResolvedFileName(result);
-            const commonPrefix = resolvedFileName && getCommonPrefix(path22, resolvedFileName);
-            let current = path22;
+            const commonPrefix = resolvedFileName && getCommonPrefix(path23, resolvedFileName);
+            let current = path23;
             while (current !== commonPrefix) {
               const parent2 = getDirectoryPath(current);
               if (parent2 === current || directoryPathMap.has(parent2)) {
@@ -65569,16 +65569,16 @@ ${lanes.join("\n")}
         const combined = combinePaths(containingDirectory, moduleName);
         const parts = getPathComponents(combined);
         const lastPart = lastOrUndefined(parts);
-        const path22 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath(combined)) : normalizePath(combined);
-        return { path: path22, parts };
+        const path23 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath(combined)) : normalizePath(combined);
+        return { path: path23, parts };
       }
-      function realPath(path22, host, traceEnabled) {
+      function realPath(path23, host, traceEnabled) {
         if (!host.realpath) {
-          return path22;
+          return path23;
         }
-        const real = normalizePath(host.realpath(path22));
+        const real = normalizePath(host.realpath(path23));
         if (traceEnabled) {
-          trace(host, Diagnostics.Resolving_real_path_for_0_result_1, path22, real);
+          trace(host, Diagnostics.Resolving_real_path_for_0_result_1, path23, real);
         }
         return real;
       }
@@ -65623,25 +65623,25 @@ ${lanes.join("\n")}
         return void 0;
       }
       var nodeModulesPathPart = "/node_modules/";
-      function pathContainsNodeModules(path22) {
-        return path22.includes(nodeModulesPathPart);
+      function pathContainsNodeModules(path23) {
+        return path23.includes(nodeModulesPathPart);
       }
       function parseNodeModuleFromPath(resolved, isFolder) {
-        const path22 = normalizePath(resolved);
-        const idx = path22.lastIndexOf(nodeModulesPathPart);
+        const path23 = normalizePath(resolved);
+        const idx = path23.lastIndexOf(nodeModulesPathPart);
         if (idx === -1) {
           return void 0;
         }
         const indexAfterNodeModules = idx + nodeModulesPathPart.length;
-        let indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path22, indexAfterNodeModules, isFolder);
-        if (path22.charCodeAt(indexAfterNodeModules) === 64) {
-          indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path22, indexAfterPackageName, isFolder);
+        let indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path23, indexAfterNodeModules, isFolder);
+        if (path23.charCodeAt(indexAfterNodeModules) === 64) {
+          indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path23, indexAfterPackageName, isFolder);
         }
-        return path22.slice(0, indexAfterPackageName);
+        return path23.slice(0, indexAfterPackageName);
       }
-      function moveToNextDirectorySeparatorIfAvailable(path22, prevSeparatorIndex, isFolder) {
-        const nextSeparatorIndex = path22.indexOf(directorySeparator, prevSeparatorIndex + 1);
-        return nextSeparatorIndex === -1 ? isFolder ? path22.length : prevSeparatorIndex : nextSeparatorIndex;
+      function moveToNextDirectorySeparatorIfAvailable(path23, prevSeparatorIndex, isFolder) {
+        const nextSeparatorIndex = path23.indexOf(directorySeparator, prevSeparatorIndex + 1);
+        return nextSeparatorIndex === -1 ? isFolder ? path23.length : prevSeparatorIndex : nextSeparatorIndex;
       }
       function loadModuleFromFileNoPackageId(extensions, candidate, onlyRecordFailures, state) {
         return noPackageId(loadModuleFromFile(extensions, candidate, onlyRecordFailures, state));
@@ -65783,8 +65783,8 @@ ${lanes.join("\n")}
             return extensions & 4 && !isDeclarationFileName(candidate + originalExtension) && tryExtension(`.d${originalExtension}.ts`) || void 0;
         }
         function tryExtension(ext2, resolvedUsingTsExtension) {
-          const path22 = tryFile(candidate + ext2, onlyRecordFailures, state);
-          return path22 === void 0 ? void 0 : { path: path22, ext: ext2, resolvedUsingTsExtension: !state.candidateIsFromPackageJsonField && resolvedUsingTsExtension };
+          const path23 = tryFile(candidate + ext2, onlyRecordFailures, state);
+          return path23 === void 0 ? void 0 : { path: path23, ext: ext2, resolvedUsingTsExtension: !state.candidateIsFromPackageJsonField && resolvedUsingTsExtension };
         }
       }
       function tryFile(fileName, onlyRecordFailures, state) {
@@ -66480,10 +66480,10 @@ ${lanes.join("\n")}
             /*value*/
             void 0
           );
-          function toAbsolutePath(path22) {
+          function toAbsolutePath(path23) {
             var _a22, _b2;
-            if (path22 === void 0) return path22;
-            return getNormalizedAbsolutePath(path22, (_b2 = (_a22 = state.host).getCurrentDirectory) == null ? void 0 : _b2.call(_a22));
+            if (path23 === void 0) return path23;
+            return getNormalizedAbsolutePath(path23, (_b2 = (_a22 = state.host).getCurrentDirectory) == null ? void 0 : _b2.call(_a22));
           }
           function combineDirectoryPath(root, dir) {
             return ensureTrailingDirectorySeparator(combinePaths(root, dir));
@@ -66734,16 +66734,16 @@ ${lanes.join("\n")}
             trace(state.host, Diagnostics.Module_name_0_matched_pattern_1, moduleName, matchedPatternText);
           }
           const resolved = forEach(paths[matchedPatternText], (subst) => {
-            const path22 = matchedStar ? replaceFirstStar(subst, matchedStar) : subst;
-            const candidate = normalizePath(combinePaths(baseDirectory, path22));
+            const path23 = matchedStar ? replaceFirstStar(subst, matchedStar) : subst;
+            const candidate = normalizePath(combinePaths(baseDirectory, path23));
             if (state.traceEnabled) {
-              trace(state.host, Diagnostics.Trying_substitution_0_candidate_module_location_Colon_1, subst, path22);
+              trace(state.host, Diagnostics.Trying_substitution_0_candidate_module_location_Colon_1, subst, path23);
             }
             const extension = tryGetExtensionFromPath2(subst);
             if (extension !== void 0) {
-              const path23 = tryFile(candidate, onlyRecordFailures, state);
-              if (path23 !== void 0) {
-                return noPackageId({ path: path23, ext: extension, resolvedUsingTsExtension: void 0 });
+              const path24 = tryFile(candidate, onlyRecordFailures, state);
+              if (path24 !== void 0) {
+                return noPackageId({ path: path24, ext: extension, resolvedUsingTsExtension: void 0 });
               }
             }
             return loader(extensions, candidate, onlyRecordFailures || !directoryProbablyExists(getDirectoryPath(candidate), state.host), state);
@@ -70890,10 +70890,10 @@ ${lanes.join("\n")}
         if (a === void 0 || b === void 0) return false;
         return comparePaths(a, b, ignoreCase) === 0;
       }
-      function countPathComponents(path22) {
+      function countPathComponents(path23) {
         let count2 = 0;
-        for (let i = startsWith(path22, "./") ? 2 : 0; i < path22.length; i++) {
-          if (path22.charCodeAt(i) === 47) count2++;
+        for (let i = startsWith(path23, "./") ? 2 : 0; i < path23.length; i++) {
+          if (path23.charCodeAt(i) === 47) count2++;
         }
         return count2;
       }
@@ -71010,9 +71010,9 @@ ${lanes.join("\n")}
           host,
           /*preferSymlinks*/
           true,
-          (path22, isRedirect) => {
-            const isInNodeModules = pathContainsNodeModules(path22);
-            allFileNames.set(path22, { path: info.getCanonicalFileName(path22), isRedirect, isInNodeModules });
+          (path23, isRedirect) => {
+            const isInNodeModules = pathContainsNodeModules(path23);
+            allFileNames.set(path23, { path: info.getCanonicalFileName(path23), isRedirect, isInNodeModules });
             importedFileFromNodeModules = importedFileFromNodeModules || isInNodeModules;
           }
         );
@@ -71020,8 +71020,8 @@ ${lanes.join("\n")}
         for (let directory = info.canonicalSourceDirectory; allFileNames.size !== 0; ) {
           const directoryStart = ensureTrailingDirectorySeparator(directory);
           let pathsInDirectory;
-          allFileNames.forEach(({ path: path22, isRedirect, isInNodeModules }, fileName) => {
-            if (startsWith(path22, directoryStart)) {
+          allFileNames.forEach(({ path: path23, isRedirect, isInNodeModules }, fileName) => {
+            if (startsWith(path23, directoryStart)) {
               (pathsInDirectory || (pathsInDirectory = [])).push({ path: fileName, isRedirect, isInNodeModules });
               allFileNames.delete(fileName);
             }
@@ -71324,17 +71324,17 @@ ${lanes.join("\n")}
         }
         return processEnding(shortest, allowedEndings, compilerOptions);
       }
-      function tryGetModuleNameAsNodeModule({ path: path22, isRedirect }, { getCanonicalFileName, canonicalSourceDirectory }, importingSourceFile, host, options, userPreferences, packageNameOnly, overrideMode) {
+      function tryGetModuleNameAsNodeModule({ path: path23, isRedirect }, { getCanonicalFileName, canonicalSourceDirectory }, importingSourceFile, host, options, userPreferences, packageNameOnly, overrideMode) {
         if (!host.fileExists || !host.readFile) {
           return void 0;
         }
-        const parts = getNodeModulePathParts(path22);
+        const parts = getNodeModulePathParts(path23);
         if (!parts) {
           return void 0;
         }
         const preferences = getModuleSpecifierPreferences(userPreferences, host, options, importingSourceFile);
         const allowedEndings = preferences.getAllowedEndingsInPreferredOrder();
-        let moduleSpecifier = path22;
+        let moduleSpecifier = path23;
         let isPackageRootPath = false;
         if (!packageNameOnly) {
           let packageRootIndex = parts.packageRootIndex;
@@ -71355,7 +71355,7 @@ ${lanes.join("\n")}
               break;
             }
             if (!moduleFileName) moduleFileName = moduleFileToTry;
-            packageRootIndex = path22.indexOf(directorySeparator, packageRootIndex + 1);
+            packageRootIndex = path23.indexOf(directorySeparator, packageRootIndex + 1);
             if (packageRootIndex === -1) {
               moduleSpecifier = processEnding(moduleFileName, allowedEndings, options, host);
               break;
@@ -71375,9 +71375,9 @@ ${lanes.join("\n")}
         return getEmitModuleResolutionKind(options) === 1 && packageName === nodeModulesDirectoryName ? void 0 : packageName;
         function tryDirectoryWithPackageJson(packageRootIndex) {
           var _a3, _b;
-          const packageRootPath = path22.substring(0, packageRootIndex);
+          const packageRootPath = path23.substring(0, packageRootIndex);
           const packageJsonPath = combinePaths(packageRootPath, "package.json");
-          let moduleFileToTry = path22;
+          let moduleFileToTry = path23;
           let maybeBlockedByTypesVersions = false;
           const cachedPackageJson = (_b = (_a3 = host.getPackageJsonInfoCache) == null ? void 0 : _a3.call(host)) == null ? void 0 : _b.getPackageJsonInfo(packageJsonPath);
           if (isPackageJsonInfo(cachedPackageJson) || cachedPackageJson === void 0 && host.fileExists(packageJsonPath)) {
@@ -71390,7 +71390,7 @@ ${lanes.join("\n")}
               const fromExports = (packageJsonContent == null ? void 0 : packageJsonContent.exports) ? tryGetModuleNameFromExports(
                 options,
                 host,
-                path22,
+                path23,
                 packageRootPath,
                 packageName2,
                 packageJsonContent.exports,
@@ -71400,12 +71400,12 @@ ${lanes.join("\n")}
                 return { ...fromExports, verbatimFromExports: true };
               }
               if (packageJsonContent == null ? void 0 : packageJsonContent.exports) {
-                return { moduleFileToTry: path22, blockedByExports: true };
+                return { moduleFileToTry: path23, blockedByExports: true };
               }
             }
             const versionPaths = (packageJsonContent == null ? void 0 : packageJsonContent.typesVersions) ? getPackageJsonTypesVersionsPaths(packageJsonContent.typesVersions) : void 0;
             if (versionPaths) {
-              const subModuleName = path22.slice(packageRootPath.length + 1);
+              const subModuleName = path23.slice(packageRootPath.length + 1);
               const fromPaths = tryGetModuleNameFromPaths(
                 subModuleName,
                 versionPaths.paths,
@@ -71440,7 +71440,7 @@ ${lanes.join("\n")}
           return { moduleFileToTry };
         }
       }
-      function tryGetAnyFileFromPath(host, path22) {
+      function tryGetAnyFileFromPath(host, path23) {
         if (!host.fileExists) return;
         const extensions = flatten(getSupportedExtensions({ allowJs: true }, [{ extension: "node", isMixedContent: false }, {
           extension: "json",
@@ -71449,15 +71449,15 @@ ${lanes.join("\n")}
           /* JSON */
         }]));
         for (const e of extensions) {
-          const fullPath = path22 + e;
+          const fullPath = path23 + e;
           if (host.fileExists(fullPath)) {
             return fullPath;
           }
         }
       }
-      function getPathsRelativeToRootDirs(path22, rootDirs, getCanonicalFileName) {
+      function getPathsRelativeToRootDirs(path23, rootDirs, getCanonicalFileName) {
         return mapDefined(rootDirs, (rootDir) => {
-          const relativePath = getRelativePathIfInSameVolume(path22, rootDir, getCanonicalFileName);
+          const relativePath = getRelativePathIfInSameVolume(path23, rootDir, getCanonicalFileName);
           return relativePath !== void 0 && isPathRelativeToParent(relativePath) ? void 0 : relativePath;
         });
       }
@@ -71574,10 +71574,10 @@ ${lanes.join("\n")}
             return void 0;
         }
       }
-      function getRelativePathIfInSameVolume(path22, directoryPath, getCanonicalFileName) {
+      function getRelativePathIfInSameVolume(path23, directoryPath, getCanonicalFileName) {
         const relativePath = getRelativePathToDirectoryOrUrl(
           directoryPath,
-          path22,
+          path23,
           directoryPath,
           getCanonicalFileName,
           /*isAbsolutePathAnUrl*/
@@ -71585,8 +71585,8 @@ ${lanes.join("\n")}
         );
         return isRootedDiskPath(relativePath) ? void 0 : relativePath;
       }
-      function isPathRelativeToParent(path22) {
-        return startsWith(path22, "..");
+      function isPathRelativeToParent(path23) {
+        return startsWith(path23, "..");
       }
       function getDefaultResolutionModeForFile(file, host, compilerOptions) {
         return isFullSourceFile(file) ? host.getDefaultResolutionModeForFile(file) : getDefaultResolutionModeForFileWorker(file, compilerOptions);
@@ -86635,10 +86635,10 @@ ${lanes.join("\n")}
           const text = identifier.escapedText;
           if (text) {
             const parentSymbol = name.kind === 167 ? getUnresolvedSymbolForEntityName(name.left) : name.kind === 212 ? getUnresolvedSymbolForEntityName(name.expression) : void 0;
-            const path22 = parentSymbol ? `${getSymbolPath(parentSymbol)}.${text}` : text;
-            let result = unresolvedSymbols.get(path22);
+            const path23 = parentSymbol ? `${getSymbolPath(parentSymbol)}.${text}` : text;
+            let result = unresolvedSymbols.get(path23);
             if (!result) {
-              unresolvedSymbols.set(path22, result = createSymbol(
+              unresolvedSymbols.set(path23, result = createSymbol(
                 524288,
                 text,
                 1048576
@@ -91439,24 +91439,24 @@ ${lanes.join("\n")}
               }
               return;
             }
-            let path22 = "";
+            let path23 = "";
             const secondaryRootErrors = [];
             while (stack.length) {
               const [msg, ...args] = stack.pop();
               switch (msg.code) {
                 case Diagnostics.Types_of_property_0_are_incompatible.code: {
-                  if (path22.indexOf("new ") === 0) {
-                    path22 = `(${path22})`;
+                  if (path23.indexOf("new ") === 0) {
+                    path23 = `(${path23})`;
                   }
                   const str2 = "" + args[0];
-                  if (path22.length === 0) {
-                    path22 = `${str2}`;
+                  if (path23.length === 0) {
+                    path23 = `${str2}`;
                   } else if (isIdentifierText(str2, getEmitScriptTarget(compilerOptions))) {
-                    path22 = `${path22}.${str2}`;
+                    path23 = `${path23}.${str2}`;
                   } else if (str2[0] === "[" && str2[str2.length - 1] === "]") {
-                    path22 = `${path22}${str2}`;
+                    path23 = `${path23}${str2}`;
                   } else {
-                    path22 = `${path22}[${str2}]`;
+                    path23 = `${path23}[${str2}]`;
                   }
                   break;
                 }
@@ -91464,7 +91464,7 @@ ${lanes.join("\n")}
                 case Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible.code:
                 case Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code:
                 case Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code: {
-                  if (path22.length === 0) {
+                  if (path23.length === 0) {
                     let mappedMsg = msg;
                     if (msg.code === Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code) {
                       mappedMsg = Diagnostics.Call_signature_return_types_0_and_1_are_incompatible;
@@ -91475,7 +91475,7 @@ ${lanes.join("\n")}
                   } else {
                     const prefix2 = msg.code === Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible.code || msg.code === Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code ? "new " : "";
                     const params = msg.code === Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code || msg.code === Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code ? "" : "...";
-                    path22 = `${prefix2}${path22}(${params})`;
+                    path23 = `${prefix2}${path23}(${params})`;
                   }
                   break;
                 }
@@ -91491,10 +91491,10 @@ ${lanes.join("\n")}
                   return Debug.fail(`Unhandled Diagnostic: ${msg.code}`);
               }
             }
-            if (path22) {
+            if (path23) {
               reportError(
-                path22[path22.length - 1] === ")" ? Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types : Diagnostics.The_types_of_0_are_incompatible_between_these_types,
-                path22
+                path23[path23.length - 1] === ")" ? Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types : Diagnostics.The_types_of_0_are_incompatible_between_these_types,
+                path23
               );
             } else {
               secondaryRootErrors.shift();
@@ -146562,9 +146562,9 @@ ${lanes.join("\n")}
       function createAddOutput() {
         let outputs;
         return { addOutput, getOutputs };
-        function addOutput(path22) {
-          if (path22) {
-            (outputs || (outputs = [])).push(path22);
+        function addOutput(path23) {
+          if (path23) {
+            (outputs || (outputs = [])).push(path23);
           }
         }
         function getOutputs() {
@@ -151790,7 +151790,7 @@ ${lanes.join("\n")}
         return {
           useCaseSensitiveFileNames: useCaseSensitiveFileNames2,
           fileExists,
-          readFile: (path22, encoding) => host.readFile(path22, encoding),
+          readFile: (path23, encoding) => host.readFile(path23, encoding),
           directoryExists: host.directoryExists && directoryExists,
           getDirectories,
           readDirectory,
@@ -151807,8 +151807,8 @@ ${lanes.join("\n")}
         function getCachedFileSystemEntries(rootDirPath) {
           return cachedReadDirectoryResult.get(ensureTrailingDirectorySeparator(rootDirPath));
         }
-        function getCachedFileSystemEntriesForBaseDir(path22) {
-          const entries = getCachedFileSystemEntries(getDirectoryPath(path22));
+        function getCachedFileSystemEntriesForBaseDir(path23) {
+          const entries = getCachedFileSystemEntries(getDirectoryPath(path23));
           if (!entries) {
             return entries;
           }
@@ -151863,8 +151863,8 @@ ${lanes.join("\n")}
           return index >= 0;
         }
         function writeFile2(fileName, data, writeByteOrderMark) {
-          const path22 = toPath3(fileName);
-          const result = getCachedFileSystemEntriesForBaseDir(path22);
+          const path23 = toPath3(fileName);
+          const result = getCachedFileSystemEntriesForBaseDir(path23);
           if (result) {
             updateFilesOfFileSystemEntry(
               result,
@@ -151876,17 +151876,17 @@ ${lanes.join("\n")}
           return host.writeFile(fileName, data, writeByteOrderMark);
         }
         function fileExists(fileName) {
-          const path22 = toPath3(fileName);
-          const result = getCachedFileSystemEntriesForBaseDir(path22);
+          const path23 = toPath3(fileName);
+          const result = getCachedFileSystemEntriesForBaseDir(path23);
           return result && hasEntry(result.sortedAndCanonicalizedFiles, getCanonicalFileName(getBaseNameOfFileName(fileName))) || host.fileExists(fileName);
         }
         function directoryExists(dirPath) {
-          const path22 = toPath3(dirPath);
-          return cachedReadDirectoryResult.has(ensureTrailingDirectorySeparator(path22)) || host.directoryExists(dirPath);
+          const path23 = toPath3(dirPath);
+          return cachedReadDirectoryResult.has(ensureTrailingDirectorySeparator(path23)) || host.directoryExists(dirPath);
         }
         function createDirectory(dirPath) {
-          const path22 = toPath3(dirPath);
-          const result = getCachedFileSystemEntriesForBaseDir(path22);
+          const path23 = toPath3(dirPath);
+          const result = getCachedFileSystemEntriesForBaseDir(path23);
           if (result) {
             const baseName = getBaseNameOfFileName(dirPath);
             const canonicalizedBaseName = getCanonicalFileName(baseName);
@@ -151914,15 +151914,15 @@ ${lanes.join("\n")}
           }
           return host.readDirectory(rootDir, extensions, excludes, includes, depth);
           function getFileSystemEntries(dir) {
-            const path22 = toPath3(dir);
-            if (path22 === rootDirPath) {
-              return rootResult || getFileSystemEntriesFromHost(dir, path22);
+            const path23 = toPath3(dir);
+            if (path23 === rootDirPath) {
+              return rootResult || getFileSystemEntriesFromHost(dir, path23);
             }
-            const result = tryReadDirectory2(dir, path22);
-            return result !== void 0 ? result || getFileSystemEntriesFromHost(dir, path22) : emptyFileSystemEntries;
+            const result = tryReadDirectory2(dir, path23);
+            return result !== void 0 ? result || getFileSystemEntriesFromHost(dir, path23) : emptyFileSystemEntries;
           }
-          function getFileSystemEntriesFromHost(dir, path22) {
-            if (rootSymLinkResult && path22 === rootDirPath) return rootSymLinkResult;
+          function getFileSystemEntriesFromHost(dir, path23) {
+            if (rootSymLinkResult && path23 === rootDirPath) return rootSymLinkResult;
             const result = {
               files: map(host.readDirectory(
                 dir,
@@ -151935,7 +151935,7 @@ ${lanes.join("\n")}
               ), getBaseNameOfFileName) || emptyArray,
               directories: host.getDirectories(dir) || emptyArray
             };
-            if (path22 === rootDirPath) rootSymLinkResult = result;
+            if (path23 === rootDirPath) rootSymLinkResult = result;
             return result;
           }
         }
@@ -152394,15 +152394,15 @@ ${lanes.join("\n")}
           return getDirectoryPath(normalizePath(system.getExecutingFilePath()));
         }
         const newLine = getNewLineCharacter(options);
-        const realpath = system.realpath && ((path22) => system.realpath(path22));
+        const realpath = system.realpath && ((path23) => system.realpath(path23));
         const compilerHost = {
           getSourceFile: createGetSourceFile((fileName) => compilerHost.readFile(fileName), setParentNodes),
           getDefaultLibLocation,
           getDefaultLibFileName: (options2) => combinePaths(getDefaultLibLocation(), getDefaultLibFileName(options2)),
           writeFile: createWriteFileMeasuringIO(
-            (path22, data, writeByteOrderMark) => system.writeFile(path22, data, writeByteOrderMark),
-            (path22) => (compilerHost.createDirectory || system.createDirectory)(path22),
-            (path22) => directoryExists(path22)
+            (path23, data, writeByteOrderMark) => system.writeFile(path23, data, writeByteOrderMark),
+            (path23) => (compilerHost.createDirectory || system.createDirectory)(path23),
+            (path23) => directoryExists(path23)
           ),
           getCurrentDirectory: memoize(() => system.getCurrentDirectory()),
           useCaseSensitiveFileNames: () => system.useCaseSensitiveFileNames,
@@ -152413,9 +152413,9 @@ ${lanes.join("\n")}
           trace: (s) => system.write(s + newLine),
           directoryExists: (directoryName) => system.directoryExists(directoryName),
           getEnvironmentVariable: (name) => system.getEnvironmentVariable ? system.getEnvironmentVariable(name) : "",
-          getDirectories: (path22) => system.getDirectories(path22),
+          getDirectories: (path23) => system.getDirectories(path23),
           realpath,
-          readDirectory: (path22, extensions, include, exclude, depth) => system.readDirectory(path22, extensions, include, exclude, depth),
+          readDirectory: (path23, extensions, include, exclude, depth) => system.readDirectory(path23, extensions, include, exclude, depth),
           createDirectory: (d) => system.createDirectory(d),
           createHash: maybeBind(system, system.createHash)
         };
@@ -152854,13 +152854,13 @@ ${lanes.join("\n")}
       }
       function getLibraryNameFromLibFileName(libFileName) {
         const components = libFileName.split(".");
-        let path22 = components[1];
+        let path23 = components[1];
         let i = 2;
         while (components[i] && components[i] !== "d") {
-          path22 += (i === 2 ? "/" : "-") + components[i];
+          path23 += (i === 2 ? "/" : "-") + components[i];
           i++;
         }
-        return "@typescript/lib-" + path22;
+        return "@typescript/lib-" + path23;
       }
       function isReferencedFile(reason) {
         switch (reason == null ? void 0 : reason.kind) {
@@ -153936,18 +153936,18 @@ ${lanes.join("\n")}
             filesByName.set(newSourceFile.path, newSourceFile);
           }
           const oldFilesByNameMap = oldProgram.getFilesByNameMap();
-          oldFilesByNameMap.forEach((oldFile, path22) => {
+          oldFilesByNameMap.forEach((oldFile, path23) => {
             if (!oldFile) {
-              filesByName.set(path22, oldFile);
+              filesByName.set(path23, oldFile);
               return;
             }
-            if (oldFile.path === path22) {
+            if (oldFile.path === path23) {
               if (oldProgram.isSourceFileFromExternalLibrary(oldFile)) {
                 sourceFilesFoundSearchingNodeModules.set(oldFile.path, true);
               }
               return;
             }
-            filesByName.set(path22, filesByName.get(oldFile.path));
+            filesByName.set(path23, filesByName.get(oldFile.path));
           });
           const isConfigIdentical = oldOptions.configFile && oldOptions.configFile === options.configFile || !oldOptions.configFile && !options.configFile && !optionsHaveChanges(oldOptions, options, optionDeclarations);
           programDiagnostics.reuseStateFromOldProgram(oldProgram.getProgramDiagnosticsContainer(), isConfigIdentical);
@@ -153985,9 +153985,9 @@ ${lanes.join("\n")}
             getModeForResolutionAtIndex: getModeForResolutionAtIndex2,
             readFile: (f) => host.readFile(f),
             fileExists: (f) => {
-              const path22 = toPath3(f);
-              if (getSourceFileByPath(path22)) return true;
-              if (missingFileNames.has(path22)) return false;
+              const path23 = toPath3(f);
+              if (getSourceFileByPath(path23)) return true;
+              if (missingFileNames.has(path23)) return false;
               return host.fileExists(f);
             },
             realpath: maybeBind(host, host.realpath),
@@ -154127,8 +154127,8 @@ ${lanes.join("\n")}
         function getSourceFile(fileName) {
           return getSourceFileByPath(toPath3(fileName));
         }
-        function getSourceFileByPath(path22) {
-          return filesByName.get(path22) || void 0;
+        function getSourceFileByPath(path23) {
+          return filesByName.get(path23) || void 0;
         }
         function getDiagnosticsHelper(sourceFile, getDiagnostics2, cancellationToken) {
           if (sourceFile) {
@@ -154771,16 +154771,16 @@ ${lanes.join("\n")}
             addFilePreprocessingFileExplainingDiagnostic(existingFile, reason, Diagnostics.File_name_0_differs_from_already_included_file_name_1_only_in_casing, [fileName, existingFile.fileName]);
           }
         }
-        function createRedirectedSourceFile(redirectTarget, unredirected, fileName, path22, resolvedPath, originalFileName, sourceFileOptions) {
+        function createRedirectedSourceFile(redirectTarget, unredirected, fileName, path23, resolvedPath, originalFileName, sourceFileOptions) {
           var _a22;
           const redirect = parseNodeFactory.createRedirectedSourceFile({ redirectTarget, unredirected });
           redirect.fileName = fileName;
-          redirect.path = path22;
+          redirect.path = path23;
           redirect.resolvedPath = resolvedPath;
           redirect.originalFileName = originalFileName;
           redirect.packageJsonLocations = ((_a22 = sourceFileOptions.packageJsonLocations) == null ? void 0 : _a22.length) ? sourceFileOptions.packageJsonLocations : void 0;
           redirect.packageJsonScope = sourceFileOptions.packageJsonScope;
-          sourceFilesFoundSearchingNodeModules.set(path22, currentNodeModulesDepth > 0);
+          sourceFilesFoundSearchingNodeModules.set(path23, currentNodeModulesDepth > 0);
           return redirect;
         }
         function findSourceFile(fileName, isDefaultLib, ignoreNoDefaultLib, reason, packageId) {
@@ -154802,18 +154802,18 @@ ${lanes.join("\n")}
         }
         function findSourceFileWorker(fileName, isDefaultLib, ignoreNoDefaultLib, reason, packageId) {
           var _a22, _b2;
-          const path22 = toPath3(fileName);
+          const path23 = toPath3(fileName);
           if (useSourceOfProjectReferenceRedirect) {
-            let source = getRedirectFromOutput(path22);
+            let source = getRedirectFromOutput(path23);
             if (!source && host.realpath && options.preserveSymlinks && isDeclarationFileName(fileName) && fileName.includes(nodeModulesPathPart)) {
               const realPath2 = toPath3(host.realpath(fileName));
-              if (realPath2 !== path22) source = getRedirectFromOutput(realPath2);
+              if (realPath2 !== path23) source = getRedirectFromOutput(realPath2);
             }
             if (source == null ? void 0 : source.source) {
               const file2 = findSourceFile(source.source, isDefaultLib, ignoreNoDefaultLib, reason, packageId);
               if (file2) addFileToFilesByName(
                 file2,
-                path22,
+                path23,
                 fileName,
                 /*redirectedPath*/
                 void 0
@@ -154822,8 +154822,8 @@ ${lanes.join("\n")}
             }
           }
           const originalFileName = fileName;
-          if (filesByName.has(path22)) {
-            const file2 = filesByName.get(path22);
+          if (filesByName.has(path23)) {
+            const file2 = filesByName.get(path23);
             const addedReason = addFileIncludeReason(
               file2 || void 0,
               reason,
@@ -154889,28 +154889,28 @@ ${lanes.join("\n")}
             const packageIdKey = packageIdToString(packageId);
             const fileFromPackageId = packageIdToSourceFile.get(packageIdKey);
             if (fileFromPackageId) {
-              const dupFile = createRedirectedSourceFile(fileFromPackageId, file, fileName, path22, toPath3(fileName), originalFileName, sourceFileOptions);
+              const dupFile = createRedirectedSourceFile(fileFromPackageId, file, fileName, path23, toPath3(fileName), originalFileName, sourceFileOptions);
               redirectTargetsMap.add(fileFromPackageId.path, fileName);
-              addFileToFilesByName(dupFile, path22, fileName, redirectedPath);
+              addFileToFilesByName(dupFile, path23, fileName, redirectedPath);
               addFileIncludeReason(
                 dupFile,
                 reason,
                 /*checkExisting*/
                 false
               );
-              sourceFileToPackageName.set(path22, packageIdToPackageName(packageId));
+              sourceFileToPackageName.set(path23, packageIdToPackageName(packageId));
               processingOtherFiles.push(dupFile);
               return dupFile;
             } else if (file) {
               packageIdToSourceFile.set(packageIdKey, file);
-              sourceFileToPackageName.set(path22, packageIdToPackageName(packageId));
+              sourceFileToPackageName.set(path23, packageIdToPackageName(packageId));
             }
           }
-          addFileToFilesByName(file, path22, fileName, redirectedPath);
+          addFileToFilesByName(file, path23, fileName, redirectedPath);
           if (file) {
-            sourceFilesFoundSearchingNodeModules.set(path22, currentNodeModulesDepth > 0);
+            sourceFilesFoundSearchingNodeModules.set(path23, currentNodeModulesDepth > 0);
             file.fileName = fileName;
-            file.path = path22;
+            file.path = path23;
             file.resolvedPath = toPath3(fileName);
             file.originalFileName = originalFileName;
             file.packageJsonLocations = ((_b2 = sourceFileOptions.packageJsonLocations) == null ? void 0 : _b2.length) ? sourceFileOptions.packageJsonLocations : void 0;
@@ -154922,7 +154922,7 @@ ${lanes.join("\n")}
               false
             );
             if (host.useCaseSensitiveFileNames()) {
-              const pathLowerCase = toFileNameLowerCase(path22);
+              const pathLowerCase = toFileNameLowerCase(path23);
               const existingFile = filesByNameIgnoreCase.get(pathLowerCase);
               if (existingFile) {
                 reportFileNamesDifferOnlyInCasingError(fileName, existingFile, reason);
@@ -154955,18 +154955,18 @@ ${lanes.join("\n")}
           }
           return false;
         }
-        function addFileToFilesByName(file, path22, fileName, redirectedPath) {
+        function addFileToFilesByName(file, path23, fileName, redirectedPath) {
           if (redirectedPath) {
             updateFilesByNameMap(fileName, redirectedPath, file);
-            updateFilesByNameMap(fileName, path22, file || false);
+            updateFilesByNameMap(fileName, path23, file || false);
           } else {
-            updateFilesByNameMap(fileName, path22, file);
+            updateFilesByNameMap(fileName, path23, file);
           }
         }
-        function updateFilesByNameMap(fileName, path22, file) {
-          filesByName.set(path22, file);
-          if (file !== void 0) missingFileNames.delete(path22);
-          else missingFileNames.set(path22, fileName);
+        function updateFilesByNameMap(fileName, path23, file) {
+          filesByName.set(path23, file);
+          if (file !== void 0) missingFileNames.delete(path23);
+          else missingFileNames.set(path23, fileName);
         }
         function getRedirectFromSourceFile(fileName) {
           return mapSourceFileToResolvedRef == null ? void 0 : mapSourceFileToResolvedRef.get(toPath3(fileName));
@@ -154974,8 +154974,8 @@ ${lanes.join("\n")}
         function forEachResolvedProjectReference2(cb) {
           return forEachResolvedProjectReference(resolvedProjectReferences, cb);
         }
-        function getRedirectFromOutput(path22) {
-          return mapOutputFileToResolvedRef == null ? void 0 : mapOutputFileToResolvedRef.get(path22);
+        function getRedirectFromOutput(path23) {
+          return mapOutputFileToResolvedRef == null ? void 0 : mapOutputFileToResolvedRef.get(path23);
         }
         function isSourceOfProjectReferenceRedirect(fileName) {
           return useSourceOfProjectReferenceRedirect && !!getRedirectFromSourceFile(fileName);
@@ -155274,7 +155274,7 @@ ${lanes.join("\n")}
             }
             const getCommonSourceDirectory3 = memoize(() => getCommonSourceDirectoryOfConfig(resolvedRef.commandLine, !host.useCaseSensitiveFileNames()));
             commandLine.fileNames.forEach((fileName) => {
-              const path22 = toPath3(fileName);
+              const path23 = toPath3(fileName);
               let outputDts;
               if (!isDeclarationFileName(fileName) && !fileExtensionIs(
                 fileName,
@@ -155288,7 +155288,7 @@ ${lanes.join("\n")}
                   outputDts = outDts;
                 }
               }
-              mapSourceFileToResolvedRef.set(path22, { resolvedRef, outputDts });
+              mapSourceFileToResolvedRef.set(path23, { resolvedRef, outputDts });
             });
           }
           if (commandLine.projectReferences) {
@@ -155976,9 +155976,9 @@ ${lanes.join("\n")}
         host.compilerHost.fileExists = fileExists;
         let directoryExists;
         if (originalDirectoryExists) {
-          directoryExists = host.compilerHost.directoryExists = (path22) => {
-            if (originalDirectoryExists.call(host.compilerHost, path22)) {
-              handleDirectoryCouldBeSymlink(path22);
+          directoryExists = host.compilerHost.directoryExists = (path23) => {
+            if (originalDirectoryExists.call(host.compilerHost, path23)) {
+              handleDirectoryCouldBeSymlink(path23);
               return true;
             }
             if (!host.getResolvedProjectReferences()) return false;
@@ -155997,14 +155997,14 @@ ${lanes.join("\n")}
               });
             }
             return fileOrDirectoryExistsUsingSource(
-              path22,
+              path23,
               /*isFile*/
               false
             );
           };
         }
         if (originalGetDirectories) {
-          host.compilerHost.getDirectories = (path22) => !host.getResolvedProjectReferences() || originalDirectoryExists && originalDirectoryExists.call(host.compilerHost, path22) ? originalGetDirectories.call(host.compilerHost, path22) : [];
+          host.compilerHost.getDirectories = (path23) => !host.getResolvedProjectReferences() || originalDirectoryExists && originalDirectoryExists.call(host.compilerHost, path23) ? originalGetDirectories.call(host.compilerHost, path23) : [];
         }
         if (originalRealpath) {
           host.compilerHost.realpath = (s) => {
@@ -156671,12 +156671,12 @@ ${lanes.join("\n")}
           state.allFileNames = void 0;
         }
         BuilderState2.releaseCache = releaseCache2;
-        function getFilesAffectedBy(state, programOfThisState, path22, cancellationToken, host) {
+        function getFilesAffectedBy(state, programOfThisState, path23, cancellationToken, host) {
           var _a3;
           const result = getFilesAffectedByWithOldState(
             state,
             programOfThisState,
-            path22,
+            path23,
             cancellationToken,
             host
           );
@@ -156684,8 +156684,8 @@ ${lanes.join("\n")}
           return result;
         }
         BuilderState2.getFilesAffectedBy = getFilesAffectedBy;
-        function getFilesAffectedByWithOldState(state, programOfThisState, path22, cancellationToken, host) {
-          const sourceFile = programOfThisState.getSourceFileByPath(path22);
+        function getFilesAffectedByWithOldState(state, programOfThisState, path23, cancellationToken, host) {
+          const sourceFile = programOfThisState.getSourceFileByPath(path23);
           if (!sourceFile) {
             return emptyArray;
           }
@@ -156695,9 +156695,9 @@ ${lanes.join("\n")}
           return (state.referencedMap ? getFilesAffectedByUpdatedShapeWhenModuleEmit : getFilesAffectedByUpdatedShapeWhenNonModuleEmit)(state, programOfThisState, sourceFile, cancellationToken, host);
         }
         BuilderState2.getFilesAffectedByWithOldState = getFilesAffectedByWithOldState;
-        function updateSignatureOfFile(state, signature, path22) {
-          state.fileInfos.get(path22).signature = signature;
-          (state.hasCalledUpdateShapeSignature || (state.hasCalledUpdateShapeSignature = /* @__PURE__ */ new Set())).add(path22);
+        function updateSignatureOfFile(state, signature, path23) {
+          state.fileInfos.get(path23).signature = signature;
+          (state.hasCalledUpdateShapeSignature || (state.hasCalledUpdateShapeSignature = /* @__PURE__ */ new Set())).add(path23);
         }
         BuilderState2.updateSignatureOfFile = updateSignatureOfFile;
         function computeDtsSignature(programOfThisState, sourceFile, cancellationToken, host, onNewSignature) {
@@ -156766,10 +156766,10 @@ ${lanes.join("\n")}
           const seenMap = /* @__PURE__ */ new Set();
           const queue = [sourceFile.resolvedPath];
           while (queue.length) {
-            const path22 = queue.pop();
-            if (!seenMap.has(path22)) {
-              seenMap.add(path22);
-              const references = state.referencedMap.getValues(path22);
+            const path23 = queue.pop();
+            if (!seenMap.has(path23)) {
+              seenMap.add(path23);
+              const references = state.referencedMap.getValues(path23);
               if (references) {
                 for (const key of references.keys()) {
                   queue.push(key);
@@ -156777,9 +156777,9 @@ ${lanes.join("\n")}
               }
             }
           }
-          return arrayFrom(mapDefinedIterator(seenMap.keys(), (path22) => {
+          return arrayFrom(mapDefinedIterator(seenMap.keys(), (path23) => {
             var _a3;
-            return ((_a3 = programOfThisState.getSourceFileByPath(path22)) == null ? void 0 : _a3.fileName) ?? path22;
+            return ((_a3 = programOfThisState.getSourceFileByPath(path23)) == null ? void 0 : _a3.fileName) ?? path23;
           }));
         }
         BuilderState2.getAllDependencies = getAllDependencies;
@@ -156958,7 +156958,7 @@ ${lanes.join("\n")}
           oldInfo.version !== info.version || // Implied formats dont match
           oldInfo.impliedFormat !== info.impliedFormat || // Referenced files changed
           !hasSameKeys(newReferences = referencedMap && referencedMap.getValues(sourceFilePath), oldReferencedMap && oldReferencedMap.getValues(sourceFilePath)) || // Referenced file was deleted in the new program
-          newReferences && forEachKey(newReferences, (path22) => !state.fileInfos.has(path22) && oldState.fileInfos.has(path22))) {
+          newReferences && forEachKey(newReferences, (path23) => !state.fileInfos.has(path23) && oldState.fileInfos.has(path23))) {
             addFileToChangeSet(sourceFilePath);
           } else {
             const sourceFile = newProgram.getSourceFileByPath(sourceFilePath);
@@ -157024,8 +157024,8 @@ ${lanes.join("\n")}
         }
         if (useOldState && state.semanticDiagnosticsPerFile.size !== state.fileInfos.size && oldState.checkPending !== state.checkPending) state.buildInfoEmitPending = true;
         return state;
-        function addFileToChangeSet(path22) {
-          state.changedFilesSet.add(path22);
+        function addFileToChangeSet(path23) {
+          state.changedFilesSet.add(path23);
           if (outFilePath) {
             canCopySemanticDiagnostics = false;
             canCopyEmitDiagnostics = false;
@@ -157089,9 +157089,9 @@ ${lanes.join("\n")}
           result.relatedInformation = relatedInformation ? relatedInformation.length ? relatedInformation.map((r) => convertToDiagnosticRelatedInformation(r, diagnosticFilePath, newProgram, toPathInBuildInfoDirectory)) : [] : void 0;
           return result;
         });
-        function toPathInBuildInfoDirectory(path22) {
+        function toPathInBuildInfoDirectory(path23) {
           buildInfoDirectory ?? (buildInfoDirectory = getDirectoryPath(getNormalizedAbsolutePath(getTsBuildInfoEmitOutputFilePath(newProgram.getCompilerOptions()), newProgram.getCurrentDirectory())));
-          return toPath(path22, buildInfoDirectory, newProgram.getCanonicalFileName);
+          return toPath(path23, buildInfoDirectory, newProgram.getCanonicalFileName);
         }
       }
       function convertToDiagnosticRelatedInformation(diagnostic, diagnosticFilePath, newProgram, toPath3) {
@@ -157166,10 +157166,10 @@ ${lanes.join("\n")}
           state.affectedFilesPendingEmit = void 0;
           state.programEmitPending = void 0;
         }
-        (_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.forEach((emitKind, path22) => {
+        (_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.forEach((emitKind, path23) => {
           const pending = !isForDtsErrors ? emitKind & 7 : emitKind & (7 | 48);
-          if (!pending) state.affectedFilesPendingEmit.delete(path22);
-          else state.affectedFilesPendingEmit.set(path22, pending);
+          if (!pending) state.affectedFilesPendingEmit.delete(path23);
+          else state.affectedFilesPendingEmit.set(path23, pending);
         });
         if (state.programEmitPending) {
           const pending = !isForDtsErrors ? state.programEmitPending & 7 : state.programEmitPending & (7 | 48);
@@ -157189,11 +157189,11 @@ ${lanes.join("\n")}
       function getNextAffectedFilePendingEmit(state, emitOnlyDtsFiles, isForDtsErrors) {
         var _a3;
         if (!((_a3 = state.affectedFilesPendingEmit) == null ? void 0 : _a3.size)) return void 0;
-        return forEachEntry(state.affectedFilesPendingEmit, (emitKind, path22) => {
+        return forEachEntry(state.affectedFilesPendingEmit, (emitKind, path23) => {
           var _a22;
-          const affectedFile = state.program.getSourceFileByPath(path22);
+          const affectedFile = state.program.getSourceFileByPath(path23);
           if (!affectedFile || !sourceFileMayBeEmitted(affectedFile, state.program)) {
-            state.affectedFilesPendingEmit.delete(path22);
+            state.affectedFilesPendingEmit.delete(path23);
             return void 0;
           }
           const seenKind = (_a22 = state.seenEmittedFiles) == null ? void 0 : _a22.get(affectedFile.resolvedPath);
@@ -157209,11 +157209,11 @@ ${lanes.join("\n")}
       function getNextPendingEmitDiagnosticsFile(state, isForDtsErrors) {
         var _a3;
         if (!((_a3 = state.emitDiagnosticsPerFile) == null ? void 0 : _a3.size)) return void 0;
-        return forEachEntry(state.emitDiagnosticsPerFile, (diagnostics, path22) => {
+        return forEachEntry(state.emitDiagnosticsPerFile, (diagnostics, path23) => {
           var _a22;
-          const affectedFile = state.program.getSourceFileByPath(path22);
+          const affectedFile = state.program.getSourceFileByPath(path23);
           if (!affectedFile || !sourceFileMayBeEmitted(affectedFile, state.program)) {
-            state.emitDiagnosticsPerFile.delete(path22);
+            state.emitDiagnosticsPerFile.delete(path23);
             return void 0;
           }
           const seenKind = ((_a22 = state.seenEmittedFiles) == null ? void 0 : _a22.get(affectedFile.resolvedPath)) || 0;
@@ -157248,10 +157248,10 @@ ${lanes.join("\n")}
           host
         );
       }
-      function handleDtsMayChangeOf(state, path22, invalidateJsFiles, cancellationToken, host) {
-        removeSemanticDiagnosticsOf(state, path22);
-        if (!state.changedFilesSet.has(path22)) {
-          const sourceFile = state.program.getSourceFileByPath(path22);
+      function handleDtsMayChangeOf(state, path23, invalidateJsFiles, cancellationToken, host) {
+        removeSemanticDiagnosticsOf(state, path23);
+        if (!state.changedFilesSet.has(path23)) {
+          const sourceFile = state.program.getSourceFileByPath(path23);
           if (sourceFile) {
             BuilderState.updateShapeSignature(
               state,
@@ -157265,13 +157265,13 @@ ${lanes.join("\n")}
             if (invalidateJsFiles) {
               addToAffectedFilesPendingEmit(
                 state,
-                path22,
+                path23,
                 getBuilderFileEmit(state.compilerOptions)
               );
             } else if (getEmitDeclarations(state.compilerOptions)) {
               addToAffectedFilesPendingEmit(
                 state,
-                path22,
+                path23,
                 state.compilerOptions.declarationMap ? 56 : 24
                 /* Dts */
               );
@@ -157279,17 +157279,17 @@ ${lanes.join("\n")}
           }
         }
       }
-      function removeSemanticDiagnosticsOf(state, path22) {
+      function removeSemanticDiagnosticsOf(state, path23) {
         if (!state.semanticDiagnosticsFromOldState) {
           return true;
         }
-        state.semanticDiagnosticsFromOldState.delete(path22);
-        state.semanticDiagnosticsPerFile.delete(path22);
+        state.semanticDiagnosticsFromOldState.delete(path23);
+        state.semanticDiagnosticsPerFile.delete(path23);
         return !state.semanticDiagnosticsFromOldState.size;
       }
-      function isChangedSignature(state, path22) {
-        const oldSignature = Debug.checkDefined(state.oldSignatures).get(path22) || void 0;
-        const newSignature = Debug.checkDefined(state.fileInfos.get(path22)).signature;
+      function isChangedSignature(state, path23) {
+        const oldSignature = Debug.checkDefined(state.oldSignatures).get(path23) || void 0;
+        const newSignature = Debug.checkDefined(state.fileInfos.get(path23)).signature;
         return newSignature !== oldSignature;
       }
       function handleDtsMayChangeOfGlobalScope(state, filePath, invalidateJsFiles, cancellationToken, host) {
@@ -157396,13 +157396,13 @@ ${lanes.join("\n")}
       }
       function getBinderAndCheckerDiagnosticsOfFile(state, sourceFile, cancellationToken, semanticDiagnosticsPerFile) {
         semanticDiagnosticsPerFile ?? (semanticDiagnosticsPerFile = state.semanticDiagnosticsPerFile);
-        const path22 = sourceFile.resolvedPath;
-        const cachedDiagnostics = semanticDiagnosticsPerFile.get(path22);
+        const path23 = sourceFile.resolvedPath;
+        const cachedDiagnostics = semanticDiagnosticsPerFile.get(path23);
         if (cachedDiagnostics) {
           return filterSemanticDiagnostics(cachedDiagnostics, state.compilerOptions);
         }
         const diagnostics = state.program.getBindAndCheckDiagnostics(sourceFile, cancellationToken);
-        semanticDiagnosticsPerFile.set(path22, diagnostics);
+        semanticDiagnosticsPerFile.set(path23, diagnostics);
         state.buildInfoEmitPending = true;
         return filterSemanticDiagnostics(diagnostics, state.compilerOptions);
       }
@@ -157550,11 +157550,11 @@ ${lanes.join("\n")}
         if ((_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.size) {
           const fullEmitForOptions = getBuilderFileEmit(state.compilerOptions);
           const seenFiles = /* @__PURE__ */ new Set();
-          for (const path22 of arrayFrom(state.affectedFilesPendingEmit.keys()).sort(compareStringsCaseSensitive)) {
-            if (tryAddToSet(seenFiles, path22)) {
-              const file = state.program.getSourceFileByPath(path22);
+          for (const path23 of arrayFrom(state.affectedFilesPendingEmit.keys()).sort(compareStringsCaseSensitive)) {
+            if (tryAddToSet(seenFiles, path23)) {
+              const file = state.program.getSourceFileByPath(path23);
               if (!file || !sourceFileMayBeEmitted(file, state.program)) continue;
-              const fileId = toFileId(path22), pendingEmit = state.affectedFilesPendingEmit.get(path22);
+              const fileId = toFileId(path23), pendingEmit = state.affectedFilesPendingEmit.get(path23);
               affectedFilesPendingEmit = append(
                 affectedFilesPendingEmit,
                 pendingEmit === fullEmitForOptions ? fileId : (
@@ -157588,17 +157588,17 @@ ${lanes.join("\n")}
           version: version3
         };
         return buildInfo;
-        function relativeToBuildInfoEnsuringAbsolutePath(path22) {
-          return relativeToBuildInfo(getNormalizedAbsolutePath(path22, currentDirectory));
+        function relativeToBuildInfoEnsuringAbsolutePath(path23) {
+          return relativeToBuildInfo(getNormalizedAbsolutePath(path23, currentDirectory));
         }
-        function relativeToBuildInfo(path22) {
-          return ensurePathIsNonModuleName(getRelativePathFromDirectory(buildInfoDirectory, path22, state.program.getCanonicalFileName));
+        function relativeToBuildInfo(path23) {
+          return ensurePathIsNonModuleName(getRelativePathFromDirectory(buildInfoDirectory, path23, state.program.getCanonicalFileName));
         }
-        function toFileId(path22) {
-          let fileId = fileNameToFileId.get(path22);
+        function toFileId(path23) {
+          let fileId = fileNameToFileId.get(path23);
           if (fileId === void 0) {
-            fileNames.push(relativeToBuildInfo(path22));
-            fileNameToFileId.set(path22, fileId = fileNames.length);
+            fileNames.push(relativeToBuildInfo(path23));
+            fileNameToFileId.set(path23, fileId = fileNames.length);
           }
           return fileId;
         }
@@ -157612,8 +157612,8 @@ ${lanes.join("\n")}
           }
           return fileIdListId;
         }
-        function tryAddRoot(path22, fileId) {
-          const file = state.program.getSourceFile(path22);
+        function tryAddRoot(path23, fileId) {
+          const file = state.program.getSourceFile(path23);
           if (!state.program.getFileIncludeReasons().get(file.path).some(
             (r) => r.kind === 0
             /* RootFile */
@@ -157630,10 +157630,10 @@ ${lanes.join("\n")}
         }
         function toResolvedRoot() {
           let result;
-          rootFileNames.forEach((path22) => {
-            const file = state.program.getSourceFileByPath(path22);
-            if (file && path22 !== file.resolvedPath) {
-              result = append(result, [toFileId(file.resolvedPath), toFileId(path22)]);
+          rootFileNames.forEach((path23) => {
+            const file = state.program.getSourceFileByPath(path23);
+            if (file && path23 !== file.resolvedPath) {
+              result = append(result, [toFileId(file.resolvedPath), toFileId(path23)]);
             }
           });
           return result;
@@ -157741,8 +157741,8 @@ ${lanes.join("\n")}
         function toChangeFileSet() {
           let changeFileSet;
           if (state.changedFilesSet.size) {
-            for (const path22 of arrayFrom(state.changedFilesSet.keys()).sort(compareStringsCaseSensitive)) {
-              changeFileSet = append(changeFileSet, toFileId(path22));
+            for (const path23 of arrayFrom(state.changedFilesSet.keys()).sort(compareStringsCaseSensitive)) {
+              changeFileSet = append(changeFileSet, toFileId(path23));
             }
           }
           return changeFileSet;
@@ -158241,8 +158241,8 @@ ${lanes.join("\n")}
         const changedFilesSet = new Set(map(buildInfo.changeFileSet, toFilePath));
         if (isIncrementalBundleEmitBuildInfo(buildInfo)) {
           buildInfo.fileInfos.forEach((fileInfo, index) => {
-            const path22 = toFilePath(index + 1);
-            fileInfos.set(path22, isString(fileInfo) ? { version: fileInfo, signature: void 0, affectsGlobalScope: void 0, impliedFormat: void 0 } : fileInfo);
+            const path23 = toFilePath(index + 1);
+            fileInfos.set(path23, isString(fileInfo) ? { version: fileInfo, signature: void 0, affectsGlobalScope: void 0, impliedFormat: void 0 } : fileInfo);
           });
           state = {
             fileInfos,
@@ -158261,10 +158261,10 @@ ${lanes.join("\n")}
           filePathsSetList = (_b = buildInfo.fileIdsList) == null ? void 0 : _b.map((fileIds) => new Set(fileIds.map(toFilePath)));
           const emitSignatures = ((_c = buildInfo.options) == null ? void 0 : _c.composite) && !buildInfo.options.outFile ? /* @__PURE__ */ new Map() : void 0;
           buildInfo.fileInfos.forEach((fileInfo, index) => {
-            const path22 = toFilePath(index + 1);
+            const path23 = toFilePath(index + 1);
             const stateFileInfo = toBuilderStateFileInfoForMultiEmit(fileInfo);
-            fileInfos.set(path22, stateFileInfo);
-            if (emitSignatures && stateFileInfo.signature) emitSignatures.set(path22, stateFileInfo.signature);
+            fileInfos.set(path23, stateFileInfo);
+            if (emitSignatures && stateFileInfo.signature) emitSignatures.set(path23, stateFileInfo.signature);
           });
           (_d = buildInfo.emitSignatures) == null ? void 0 : _d.forEach((value) => {
             if (isNumber(value)) emitSignatures.delete(toFilePath(value));
@@ -158318,11 +158318,11 @@ ${lanes.join("\n")}
           close: noop,
           hasChangedEmitSignature: returnFalse
         };
-        function toPathInBuildInfoDirectory(path22) {
-          return toPath(path22, buildInfoDirectory, getCanonicalFileName);
+        function toPathInBuildInfoDirectory(path23) {
+          return toPath(path23, buildInfoDirectory, getCanonicalFileName);
         }
-        function toAbsolutePath(path22) {
-          return getNormalizedAbsolutePath(path22, buildInfoDirectory);
+        function toAbsolutePath(path23) {
+          return getNormalizedAbsolutePath(path23, buildInfoDirectory);
         }
         function toFilePath(fileId) {
           return filePaths[fileId - 1];
@@ -158361,30 +158361,30 @@ ${lanes.join("\n")}
         const roots = /* @__PURE__ */ new Map();
         const resolvedRoots = new Map(program.resolvedRoot);
         program.fileInfos.forEach((fileInfo, index) => {
-          const path22 = toPath(program.fileNames[index], buildInfoDirectory, getCanonicalFileName);
+          const path23 = toPath(program.fileNames[index], buildInfoDirectory, getCanonicalFileName);
           const version22 = isString(fileInfo) ? fileInfo : fileInfo.version;
-          fileInfos.set(path22, version22);
+          fileInfos.set(path23, version22);
           if (rootIndex < program.root.length) {
             const current = program.root[rootIndex];
             const fileId = index + 1;
             if (isArray(current)) {
               if (current[0] <= fileId && fileId <= current[1]) {
-                addRoot(fileId, path22);
+                addRoot(fileId, path23);
                 if (current[1] === fileId) rootIndex++;
               }
             } else if (current === fileId) {
-              addRoot(fileId, path22);
+              addRoot(fileId, path23);
               rootIndex++;
             }
           }
         });
         return { fileInfos, roots };
-        function addRoot(fileId, path22) {
+        function addRoot(fileId, path23) {
           const root = resolvedRoots.get(fileId);
           if (root) {
-            roots.set(toPath(program.fileNames[root - 1], buildInfoDirectory, getCanonicalFileName), path22);
+            roots.set(toPath(program.fileNames[root - 1], buildInfoDirectory, getCanonicalFileName), path23);
           } else {
-            roots.set(path22, void 0);
+            roots.set(path23, void 0);
           }
         }
       }
@@ -158459,11 +158459,11 @@ ${lanes.join("\n")}
           newConfigFileParsingDiagnostics
         );
       }
-      function removeIgnoredPath(path22) {
-        if (endsWith(path22, "/node_modules/.staging")) {
-          return removeSuffix(path22, "/.staging");
+      function removeIgnoredPath(path23) {
+        if (endsWith(path23, "/node_modules/.staging")) {
+          return removeSuffix(path23, "/.staging");
         }
-        return some(ignoredPaths, (searchPath) => path22.includes(searchPath)) ? void 0 : path22;
+        return some(ignoredPaths, (searchPath) => path23.includes(searchPath)) ? void 0 : path23;
       }
       function perceivedOsRootLengthForWatching(pathComponents2, length2) {
         if (length2 <= 1) return 1;
@@ -158489,8 +158489,8 @@ ${lanes.join("\n")}
         const perceivedOsRootLength = perceivedOsRootLengthForWatching(pathComponents2, length2);
         return length2 > perceivedOsRootLength + 1;
       }
-      function canWatchDirectoryOrFilePath(path22) {
-        return canWatchDirectoryOrFile(getPathComponents(path22));
+      function canWatchDirectoryOrFilePath(path23) {
+        return canWatchDirectoryOrFile(getPathComponents(path23));
       }
       function canWatchAtTypes(atTypes) {
         return canWatchAffectedPackageJsonOrNodeModulesOfAtTypes(getDirectoryPath(atTypes));
@@ -158784,11 +158784,11 @@ ${lanes.join("\n")}
           filesWithChangedSetOfUnresolvedImports = void 0;
           return collected;
         }
-        function isFileWithInvalidatedNonRelativeUnresolvedImports(path22) {
+        function isFileWithInvalidatedNonRelativeUnresolvedImports(path23) {
           if (!filesWithInvalidatedNonRelativeUnresolvedImports) {
             return false;
           }
-          const value = filesWithInvalidatedNonRelativeUnresolvedImports.get(path22);
+          const value = filesWithInvalidatedNonRelativeUnresolvedImports.get(path23);
           return !!value && !!value.length;
         }
         function createHasInvalidatedResolutions(customHasInvalidatedResolutions, customHasInvalidatedLibResolutions) {
@@ -158796,7 +158796,7 @@ ${lanes.join("\n")}
           const collected = filesWithInvalidatedResolutions;
           filesWithInvalidatedResolutions = void 0;
           return {
-            hasInvalidatedResolutions: (path22) => customHasInvalidatedResolutions(path22) || allModuleAndTypeResolutionsAreInvalidated || !!(collected == null ? void 0 : collected.has(path22)) || isFileWithInvalidatedNonRelativeUnresolvedImports(path22),
+            hasInvalidatedResolutions: (path23) => customHasInvalidatedResolutions(path23) || allModuleAndTypeResolutionsAreInvalidated || !!(collected == null ? void 0 : collected.has(path23)) || isFileWithInvalidatedNonRelativeUnresolvedImports(path23),
             hasInvalidatedLibResolutions: (libFileName) => {
               var _a3;
               return customHasInvalidatedLibResolutions(libFileName) || !!((_a3 = resolvedLibraries == null ? void 0 : resolvedLibraries.get(libFileName)) == null ? void 0 : _a3.isInvalidated);
@@ -158852,11 +158852,11 @@ ${lanes.join("\n")}
               if (expected) impliedFormatPackageJsons.set(newFile.resolvedPath, newFile.packageJsonLocations);
               else impliedFormatPackageJsons.delete(newFile.resolvedPath);
             });
-            impliedFormatPackageJsons.forEach((existing, path22) => {
-              const newFile = newProgram == null ? void 0 : newProgram.getSourceFileByPath(path22);
-              if (!newFile || newFile.resolvedPath !== path22) {
+            impliedFormatPackageJsons.forEach((existing, path23) => {
+              const newFile = newProgram == null ? void 0 : newProgram.getSourceFileByPath(path23);
+              if (!newFile || newFile.resolvedPath !== path23) {
                 existing.forEach((location) => fileWatchesOfAffectingLocations.get(location).files--);
-                impliedFormatPackageJsons.delete(path22);
+                impliedFormatPackageJsons.delete(path23);
               }
             });
           }
@@ -158875,16 +158875,16 @@ ${lanes.join("\n")}
             packageDirWatchers.delete(packageDirPath);
           }
         }
-        function closeDirectoryWatchesOfFailedLookup(watcher, path22) {
+        function closeDirectoryWatchesOfFailedLookup(watcher, path23) {
           if (watcher.refCount === 0) {
-            directoryWatchesOfFailedLookups.delete(path22);
+            directoryWatchesOfFailedLookups.delete(path23);
             watcher.watcher.close();
           }
         }
-        function closeFileWatcherOfAffectingLocation(watcher, path22) {
+        function closeFileWatcherOfAffectingLocation(watcher, path23) {
           var _a3;
           if (watcher.files === 0 && watcher.resolutions === 0 && !((_a3 = watcher.symlinks) == null ? void 0 : _a3.size)) {
-            fileWatchesOfAffectingLocations.delete(path22);
+            fileWatchesOfAffectingLocations.delete(path23);
             watcher.watcher.close();
           }
         }
@@ -158903,10 +158903,10 @@ ${lanes.join("\n")}
           logChanges
         }) {
           var _a3;
-          const path22 = resolutionHost.toPath(containingFile);
-          const resolutionsInFile = perFileCache.get(path22) || perFileCache.set(path22, createModeAwareCache()).get(path22);
+          const path23 = resolutionHost.toPath(containingFile);
+          const resolutionsInFile = perFileCache.get(path23) || perFileCache.set(path23, createModeAwareCache()).get(path23);
           const resolvedModules = [];
-          const hasInvalidatedNonRelativeUnresolvedImport = logChanges && isFileWithInvalidatedNonRelativeUnresolvedImports(path22);
+          const hasInvalidatedNonRelativeUnresolvedImport = logChanges && isFileWithInvalidatedNonRelativeUnresolvedImports(path23);
           const program = resolutionHost.getCurrentProgram();
           const oldRedirect = program && ((_a3 = program.getRedirectFromSourceFile(containingFile)) == null ? void 0 : _a3.resolvedRef);
           const unmatchedRedirects = oldRedirect ? !redirectedReference || redirectedReference.sourceFile.path !== oldRedirect.sourceFile.path : !!redirectedReference;
@@ -158924,13 +158924,13 @@ ${lanes.join("\n")}
               }
               resolutionsInFile.set(name, mode, resolution);
               if (resolution !== existingResolution) {
-                watchFailedLookupLocationsOfExternalModuleResolutions(name, resolution, path22, getResolutionWithResolvedFileName, deferWatchingNonRelativeResolution);
+                watchFailedLookupLocationsOfExternalModuleResolutions(name, resolution, path23, getResolutionWithResolvedFileName, deferWatchingNonRelativeResolution);
                 if (existingResolution) {
-                  stopWatchFailedLookupLocationOfResolution(existingResolution, path22, getResolutionWithResolvedFileName);
+                  stopWatchFailedLookupLocationOfResolution(existingResolution, path23, getResolutionWithResolvedFileName);
                 }
               }
               if (logChanges && filesWithChangedSetOfUnresolvedImports && !resolutionIsEqualTo(existingResolution, resolution)) {
-                filesWithChangedSetOfUnresolvedImports.push(path22);
+                filesWithChangedSetOfUnresolvedImports.push(path23);
                 logChanges = false;
               }
             } else {
@@ -158961,7 +158961,7 @@ ${lanes.join("\n")}
           if (resolutionsInFile.size() !== seenNamesInFile.size()) {
             resolutionsInFile.forEach((resolution, name, mode) => {
               if (!seenNamesInFile.has(name, mode)) {
-                stopWatchFailedLookupLocationOfResolution(resolution, path22, getResolutionWithResolvedFileName);
+                stopWatchFailedLookupLocationOfResolution(resolution, path23, getResolutionWithResolvedFileName);
                 resolutionsInFile.delete(name, mode);
               }
             });
@@ -159035,18 +159035,18 @@ ${lanes.join("\n")}
           if (!resolution || resolution.isInvalidated) {
             const existingResolution = resolution;
             resolution = resolveLibrary(libraryName, resolveFrom, options, host, libraryResolutionCache);
-            const path22 = resolutionHost.toPath(resolveFrom);
+            const path23 = resolutionHost.toPath(resolveFrom);
             watchFailedLookupLocationsOfExternalModuleResolutions(
               libraryName,
               resolution,
-              path22,
+              path23,
               getResolvedModuleFromResolution,
               /*deferWatchingNonRelativeResolution*/
               false
             );
             resolvedLibraries.set(libFileName, resolution);
             if (existingResolution) {
-              stopWatchFailedLookupLocationOfResolution(existingResolution, path22, getResolvedModuleFromResolution);
+              stopWatchFailedLookupLocationOfResolution(existingResolution, path23, getResolvedModuleFromResolution);
             }
           } else {
             if (isTraceEnabled(options, host)) {
@@ -159065,8 +159065,8 @@ ${lanes.join("\n")}
         }
         function resolveSingleModuleNameWithoutWatching(moduleName, containingFile) {
           var _a3, _b;
-          const path22 = resolutionHost.toPath(containingFile);
-          const resolutionsInFile = resolvedModuleNames.get(path22);
+          const path23 = resolutionHost.toPath(containingFile);
+          const resolutionsInFile = resolvedModuleNames.get(path23);
           const resolution = resolutionsInFile == null ? void 0 : resolutionsInFile.get(
             moduleName,
             /*mode*/
@@ -159223,13 +159223,13 @@ ${lanes.join("\n")}
             (symlinkWatcher.symlinks ?? (symlinkWatcher.symlinks = /* @__PURE__ */ new Set())).add(affectingLocation);
           }
         }
-        function invalidateAffectingFileWatcher(path22, packageJsonMap) {
+        function invalidateAffectingFileWatcher(path23, packageJsonMap) {
           var _a3;
-          const watcher = fileWatchesOfAffectingLocations.get(path22);
-          if (watcher == null ? void 0 : watcher.resolutions) (affectingPathChecks ?? (affectingPathChecks = /* @__PURE__ */ new Set())).add(path22);
-          if (watcher == null ? void 0 : watcher.files) (affectingPathChecksForFile ?? (affectingPathChecksForFile = /* @__PURE__ */ new Set())).add(path22);
-          (_a3 = watcher == null ? void 0 : watcher.symlinks) == null ? void 0 : _a3.forEach((path23) => invalidateAffectingFileWatcher(path23, packageJsonMap));
-          packageJsonMap == null ? void 0 : packageJsonMap.delete(resolutionHost.toPath(path22));
+          const watcher = fileWatchesOfAffectingLocations.get(path23);
+          if (watcher == null ? void 0 : watcher.resolutions) (affectingPathChecks ?? (affectingPathChecks = /* @__PURE__ */ new Set())).add(path23);
+          if (watcher == null ? void 0 : watcher.files) (affectingPathChecksForFile ?? (affectingPathChecksForFile = /* @__PURE__ */ new Set())).add(path23);
+          (_a3 = watcher == null ? void 0 : watcher.symlinks) == null ? void 0 : _a3.forEach((path24) => invalidateAffectingFileWatcher(path24, packageJsonMap));
+          packageJsonMap == null ? void 0 : packageJsonMap.delete(resolutionHost.toPath(path23));
         }
         function watchFailedLookupLocationOfNonRelativeModuleResolutions() {
           nonRelativeExternalModuleResolutions.forEach(watchFailedLookupLocationOfResolution);
@@ -159468,7 +159468,7 @@ ${lanes.join("\n")}
         function invalidatePackageJsonMap() {
           const packageJsonMap = moduleResolutionCache.getPackageJsonInfoCache().getInternalMap();
           if (packageJsonMap && (failedLookupChecks || startsWithPathChecks || isInDirectoryChecks)) {
-            packageJsonMap.forEach((_value, path22) => isInvalidatedFailedLookup(path22) ? packageJsonMap.delete(path22) : void 0);
+            packageJsonMap.forEach((_value, path23) => isInvalidatedFailedLookup(path23) ? packageJsonMap.delete(path23) : void 0);
           }
         }
         function invalidateResolutionsOfFailedLookupLocations() {
@@ -160086,9 +160086,9 @@ ${lanes.join("\n")}
           getDefaultLibLocation: maybeBind(host, host.getDefaultLibLocation),
           getDefaultLibFileName: (options) => host.getDefaultLibFileName(options),
           writeFile: createWriteFileMeasuringIO(
-            (path22, data, writeByteOrderMark) => host.writeFile(path22, data, writeByteOrderMark),
-            (path22) => host.createDirectory(path22),
-            (path22) => host.directoryExists(path22)
+            (path23, data, writeByteOrderMark) => host.writeFile(path23, data, writeByteOrderMark),
+            (path23) => host.createDirectory(path23),
+            (path23) => host.directoryExists(path23)
           ),
           getCurrentDirectory: memoize(() => host.getCurrentDirectory()),
           useCaseSensitiveFileNames: () => useCaseSensitiveFileNames2,
@@ -160159,16 +160159,16 @@ ${lanes.join("\n")}
           getCurrentDirectory: memoize(() => system.getCurrentDirectory()),
           getDefaultLibLocation,
           getDefaultLibFileName: (options) => combinePaths(getDefaultLibLocation(), getDefaultLibFileName(options)),
-          fileExists: (path22) => system.fileExists(path22),
-          readFile: (path22, encoding) => system.readFile(path22, encoding),
-          directoryExists: (path22) => system.directoryExists(path22),
-          getDirectories: (path22) => system.getDirectories(path22),
-          readDirectory: (path22, extensions, exclude, include, depth) => system.readDirectory(path22, extensions, exclude, include, depth),
+          fileExists: (path23) => system.fileExists(path23),
+          readFile: (path23, encoding) => system.readFile(path23, encoding),
+          directoryExists: (path23) => system.directoryExists(path23),
+          getDirectories: (path23) => system.getDirectories(path23),
+          readDirectory: (path23, extensions, exclude, include, depth) => system.readDirectory(path23, extensions, exclude, include, depth),
           realpath: maybeBind(system, system.realpath),
           getEnvironmentVariable: maybeBind(system, system.getEnvironmentVariable),
           trace: (s) => system.write(s + system.newLine),
-          createDirectory: (path22) => system.createDirectory(path22),
-          writeFile: (path22, data, writeByteOrderMark) => system.writeFile(path22, data, writeByteOrderMark),
+          createDirectory: (path23) => system.createDirectory(path23),
+          writeFile: (path23, data, writeByteOrderMark) => system.writeFile(path23, data, writeByteOrderMark),
           createHash: maybeBind(system, system.createHash),
           createProgram: createProgram2 || createEmitAndSemanticDiagnosticsBuilderProgram,
           storeSignatureInfo: system.storeSignatureInfo,
@@ -160481,7 +160481,7 @@ ${lanes.join("\n")}
             originalWriteFile,
             readFileWithCache
           } = changeCompilerHostLikeToUseCache(compilerHost, toPath3);
-          if (isProgramUptoDate(getCurrentProgram(), rootFileNames, compilerOptions, (path22) => getSourceVersion(path22, readFileWithCache), (fileName) => compilerHost.fileExists(fileName), hasInvalidatedResolutions, hasInvalidatedLibResolutions, hasChangedAutomaticTypeDirectiveNames, getParsedCommandLine, projectReferences)) {
+          if (isProgramUptoDate(getCurrentProgram(), rootFileNames, compilerOptions, (path23) => getSourceVersion(path23, readFileWithCache), (fileName) => compilerHost.fileExists(fileName), hasInvalidatedResolutions, hasInvalidatedLibResolutions, hasChangedAutomaticTypeDirectiveNames, getParsedCommandLine, projectReferences)) {
             if (hasChangedConfigFileParsingErrors) {
               if (reportFileChangeDetectedOnCreateProgram) {
                 reportWatchDiagnostic(Diagnostics.File_change_detected_Starting_incremental_compilation);
@@ -160575,14 +160575,14 @@ ${lanes.join("\n")}
           return typeof hostSourceFile.version === "boolean";
         }
         function fileExists(fileName) {
-          const path22 = toPath3(fileName);
-          if (isFileMissingOnHost(sourceFilesCache.get(path22))) {
+          const path23 = toPath3(fileName);
+          if (isFileMissingOnHost(sourceFilesCache.get(path23))) {
             return false;
           }
           return directoryStructureHost.fileExists(fileName);
         }
-        function getVersionedSourceFileByPath(fileName, path22, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
-          const hostSourceFile = sourceFilesCache.get(path22);
+        function getVersionedSourceFileByPath(fileName, path23, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
+          const hostSourceFile = sourceFilesCache.get(path23);
           if (isFileMissingOnHost(hostSourceFile)) {
             return void 0;
           }
@@ -160594,41 +160594,41 @@ ${lanes.join("\n")}
                 hostSourceFile.sourceFile = sourceFile;
                 hostSourceFile.version = sourceFile.version;
                 if (!hostSourceFile.fileWatcher) {
-                  hostSourceFile.fileWatcher = watchFilePath(path22, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
+                  hostSourceFile.fileWatcher = watchFilePath(path23, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
                 }
               } else {
                 if (hostSourceFile.fileWatcher) {
                   hostSourceFile.fileWatcher.close();
                 }
-                sourceFilesCache.set(path22, false);
+                sourceFilesCache.set(path23, false);
               }
             } else {
               if (sourceFile) {
-                const fileWatcher = watchFilePath(path22, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
-                sourceFilesCache.set(path22, { sourceFile, version: sourceFile.version, fileWatcher });
+                const fileWatcher = watchFilePath(path23, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
+                sourceFilesCache.set(path23, { sourceFile, version: sourceFile.version, fileWatcher });
               } else {
-                sourceFilesCache.set(path22, false);
+                sourceFilesCache.set(path23, false);
               }
             }
             return sourceFile;
           }
           return hostSourceFile.sourceFile;
         }
-        function nextSourceFileVersion(path22) {
-          const hostSourceFile = sourceFilesCache.get(path22);
+        function nextSourceFileVersion(path23) {
+          const hostSourceFile = sourceFilesCache.get(path23);
           if (hostSourceFile !== void 0) {
             if (isFileMissingOnHost(hostSourceFile)) {
-              sourceFilesCache.set(path22, { version: false });
+              sourceFilesCache.set(path23, { version: false });
             } else {
               hostSourceFile.version = false;
             }
           }
         }
-        function getSourceVersion(path22, readFileWithCache) {
-          const hostSourceFile = sourceFilesCache.get(path22);
+        function getSourceVersion(path23, readFileWithCache) {
+          const hostSourceFile = sourceFilesCache.get(path23);
           if (!hostSourceFile) return void 0;
           if (hostSourceFile.version) return hostSourceFile.version;
-          const text = readFileWithCache(path22);
+          const text = readFileWithCache(path23);
           return text !== void 0 ? getSourceFileVersionAsHashFromText(compilerHost, text) : void 0;
         }
         function onReleaseOldSourceFile(oldSourceFile, _oldOptions, hasSourceFileByPath) {
@@ -160807,28 +160807,28 @@ ${lanes.join("\n")}
         }
         function onReleaseParsedCommandLine(fileName) {
           var _a3;
-          const path22 = toPath3(fileName);
-          const config2 = parsedConfigs == null ? void 0 : parsedConfigs.get(path22);
+          const path23 = toPath3(fileName);
+          const config2 = parsedConfigs == null ? void 0 : parsedConfigs.get(path23);
           if (!config2) return;
-          parsedConfigs.delete(path22);
+          parsedConfigs.delete(path23);
           if (config2.watchedDirectories) clearMap(config2.watchedDirectories, closeFileWatcherOf);
           (_a3 = config2.watcher) == null ? void 0 : _a3.close();
-          clearSharedExtendedConfigFileWatcher(path22, sharedExtendedConfigFileWatchers);
+          clearSharedExtendedConfigFileWatcher(path23, sharedExtendedConfigFileWatchers);
         }
-        function watchFilePath(path22, file, callback, pollingInterval, options, watchType) {
-          return watchFile2(file, (fileName, eventKind) => callback(fileName, eventKind, path22), pollingInterval, options, watchType);
+        function watchFilePath(path23, file, callback, pollingInterval, options, watchType) {
+          return watchFile2(file, (fileName, eventKind) => callback(fileName, eventKind, path23), pollingInterval, options, watchType);
         }
-        function onSourceFileChange(fileName, eventKind, path22) {
-          updateCachedSystemWithFile(fileName, path22, eventKind);
-          if (eventKind === 2 && sourceFilesCache.has(path22)) {
-            resolutionCache.invalidateResolutionOfFile(path22);
+        function onSourceFileChange(fileName, eventKind, path23) {
+          updateCachedSystemWithFile(fileName, path23, eventKind);
+          if (eventKind === 2 && sourceFilesCache.has(path23)) {
+            resolutionCache.invalidateResolutionOfFile(path23);
           }
-          nextSourceFileVersion(path22);
+          nextSourceFileVersion(path23);
           scheduleProgramUpdate();
         }
-        function updateCachedSystemWithFile(fileName, path22, eventKind) {
+        function updateCachedSystemWithFile(fileName, path23, eventKind) {
           if (cachedDirectoryStructureHost) {
-            cachedDirectoryStructureHost.addOrDeleteFile(fileName, path22, eventKind);
+            cachedDirectoryStructureHost.addOrDeleteFile(fileName, path23, eventKind);
           }
         }
         function watchMissingFilePath(missingFilePath, missingFileName) {
@@ -161049,9 +161049,9 @@ ${lanes.join("\n")}
       }
       function createSolutionBuilderHostBase(system, createProgram2, reportDiagnostic, reportSolutionBuilderStatus) {
         const host = createProgramHost(system, createProgram2);
-        host.getModifiedTime = system.getModifiedTime ? (path22) => system.getModifiedTime(path22) : returnUndefined;
-        host.setModifiedTime = system.setModifiedTime ? (path22, date3) => system.setModifiedTime(path22, date3) : noop;
-        host.deleteFile = system.deleteFile ? (path22) => system.deleteFile(path22) : noop;
+        host.getModifiedTime = system.getModifiedTime ? (path23) => system.getModifiedTime(path23) : returnUndefined;
+        host.setModifiedTime = system.setModifiedTime ? (path23, date3) => system.setModifiedTime(path23, date3) : noop;
+        host.deleteFile = system.deleteFile ? (path23) => system.deleteFile(path23) : noop;
         host.reportDiagnostic = reportDiagnostic || createDiagnosticReporter(system);
         host.reportSolutionBuilderStatus = reportSolutionBuilderStatus || createBuilderStatusReporter(system);
         host.now = maybeBind(system, system.now);
@@ -161222,8 +161222,8 @@ ${lanes.join("\n")}
       }
       function toResolvedConfigFilePath(state, fileName) {
         const { resolvedConfigFilePaths } = state;
-        const path22 = resolvedConfigFilePaths.get(fileName);
-        if (path22 !== void 0) return path22;
+        const path23 = resolvedConfigFilePaths.get(fileName);
+        if (path23 !== void 0) return path23;
         const resolvedPath = toPath2(state, fileName);
         resolvedConfigFilePaths.set(fileName, resolvedPath);
         return resolvedPath;
@@ -161611,7 +161611,7 @@ ${lanes.join("\n")}
             void 0,
             (name, text, writeByteOrderMark, onError, sourceFiles, data) => {
               var _a22;
-              const path22 = toPath2(state, name);
+              const path23 = toPath2(state, name);
               emittedOutputs.set(toPath2(state, name), name);
               if (data == null ? void 0 : data.buildInfo) {
                 now || (now = getCurrentTime(state.host));
@@ -161641,7 +161641,7 @@ ${lanes.join("\n")}
               );
               if (data == null ? void 0 : data.differsOnlyInMap) state.host.setModifiedTime(name, modifiedTime);
               else if (!isIncremental && state.watch) {
-                (outputTimeStampMap || (outputTimeStampMap = getOutputTimeStampMap(state, projectPath))).set(path22, now || (now = getCurrentTime(state.host)));
+                (outputTimeStampMap || (outputTimeStampMap = getOutputTimeStampMap(state, projectPath))).set(path23, now || (now = getCurrentTime(state.host)));
               }
             },
             cancellationToken,
@@ -161825,8 +161825,8 @@ ${lanes.join("\n")}
         return !!value.watcher;
       }
       function getModifiedTime2(state, fileName) {
-        const path22 = toPath2(state, fileName);
-        const existing = state.filesWatched.get(path22);
+        const path23 = toPath2(state, fileName);
+        const existing = state.filesWatched.get(path23);
         if (state.watch && !!existing) {
           if (!isFileWatcherWithModifiedTime(existing)) return existing;
           if (existing.modifiedTime) return existing.modifiedTime;
@@ -161834,20 +161834,20 @@ ${lanes.join("\n")}
         const result = getModifiedTime(state.host, fileName);
         if (state.watch) {
           if (existing) existing.modifiedTime = result;
-          else state.filesWatched.set(path22, result);
+          else state.filesWatched.set(path23, result);
         }
         return result;
       }
       function watchFile(state, file, callback, pollingInterval, options, watchType, project) {
-        const path22 = toPath2(state, file);
-        const existing = state.filesWatched.get(path22);
+        const path23 = toPath2(state, file);
+        const existing = state.filesWatched.get(path23);
         if (existing && isFileWatcherWithModifiedTime(existing)) {
           existing.callbacks.push(callback);
         } else {
           const watcher = state.watchFile(
             file,
             (fileName, eventKind, modifiedTime) => {
-              const existing2 = Debug.checkDefined(state.filesWatched.get(path22));
+              const existing2 = Debug.checkDefined(state.filesWatched.get(path23));
               Debug.assert(isFileWatcherWithModifiedTime(existing2));
               existing2.modifiedTime = modifiedTime;
               existing2.callbacks.forEach((cb) => cb(fileName, eventKind, modifiedTime));
@@ -161857,14 +161857,14 @@ ${lanes.join("\n")}
             watchType,
             project
           );
-          state.filesWatched.set(path22, { callbacks: [callback], watcher, modifiedTime: existing });
+          state.filesWatched.set(path23, { callbacks: [callback], watcher, modifiedTime: existing });
         }
         return {
           close: () => {
-            const existing2 = Debug.checkDefined(state.filesWatched.get(path22));
+            const existing2 = Debug.checkDefined(state.filesWatched.get(path23));
             Debug.assert(isFileWatcherWithModifiedTime(existing2));
             if (existing2.callbacks.length === 1) {
-              state.filesWatched.delete(path22);
+              state.filesWatched.delete(path23);
               closeFileWatcherOf(existing2);
             } else {
               unorderedRemoveItem(existing2.callbacks, callback);
@@ -161879,19 +161879,19 @@ ${lanes.join("\n")}
         return result;
       }
       function getBuildInfoCacheEntry(state, buildInfoPath, resolvedConfigPath) {
-        const path22 = toPath2(state, buildInfoPath);
+        const path23 = toPath2(state, buildInfoPath);
         const existing = state.buildInfoCache.get(resolvedConfigPath);
-        return (existing == null ? void 0 : existing.path) === path22 ? existing : void 0;
+        return (existing == null ? void 0 : existing.path) === path23 ? existing : void 0;
       }
       function getBuildInfo3(state, buildInfoPath, resolvedConfigPath, modifiedTime) {
-        const path22 = toPath2(state, buildInfoPath);
+        const path23 = toPath2(state, buildInfoPath);
         const existing = state.buildInfoCache.get(resolvedConfigPath);
-        if (existing !== void 0 && existing.path === path22) {
+        if (existing !== void 0 && existing.path === path23) {
           return existing.buildInfo || void 0;
         }
         const value = state.readFileWithCache(buildInfoPath);
         const buildInfo = value ? getBuildInfo(buildInfoPath, value) : void 0;
-        state.buildInfoCache.set(resolvedConfigPath, { path: path22, buildInfo: buildInfo || false, modifiedTime: modifiedTime || missingFileModifiedTime });
+        state.buildInfoCache.set(resolvedConfigPath, { path: path23, buildInfo: buildInfo || false, modifiedTime: modifiedTime || missingFileModifiedTime });
         return buildInfo;
       }
       function checkConfigFileUpToDateStatus(state, configFile, oldestOutputFileTime, oldestOutputFileName) {
@@ -162072,11 +162072,11 @@ ${lanes.join("\n")}
           const outputTimeStampMap = getOutputTimeStampMap(state, resolvedPath);
           for (const output of outputs) {
             if (output === buildInfoPath) continue;
-            const path22 = toPath2(state, output);
-            let outputTime = outputTimeStampMap == null ? void 0 : outputTimeStampMap.get(path22);
+            const path23 = toPath2(state, output);
+            let outputTime = outputTimeStampMap == null ? void 0 : outputTimeStampMap.get(path23);
             if (!outputTime) {
               outputTime = getModifiedTime(state.host, output);
-              outputTimeStampMap == null ? void 0 : outputTimeStampMap.set(path22, outputTime);
+              outputTimeStampMap == null ? void 0 : outputTimeStampMap.set(path23, outputTime);
             }
             if (outputTime === missingFileModifiedTime) {
               return {
@@ -162130,7 +162130,7 @@ ${lanes.join("\n")}
         const packageJsonLookups = state.lastCachedPackageJsonLookups.get(resolvedPath);
         const dependentPackageFileStatus = packageJsonLookups && forEachKey(
           packageJsonLookups,
-          (path22) => checkConfigFileUpToDateStatus(state, path22, oldestOutputFileTime, oldestOutputFileName)
+          (path23) => checkConfigFileUpToDateStatus(state, path23, oldestOutputFileTime, oldestOutputFileName)
         );
         if (dependentPackageFileStatus) return dependentPackageFileStatus;
         return {
@@ -162180,8 +162180,8 @@ ${lanes.join("\n")}
         if (!skipOutputs || outputs.length !== skipOutputs.size) {
           let reportVerbose = !!state.options.verbose;
           for (const file of outputs) {
-            const path22 = toPath2(state, file);
-            if (skipOutputs == null ? void 0 : skipOutputs.has(path22)) continue;
+            const path23 = toPath2(state, file);
+            if (skipOutputs == null ? void 0 : skipOutputs.has(path23)) continue;
             if (reportVerbose) {
               reportVerbose = false;
               reportStatus(state, verboseMessage, proj.options.configFilePath);
@@ -162189,8 +162189,8 @@ ${lanes.join("\n")}
             host.setModifiedTime(file, now || (now = getCurrentTime(state.host)));
             if (file === buildInfoPath) getBuildInfoCacheEntry(state, buildInfoPath, projectPath).modifiedTime = now;
             else if (outputTimeStampMap) {
-              outputTimeStampMap.set(path22, now);
-              modifiedOutputs.add(path22);
+              outputTimeStampMap.set(path23, now);
+              modifiedOutputs.add(path23);
             }
           }
         }
@@ -162618,8 +162618,8 @@ ${lanes.join("\n")}
           close: () => stopWatching(state)
         };
       }
-      function relName(state, path22) {
-        return convertToRelativePath(path22, state.compilerHost.getCurrentDirectory(), state.compilerHost.getCanonicalFileName);
+      function relName(state, path23) {
+        return convertToRelativePath(path23, state.compilerHost.getCurrentDirectory(), state.compilerHost.getCanonicalFileName);
       }
       function reportStatus(state, message, ...args) {
         state.host.reportSolutionBuilderStatus(createCompilerDiagnostic(message, ...args));
@@ -162838,13 +162838,13 @@ ${lanes.join("\n")}
         } else if (file.isDeclarationFile) {
           return "Definitions";
         }
-        const path22 = file.path;
-        if (fileExtensionIsOneOf(path22, supportedTSExtensionsFlat)) {
+        const path23 = file.path;
+        if (fileExtensionIsOneOf(path23, supportedTSExtensionsFlat)) {
           return "TypeScript";
-        } else if (fileExtensionIsOneOf(path22, supportedJSExtensionsFlat)) {
+        } else if (fileExtensionIsOneOf(path23, supportedJSExtensionsFlat)) {
           return "JavaScript";
         } else if (fileExtensionIs(
-          path22,
+          path23,
           ".json"
           /* Json */
         )) {
@@ -163456,7 +163456,7 @@ ${lanes.join("\n")}
             );
           }
         }
-        const commandLine = parseCommandLine(commandLineArgs, (path22) => system.readFile(path22));
+        const commandLine = parseCommandLine(commandLineArgs, (path23) => system.readFile(path23));
         if (commandLine.options.generateCpuProfile && system.enableCPUProfiler) {
           system.enableCPUProfiler(commandLine.options.generateCpuProfile, () => executeCommandLineWorker(
             system,
@@ -165332,12 +165332,12 @@ ${lanes.join("\n")}
         return nodeCoreModules.has(moduleName) ? "node" : moduleName;
       }
       function loadSafeList(host, safeListPath) {
-        const result = readConfigFile(safeListPath, (path22) => host.readFile(path22));
+        const result = readConfigFile(safeListPath, (path23) => host.readFile(path23));
         return new Map(Object.entries(result.config));
       }
       function loadTypesMap(host, typesMapPath) {
         var _a3;
-        const result = readConfigFile(typesMapPath, (path22) => host.readFile(path22));
+        const result = readConfigFile(typesMapPath, (path23) => host.readFile(path23));
         if ((_a3 = result.config) == null ? void 0 : _a3.simpleMap) {
           return new Map(Object.entries(result.config.simpleMap));
         }
@@ -165349,9 +165349,9 @@ ${lanes.join("\n")}
         }
         const inferredTypings = /* @__PURE__ */ new Map();
         fileNames = mapDefined(fileNames, (fileName) => {
-          const path22 = normalizePath(fileName);
-          if (hasJSFileExtension(path22)) {
-            return path22;
+          const path23 = normalizePath(fileName);
+          if (hasJSFileExtension(path23)) {
+            return path23;
           }
         });
         const filesToWatch = [];
@@ -165413,7 +165413,7 @@ ${lanes.join("\n")}
           let manifestTypingNames;
           if (host.fileExists(manifestPath)) {
             filesToWatch2.push(manifestPath);
-            manifest = readConfigFile(manifestPath, (path22) => host.readFile(path22)).config;
+            manifest = readConfigFile(manifestPath, (path23) => host.readFile(path23)).config;
             manifestTypingNames = flatMap([manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies, manifest.peerDependencies], getOwnKeys);
             addInferredTypings(manifestTypingNames, `Typing names in '${manifestPath}' dependencies`);
           }
@@ -165447,7 +165447,7 @@ ${lanes.join("\n")}
           if (log) log(`Searching for typing names in ${packagesFolderPath}; all files: ${JSON.stringify(dependencyManifestNames)}`);
           for (const manifestPath2 of dependencyManifestNames) {
             const normalizedFileName = normalizePath(manifestPath2);
-            const result2 = readConfigFile(normalizedFileName, (path22) => host.readFile(path22));
+            const result2 = readConfigFile(normalizedFileName, (path23) => host.readFile(path23));
             const manifest2 = result2.config;
             if (!manifest2.name) {
               continue;
@@ -168227,14 +168227,14 @@ ${lanes.join("\n")}
       function tryGetDirectories(host, directoryName) {
         return tryIOAndConsumeErrors(host, host.getDirectories, directoryName) || [];
       }
-      function tryReadDirectory(host, path22, extensions, exclude, include) {
-        return tryIOAndConsumeErrors(host, host.readDirectory, path22, extensions, exclude, include) || emptyArray;
+      function tryReadDirectory(host, path23, extensions, exclude, include) {
+        return tryIOAndConsumeErrors(host, host.readDirectory, path23, extensions, exclude, include) || emptyArray;
       }
-      function tryFileExists(host, path22) {
-        return tryIOAndConsumeErrors(host, host.fileExists, path22);
+      function tryFileExists(host, path23) {
+        return tryIOAndConsumeErrors(host, host.fileExists, path23);
       }
-      function tryDirectoryExists(host, path22) {
-        return tryAndIgnoreErrors(() => directoryProbablyExists(path22, host)) || false;
+      function tryDirectoryExists(host, path23) {
+        return tryAndIgnoreErrors(() => directoryProbablyExists(path23, host)) || false;
       }
       function tryAndIgnoreErrors(cb) {
         try {
@@ -169076,13 +169076,13 @@ ${lanes.join("\n")}
       function getIsExcluded(excludePatterns, host) {
         var _a3;
         const realpathsWithSymlinks = (_a3 = host.getSymlinkCache) == null ? void 0 : _a3.call(host).getSymlinkedDirectoriesByRealpath();
-        return ({ fileName, path: path22 }) => {
+        return ({ fileName, path: path23 }) => {
           if (excludePatterns.some((p) => p.test(fileName))) return true;
           if ((realpathsWithSymlinks == null ? void 0 : realpathsWithSymlinks.size) && pathContainsNodeModules(fileName)) {
             let dir = getDirectoryPath(fileName);
             return forEachAncestorDirectoryStoppingAtGlobalCache(
               host,
-              getDirectoryPath(path22),
+              getDirectoryPath(path23),
               (dirPath) => {
                 const symlinks = realpathsWithSymlinks.get(ensureTrailingDirectorySeparator(dirPath));
                 if (symlinks) {
@@ -170738,14 +170738,14 @@ ${lanes.join("\n")}
           return settingsOrHost;
         }
         function acquireDocument(fileName, compilationSettings, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
-          const path22 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path23 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(getCompilationSettings(compilationSettings));
-          return acquireDocumentWithKey(fileName, path22, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
+          return acquireDocumentWithKey(fileName, path23, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
         }
-        function acquireDocumentWithKey(fileName, path22, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
+        function acquireDocumentWithKey(fileName, path23, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
           return acquireOrUpdateDocument(
             fileName,
-            path22,
+            path23,
             compilationSettings,
             key,
             scriptSnapshot,
@@ -170757,14 +170757,14 @@ ${lanes.join("\n")}
           );
         }
         function updateDocument(fileName, compilationSettings, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
-          const path22 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path23 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(getCompilationSettings(compilationSettings));
-          return updateDocumentWithKey(fileName, path22, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
+          return updateDocumentWithKey(fileName, path23, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
         }
-        function updateDocumentWithKey(fileName, path22, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
+        function updateDocumentWithKey(fileName, path23, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
           return acquireOrUpdateDocument(
             fileName,
-            path22,
+            path23,
             getCompilationSettings(compilationSettings),
             key,
             scriptSnapshot,
@@ -170780,7 +170780,7 @@ ${lanes.join("\n")}
           Debug.assert(scriptKind === void 0 || !entry || entry.sourceFile.scriptKind === scriptKind, `Script kind should match provided ScriptKind:${scriptKind} and sourceFile.scriptKind: ${entry == null ? void 0 : entry.sourceFile.scriptKind}, !entry: ${!entry}`);
           return entry;
         }
-        function acquireOrUpdateDocument(fileName, path22, compilationSettingsOrHost, key, scriptSnapshot, version22, acquiring, scriptKind, languageVersionOrOptions) {
+        function acquireOrUpdateDocument(fileName, path23, compilationSettingsOrHost, key, scriptSnapshot, version22, acquiring, scriptKind, languageVersionOrOptions) {
           var _a3, _b, _c, _d;
           scriptKind = ensureScriptKind(fileName, scriptKind);
           const compilationSettings = getCompilationSettings(compilationSettingsOrHost);
@@ -170788,7 +170788,7 @@ ${lanes.join("\n")}
           const scriptTarget = scriptKind === 6 ? 100 : getEmitScriptTarget(compilationSettings);
           const sourceFileOptions = typeof languageVersionOrOptions === "object" ? languageVersionOrOptions : {
             languageVersion: scriptTarget,
-            impliedNodeFormat: host && getImpliedNodeFormatForFile(path22, (_d = (_c = (_b = (_a3 = host.getCompilerHost) == null ? void 0 : _a3.call(host)) == null ? void 0 : _b.getModuleResolutionCache) == null ? void 0 : _c.call(_b)) == null ? void 0 : _d.getPackageJsonInfoCache(), host, compilationSettings),
+            impliedNodeFormat: host && getImpliedNodeFormatForFile(path23, (_d = (_c = (_b = (_a3 = host.getCompilerHost) == null ? void 0 : _a3.call(host)) == null ? void 0 : _b.getModuleResolutionCache) == null ? void 0 : _c.call(_b)) == null ? void 0 : _d.getPackageJsonInfoCache(), host, compilationSettings),
             setExternalModuleIndicator: getSetExternalModuleIndicator(compilationSettings),
             jsDocParsingMode
           };
@@ -170801,15 +170801,15 @@ ${lanes.join("\n")}
             if (buckets.size > oldBucketCount) {
               tracing.instant(tracing.Phase.Session, "createdDocumentRegistryBucket", { configFilePath: compilationSettings.configFilePath, key: keyWithMode });
             }
-            const otherBucketKey = !isDeclarationFileName(path22) && forEachEntry(buckets, (bucket2, bucketKey) => bucketKey !== keyWithMode && bucket2.has(path22) && bucketKey);
+            const otherBucketKey = !isDeclarationFileName(path23) && forEachEntry(buckets, (bucket2, bucketKey) => bucketKey !== keyWithMode && bucket2.has(path23) && bucketKey);
             if (otherBucketKey) {
-              tracing.instant(tracing.Phase.Session, "documentRegistryBucketOverlap", { path: path22, key1: otherBucketKey, key2: keyWithMode });
+              tracing.instant(tracing.Phase.Session, "documentRegistryBucketOverlap", { path: path23, key1: otherBucketKey, key2: keyWithMode });
             }
           }
-          const bucketEntry = bucket.get(path22);
+          const bucketEntry = bucket.get(path23);
           let entry = bucketEntry && getDocumentRegistryEntry(bucketEntry, scriptKind);
           if (!entry && externalCache) {
-            const sourceFile = externalCache.getDocument(keyWithMode, path22);
+            const sourceFile = externalCache.getDocument(keyWithMode, path23);
             if (sourceFile && sourceFile.scriptKind === scriptKind && sourceFile.text === getSnapshotText(scriptSnapshot)) {
               Debug.assert(acquiring);
               entry = {
@@ -170830,7 +170830,7 @@ ${lanes.join("\n")}
               scriptKind
             );
             if (externalCache) {
-              externalCache.setDocument(keyWithMode, path22, sourceFile);
+              externalCache.setDocument(keyWithMode, path23, sourceFile);
             }
             entry = {
               sourceFile,
@@ -170841,7 +170841,7 @@ ${lanes.join("\n")}
             if (entry.sourceFile.version !== version22) {
               entry.sourceFile = updateLanguageServiceSourceFile(entry.sourceFile, scriptSnapshot, version22, scriptSnapshot.getChangeRange(entry.sourceFile.scriptSnapshot));
               if (externalCache) {
-                externalCache.setDocument(keyWithMode, path22, entry.sourceFile);
+                externalCache.setDocument(keyWithMode, path23, entry.sourceFile);
               }
             }
             if (acquiring) {
@@ -170852,35 +170852,35 @@ ${lanes.join("\n")}
           return entry.sourceFile;
           function setBucketEntry() {
             if (!bucketEntry) {
-              bucket.set(path22, entry);
+              bucket.set(path23, entry);
             } else if (isDocumentRegistryEntry(bucketEntry)) {
               const scriptKindMap = /* @__PURE__ */ new Map();
               scriptKindMap.set(bucketEntry.sourceFile.scriptKind, bucketEntry);
               scriptKindMap.set(scriptKind, entry);
-              bucket.set(path22, scriptKindMap);
+              bucket.set(path23, scriptKindMap);
             } else {
               bucketEntry.set(scriptKind, entry);
             }
           }
         }
         function releaseDocument(fileName, compilationSettings, scriptKind, impliedNodeFormat) {
-          const path22 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path23 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(compilationSettings);
-          return releaseDocumentWithKey(path22, key, scriptKind, impliedNodeFormat);
+          return releaseDocumentWithKey(path23, key, scriptKind, impliedNodeFormat);
         }
-        function releaseDocumentWithKey(path22, key, scriptKind, impliedNodeFormat) {
+        function releaseDocumentWithKey(path23, key, scriptKind, impliedNodeFormat) {
           const bucket = Debug.checkDefined(buckets.get(getDocumentRegistryBucketKeyWithMode(key, impliedNodeFormat)));
-          const bucketEntry = bucket.get(path22);
+          const bucketEntry = bucket.get(path23);
           const entry = getDocumentRegistryEntry(bucketEntry, scriptKind);
           entry.languageServiceRefCount--;
           Debug.assert(entry.languageServiceRefCount >= 0);
           if (entry.languageServiceRefCount === 0) {
             if (isDocumentRegistryEntry(bucketEntry)) {
-              bucket.delete(path22);
+              bucket.delete(path23);
             } else {
               bucketEntry.delete(scriptKind);
               if (bucketEntry.size === 1) {
-                bucket.set(path22, firstDefinedIterator(bucketEntry.values(), identity));
+                bucket.set(path23, firstDefinedIterator(bucketEntry.values(), identity));
               }
             }
           }
@@ -170916,10 +170916,10 @@ ${lanes.join("\n")}
       }
       function getPathUpdater(oldFileOrDirPath, newFileOrDirPath, getCanonicalFileName, sourceMapper) {
         const canonicalOldPath = getCanonicalFileName(oldFileOrDirPath);
-        return (path22) => {
-          const originalPath = sourceMapper && sourceMapper.tryGetSourcePosition({ fileName: path22, pos: 0 });
-          const updatedPath = getUpdatedPath(originalPath ? originalPath.fileName : path22);
-          return originalPath ? updatedPath === void 0 ? void 0 : makeCorrespondingRelativeChange(originalPath.fileName, updatedPath, path22, getCanonicalFileName) : updatedPath;
+        return (path23) => {
+          const originalPath = sourceMapper && sourceMapper.tryGetSourcePosition({ fileName: path23, pos: 0 });
+          const updatedPath = getUpdatedPath(originalPath ? originalPath.fileName : path23);
+          return originalPath ? updatedPath === void 0 ? void 0 : makeCorrespondingRelativeChange(originalPath.fileName, updatedPath, path23, getCanonicalFileName) : updatedPath;
         };
         function getUpdatedPath(pathToUpdate) {
           if (getCanonicalFileName(pathToUpdate) === canonicalOldPath) return newFileOrDirPath;
@@ -170995,10 +170995,10 @@ ${lanes.join("\n")}
           }
           return false;
         }
-        function relativePath(path22) {
+        function relativePath(path23) {
           return getRelativePathFromDirectory(
             configDir,
-            path22,
+            path23,
             /*ignoreCase*/
             !useCaseSensitiveFileNames2
           );
@@ -171806,8 +171806,8 @@ ${lanes.join("\n")}
           return toPath(fileName, currentDirectory, getCanonicalFileName);
         }
         function getDocumentPositionMapper2(generatedFileName, sourceFileName) {
-          const path22 = toPath3(generatedFileName);
-          const value = documentPositionMappers.get(path22);
+          const path23 = toPath3(generatedFileName);
+          const value = documentPositionMappers.get(path23);
           if (value) return value;
           let mapper;
           if (host.getDocumentPositionMapper) {
@@ -171821,7 +171821,7 @@ ${lanes.join("\n")}
               (f) => !host.fileExists || host.fileExists(f) ? host.readFile(f) : void 0
             );
           }
-          documentPositionMappers.set(path22, mapper || identitySourceMapConsumer);
+          documentPositionMappers.set(path23, mapper || identitySourceMapConsumer);
           return mapper || identitySourceMapConsumer;
         }
         function tryGetSourcePosition(info) {
@@ -171849,21 +171849,21 @@ ${lanes.join("\n")}
         function getSourceFile(fileName) {
           const program = host.getProgram();
           if (!program) return void 0;
-          const path22 = toPath3(fileName);
-          const file = program.getSourceFileByPath(path22);
-          return file && file.resolvedPath === path22 ? file : void 0;
+          const path23 = toPath3(fileName);
+          const file = program.getSourceFileByPath(path23);
+          return file && file.resolvedPath === path23 ? file : void 0;
         }
         function getOrCreateSourceFileLike(fileName) {
-          const path22 = toPath3(fileName);
-          const fileFromCache = sourceFileLike.get(path22);
+          const path23 = toPath3(fileName);
+          const fileFromCache = sourceFileLike.get(path23);
           if (fileFromCache !== void 0) return fileFromCache ? fileFromCache : void 0;
           if (!host.readFile || host.fileExists && !host.fileExists(fileName)) {
-            sourceFileLike.set(path22, false);
+            sourceFileLike.set(path23, false);
             return void 0;
           }
           const text = host.readFile(fileName);
           const file = text ? createSourceFileLike(text) : false;
-          sourceFileLike.set(path22, file);
+          sourceFileLike.set(path23, file);
           return file ? file : void 0;
         }
         function getSourceFileLike(fileName) {
@@ -179949,12 +179949,12 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             directoryExists: (directoryName) => {
               return directoryProbablyExists(directoryName, host);
             },
-            getDirectories: (path22) => {
-              return host.getDirectories ? host.getDirectories(path22) : [];
+            getDirectories: (path23) => {
+              return host.getDirectories ? host.getDirectories(path23) : [];
             },
-            readDirectory: (path22, extensions, exclude, include, depth) => {
+            readDirectory: (path23, extensions, exclude, include, depth) => {
               Debug.checkDefined(host.readDirectory, "'LanguageServiceHost.readDirectory' must be implemented to correctly process 'projectReferences'");
-              return host.readDirectory(path22, extensions, exclude, include, depth);
+              return host.readDirectory(path23, extensions, exclude, include, depth);
             },
             onReleaseOldSourceFile,
             onReleaseParsedCommandLine,
@@ -180017,11 +180017,11 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           program.getTypeChecker();
           return;
           function getParsedCommandLine(fileName) {
-            const path22 = toPath(fileName, currentDirectory, getCanonicalFileName);
-            const existing = parsedCommandLines == null ? void 0 : parsedCommandLines.get(path22);
+            const path23 = toPath(fileName, currentDirectory, getCanonicalFileName);
+            const existing = parsedCommandLines == null ? void 0 : parsedCommandLines.get(path23);
             if (existing !== void 0) return existing || void 0;
             const result = host.getParsedCommandLine ? host.getParsedCommandLine(fileName) : getParsedCommandLineOfConfigFileUsingSourceFile(fileName);
-            (parsedCommandLines || (parsedCommandLines = /* @__PURE__ */ new Map())).set(path22, result || false);
+            (parsedCommandLines || (parsedCommandLines = /* @__PURE__ */ new Map())).set(path23, result || false);
             return result;
           }
           function getParsedCommandLineOfConfigFileUsingSourceFile(configFileName) {
@@ -180063,7 +180063,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           function getOrCreateSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
             return getOrCreateSourceFileByPath(fileName, toPath(fileName, currentDirectory, getCanonicalFileName), languageVersionOrOptions, onError, shouldCreateNewSourceFile);
           }
-          function getOrCreateSourceFileByPath(fileName, path22, languageVersionOrOptions, _onError, shouldCreateNewSourceFile) {
+          function getOrCreateSourceFileByPath(fileName, path23, languageVersionOrOptions, _onError, shouldCreateNewSourceFile) {
             Debug.assert(compilerHost, "getOrCreateSourceFileByPath called after typical CompilerHost lifetime, check the callstack something with a reference to an old host.");
             const scriptSnapshot = host.getScriptSnapshot(fileName);
             if (!scriptSnapshot) {
@@ -180072,17 +180072,17 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             const scriptKind = getScriptKind(fileName, host);
             const scriptVersion = host.getScriptVersion(fileName);
             if (!shouldCreateNewSourceFile) {
-              const oldSourceFile = program && program.getSourceFileByPath(path22);
+              const oldSourceFile = program && program.getSourceFileByPath(path23);
               if (oldSourceFile) {
                 if (scriptKind === oldSourceFile.scriptKind || releasedScriptKinds.has(oldSourceFile.resolvedPath)) {
-                  return documentRegistry.updateDocumentWithKey(fileName, path22, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
+                  return documentRegistry.updateDocumentWithKey(fileName, path23, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
                 } else {
                   documentRegistry.releaseDocumentWithKey(oldSourceFile.resolvedPath, documentRegistry.getKeyForCompilationSettings(program.getCompilerOptions()), oldSourceFile.scriptKind, oldSourceFile.impliedNodeFormat);
                   releasedScriptKinds.add(oldSourceFile.resolvedPath);
                 }
               }
             }
-            return documentRegistry.acquireDocumentWithKey(fileName, path22, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
+            return documentRegistry.acquireDocumentWithKey(fileName, path23, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
           }
         }
         function getProgram() {
@@ -180688,7 +180688,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           return isArray(action) ? Promise.all(action.map((a) => applySingleCodeActionCommand(a))) : applySingleCodeActionCommand(action);
         }
         function applySingleCodeActionCommand(action) {
-          const getPath = (path22) => toPath(path22, currentDirectory, getCanonicalFileName);
+          const getPath = (path23) => toPath(path23, currentDirectory, getCanonicalFileName);
           Debug.assertEqual(action.type, "install package");
           return host.installPackage ? host.installPackage({ fileName: getPath(action.file), packageName: action.packageName }) : Promise.reject("Host does not implement `installPackage`");
         }
@@ -181032,8 +181032,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           function isLetterOrDigit(char) {
             return char >= 97 && char <= 122 || char >= 65 && char <= 90 || char >= 48 && char <= 57;
           }
-          function isNodeModulesFile(path22) {
-            return path22.includes("/node_modules/");
+          function isNodeModulesFile(path23) {
+            return path23.includes("/node_modules/");
           }
         }
         function getRenameInfo2(fileName, position, preferences) {
@@ -194667,11 +194667,11 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           }
         });
       }
-      function generateJSDocParamTagsForDestructuring(path22, pattern, initializer3, dotDotDotToken, isJs, isSnippet, checker, options, preferences) {
+      function generateJSDocParamTagsForDestructuring(path23, pattern, initializer3, dotDotDotToken, isJs, isSnippet, checker, options, preferences) {
         if (!isJs) {
           return [
             getJSDocParamAnnotation(
-              path22,
+              path23,
               initializer3,
               dotDotDotToken,
               isJs,
@@ -194685,13 +194685,13 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             )
           ];
         }
-        return patternWorker(path22, pattern, initializer3, dotDotDotToken, { tabstop: 1 });
-        function patternWorker(path23, pattern2, initializer22, dotDotDotToken2, counter) {
+        return patternWorker(path23, pattern, initializer3, dotDotDotToken, { tabstop: 1 });
+        function patternWorker(path24, pattern2, initializer22, dotDotDotToken2, counter) {
           if (isObjectBindingPattern(pattern2) && !dotDotDotToken2) {
             const oldTabstop = counter.tabstop;
             const childCounter = { tabstop: oldTabstop };
             const rootParam = getJSDocParamAnnotation(
-              path23,
+              path24,
               initializer22,
               dotDotDotToken2,
               isJs,
@@ -194705,7 +194705,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             );
             let childTags = [];
             for (const element of pattern2.elements) {
-              const elementTags = elementWorker(path23, element, childCounter);
+              const elementTags = elementWorker(path24, element, childCounter);
               if (!elementTags) {
                 childTags = void 0;
                 break;
@@ -194720,7 +194720,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           }
           return [
             getJSDocParamAnnotation(
-              path23,
+              path24,
               initializer22,
               dotDotDotToken2,
               isJs,
@@ -194734,13 +194734,13 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             )
           ];
         }
-        function elementWorker(path23, element, counter) {
+        function elementWorker(path24, element, counter) {
           if (!element.propertyName && isIdentifier(element.name) || isIdentifier(element.name)) {
             const propertyName = element.propertyName ? tryGetTextOfPropertyName(element.propertyName) : element.name.text;
             if (!propertyName) {
               return void 0;
             }
-            const paramName = `${path23}.${propertyName}`;
+            const paramName = `${path24}.${propertyName}`;
             return [
               getJSDocParamAnnotation(
                 paramName,
@@ -194758,7 +194758,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             ];
           } else if (element.propertyName) {
             const propertyName = tryGetTextOfPropertyName(element.propertyName);
-            return propertyName && patternWorker(`${path23}.${propertyName}`, element.name, element.initializer, element.dotDotDotToken, counter);
+            return propertyName && patternWorker(`${path24}.${propertyName}`, element.name, element.initializer, element.dotDotDotToken, counter);
           }
           return void 0;
         }
@@ -199308,21 +199308,21 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
       function getFragmentDirectory(fragment) {
         return containsSlash(fragment) ? hasTrailingDirectorySeparator(fragment) ? fragment : getDirectoryPath(fragment) : void 0;
       }
-      function getCompletionsForPathMapping(path22, patterns, fragment, packageDirectory, extensionOptions, isExports, isImports, program, host, moduleSpecifierResolutionHost) {
-        const parsedPath = tryParsePattern(path22);
+      function getCompletionsForPathMapping(path23, patterns, fragment, packageDirectory, extensionOptions, isExports, isImports, program, host, moduleSpecifierResolutionHost) {
+        const parsedPath = tryParsePattern(path23);
         if (!parsedPath) {
           return emptyArray;
         }
         if (typeof parsedPath === "string") {
           return justPathMappingName(
-            path22,
+            path23,
             "script"
             /* scriptElement */
           );
         }
         const remainingFragment = tryRemovePrefix(fragment, parsedPath.prefix);
         if (remainingFragment === void 0) {
-          const starIsFullPathComponent = endsWith(path22, "/*");
+          const starIsFullPathComponent = endsWith(path23, "/*");
           return starIsFullPathComponent ? justPathMappingName(
             parsedPath.prefix,
             "directory"
@@ -199408,9 +199408,9 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         function getDirectoryMatches(directoryName) {
           return mapDefined(tryGetDirectories(host, directoryName), (dir) => dir === "node_modules" ? void 0 : directoryResult(dir));
         }
-        function trimPrefixAndSuffix(path22, prefix2) {
+        function trimPrefixAndSuffix(path23, prefix2) {
           return firstDefined(matchingSuffixes, (suffix) => {
-            const inner = withoutStartAndEnd(normalizePath(path22), prefix2, suffix);
+            const inner = withoutStartAndEnd(normalizePath(path23), prefix2, suffix);
             return inner === void 0 ? void 0 : removeLeadingDirectorySeparator(inner);
           });
         }
@@ -199418,8 +199418,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
       function withoutStartAndEnd(s, start, end) {
         return startsWith(s, start) && endsWith(s, end) ? s.slice(start.length, s.length - end.length) : void 0;
       }
-      function removeLeadingDirectorySeparator(path22) {
-        return path22[0] === directorySeparator ? path22.slice(1) : path22;
+      function removeLeadingDirectorySeparator(path23) {
+        return path23[0] === directorySeparator ? path23.slice(1) : path23;
       }
       function getAmbientModuleCompletions(fragment, fragmentDirectory, checker) {
         const ambientModules = checker.getAmbientModules().map((sym) => stripQuotes(sym.name));
@@ -199534,10 +199534,10 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           /* ESNext */
         ) ? void 0 : createTextSpan(textStart + offset, length2);
       }
-      function isPathRelativeToScript(path22) {
-        if (path22 && path22.length >= 2 && path22.charCodeAt(0) === 46) {
-          const slashIndex = path22.length >= 3 && path22.charCodeAt(1) === 46 ? 2 : 1;
-          const slashCharCode = path22.charCodeAt(slashIndex);
+      function isPathRelativeToScript(path23) {
+        if (path23 && path23.length >= 2 && path23.charCodeAt(0) === 46) {
+          const slashIndex = path23.length >= 3 && path23.charCodeAt(1) === 46 ? 2 : 1;
+          const slashCharCode = path23.charCodeAt(slashIndex);
           return slashCharCode === 47 || slashCharCode === 92;
         }
         return false;
@@ -215508,17 +215508,17 @@ ${options.prefix}` : "\n" : options.prefix
       function createNormalizedPathMap() {
         const map2 = /* @__PURE__ */ new Map();
         return {
-          get(path22) {
-            return map2.get(path22);
+          get(path23) {
+            return map2.get(path23);
           },
-          set(path22, value) {
-            map2.set(path22, value);
+          set(path23, value) {
+            map2.set(path23, value);
           },
-          contains(path22) {
-            return map2.has(path22);
+          contains(path23) {
+            return map2.has(path23);
           },
-          remove(path22) {
-            map2.delete(path22);
+          remove(path23) {
+            map2.delete(path23);
           }
         };
       }
@@ -216031,12 +216031,12 @@ ${options.prefix}` : "\n" : options.prefix
         return fileName[0] === "^" || (fileName.includes("walkThroughSnippet:/") || fileName.includes("untitled:/")) && getBaseFileName(fileName)[0] === "^" || fileName.includes(":^") && !fileName.includes(directorySeparator);
       }
       var ScriptInfo = class {
-        constructor(host, fileName, scriptKind, hasMixedContent, path22, initialVersion) {
+        constructor(host, fileName, scriptKind, hasMixedContent, path23, initialVersion) {
           this.host = host;
           this.fileName = fileName;
           this.scriptKind = scriptKind;
           this.hasMixedContent = hasMixedContent;
-          this.path = path22;
+          this.path = path23;
           this.containingProjects = [];
           this.isDynamic = isDynamicFileName(fileName);
           this.textStorage = new TextStorage(host, this, initialVersion);
@@ -216671,8 +216671,8 @@ ${options.prefix}` : "\n" : options.prefix
         useCaseSensitiveFileNames() {
           return this.projectService.host.useCaseSensitiveFileNames;
         }
-        readDirectory(path22, extensions, exclude, include, depth) {
-          return this.directoryStructureHost.readDirectory(path22, extensions, exclude, include, depth);
+        readDirectory(path23, extensions, exclude, include, depth) {
+          return this.directoryStructureHost.readDirectory(path23, extensions, exclude, include, depth);
         }
         readFile(fileName) {
           return this.projectService.host.readFile(fileName);
@@ -216681,8 +216681,8 @@ ${options.prefix}` : "\n" : options.prefix
           return this.projectService.host.writeFile(fileName, content);
         }
         fileExists(file) {
-          const path22 = this.toPath(file);
-          return !!this.projectService.getScriptInfoForPath(path22) || !this.isWatchedMissingFile(path22) && this.directoryStructureHost.fileExists(file);
+          const path23 = this.toPath(file);
+          return !!this.projectService.getScriptInfoForPath(path23) || !this.isWatchedMissingFile(path23) && this.directoryStructureHost.fileExists(file);
         }
         /** @internal */
         resolveModuleNameLiterals(moduleLiterals, containingFile, redirectedReference, options, containingSourceFile, reusedNames) {
@@ -216707,11 +216707,11 @@ ${options.prefix}` : "\n" : options.prefix
         resolveLibrary(libraryName, resolveFrom, options, libFileName) {
           return this.resolutionCache.resolveLibrary(libraryName, resolveFrom, options, libFileName);
         }
-        directoryExists(path22) {
-          return this.directoryStructureHost.directoryExists(path22);
+        directoryExists(path23) {
+          return this.directoryStructureHost.directoryExists(path23);
         }
-        getDirectories(path22) {
-          return this.directoryStructureHost.getDirectories(path22);
+        getDirectories(path23) {
+          return this.directoryStructureHost.getDirectories(path23);
         }
         /** @internal */
         getCachedDirectoryStructureHost() {
@@ -216974,16 +216974,16 @@ ${options.prefix}` : "\n" : options.prefix
             }
           }));
         }
-        getSourceFile(path22) {
+        getSourceFile(path23) {
           if (!this.program) {
             return void 0;
           }
-          return this.program.getSourceFileByPath(path22);
+          return this.program.getSourceFileByPath(path23);
         }
         /** @internal */
-        getSourceFileOrConfigFile(path22) {
+        getSourceFileOrConfigFile(path23) {
           const options = this.program.getCompilerOptions();
-          return path22 === options.configFilePath ? options.configFile : this.getSourceFile(path22);
+          return path23 === options.configFilePath ? options.configFile : this.getSourceFile(path23);
         }
         close() {
           var _a3;
@@ -217160,8 +217160,8 @@ ${options.prefix}` : "\n" : options.prefix
         }
         // add a root file that doesnt exist on host
         addMissingFileRoot(fileName) {
-          const path22 = this.projectService.toPath(fileName);
-          this.rootFilesMap.set(path22, { fileName });
+          const path23 = this.projectService.toPath(fileName);
+          this.rootFilesMap.set(path23, { fileName });
           this.markAsDirty();
         }
         removeFile(info, fileExists, detachFromProject) {
@@ -217327,22 +217327,22 @@ ${options.prefix}` : "\n" : options.prefix
           const toRemove = new Map(this.typingWatchers);
           if (!this.typingWatchers) this.typingWatchers = /* @__PURE__ */ new Map();
           this.typingWatchers.isInvoked = false;
-          const createProjectWatcher = (path22, typingsWatcherType) => {
-            const canonicalPath = this.toPath(path22);
+          const createProjectWatcher = (path23, typingsWatcherType) => {
+            const canonicalPath = this.toPath(path23);
             toRemove.delete(canonicalPath);
             if (!this.typingWatchers.has(canonicalPath)) {
               const watchType = typingsWatcherType === "FileWatcher" ? WatchType.TypingInstallerLocationFile : WatchType.TypingInstallerLocationDirectory;
               this.typingWatchers.set(
                 canonicalPath,
                 canWatchDirectoryOrFilePath(canonicalPath) ? typingsWatcherType === "FileWatcher" ? this.projectService.watchFactory.watchFile(
-                  path22,
+                  path23,
                   () => !this.typingWatchers.isInvoked ? this.onTypingInstallerWatchInvoke() : this.writeLog(`TypingWatchers already invoked`),
                   2e3,
                   this.projectService.getWatchOptions(this),
                   watchType,
                   this
                 ) : this.projectService.watchFactory.watchDirectory(
-                  path22,
+                  path23,
                   (f) => {
                     if (this.typingWatchers.isInvoked) return this.writeLog(`TypingWatchers already invoked`);
                     if (!fileExtensionIs(
@@ -217357,7 +217357,7 @@ ${options.prefix}` : "\n" : options.prefix
                   this.projectService.getWatchOptions(this),
                   watchType,
                   this
-                ) : (this.writeLog(`Skipping watcher creation at ${path22}:: ${getDetailWatchInfo(watchType, this)}`), noopFileWatcher)
+                ) : (this.writeLog(`Skipping watcher creation at ${path23}:: ${getDetailWatchInfo(watchType, this)}`), noopFileWatcher)
               );
             }
           };
@@ -217402,9 +217402,9 @@ ${options.prefix}` : "\n" : options.prefix
               /* DirectoryWatcher */
             );
           }
-          toRemove.forEach((watch2, path22) => {
+          toRemove.forEach((watch2, path23) => {
             watch2.close();
-            this.typingWatchers.delete(path22);
+            this.typingWatchers.delete(path23);
           });
         }
         /** @internal */
@@ -217438,9 +217438,9 @@ ${options.prefix}` : "\n" : options.prefix
           let hasNewProgram = false;
           if (this.program && (!oldProgram || this.program !== oldProgram && this.program.structureIsReused !== 2)) {
             hasNewProgram = true;
-            this.rootFilesMap.forEach((value, path22) => {
+            this.rootFilesMap.forEach((value, path23) => {
               var _a22;
-              const file = this.program.getSourceFileByPath(path22);
+              const file = this.program.getSourceFileByPath(path23);
               const info = value.info;
               if (!file || ((_a22 = value.info) == null ? void 0 : _a22.path) === file.resolvedPath) return;
               value.info = this.projectService.getScriptInfo(file.fileName);
@@ -217596,8 +217596,8 @@ ${options.prefix}` : "\n" : options.prefix
           );
           return fileWatcher;
         }
-        isWatchedMissingFile(path22) {
-          return !!this.missingFilesMap && this.missingFilesMap.has(path22);
+        isWatchedMissingFile(path23) {
+          return !!this.missingFilesMap && this.missingFilesMap.has(path23);
         }
         /** @internal */
         addGeneratedFileWatch(generatedFile, sourceFile) {
@@ -217606,17 +217606,17 @@ ${options.prefix}` : "\n" : options.prefix
               this.generatedFilesMap = this.createGeneratedFileWatcher(generatedFile);
             }
           } else {
-            const path22 = this.toPath(sourceFile);
+            const path23 = this.toPath(sourceFile);
             if (this.generatedFilesMap) {
               if (isGeneratedFileWatcher(this.generatedFilesMap)) {
                 Debug.fail(`${this.projectName} Expected to not have --out watcher for generated file with options: ${JSON.stringify(this.compilerOptions)}`);
                 return;
               }
-              if (this.generatedFilesMap.has(path22)) return;
+              if (this.generatedFilesMap.has(path23)) return;
             } else {
               this.generatedFilesMap = /* @__PURE__ */ new Map();
             }
-            this.generatedFilesMap.set(path22, this.createGeneratedFileWatcher(generatedFile));
+            this.generatedFilesMap.set(path23, this.createGeneratedFileWatcher(generatedFile));
           }
         }
         createGeneratedFileWatcher(generatedFile) {
@@ -218016,7 +218016,7 @@ ${options.prefix}` : "\n" : options.prefix
         isDefaultProjectForOpenFiles() {
           return !!forEachEntry(
             this.projectService.openFiles,
-            (_projectRootPath, path22) => this.projectService.tryGetDefaultProjectForFile(this.projectService.getScriptInfoForPath(path22)) === this
+            (_projectRootPath, path23) => this.projectService.tryGetDefaultProjectForFile(this.projectService.getScriptInfoForPath(path23)) === this
           );
         }
         /** @internal */
@@ -219190,33 +219190,33 @@ ${options.prefix}` : "\n" : options.prefix
           getCurrentDirectory: () => service.host.getCurrentDirectory(),
           useCaseSensitiveFileNames: service.host.useCaseSensitiveFileNames
         };
-        function watchFile2(path22, callback) {
+        function watchFile2(path23, callback) {
           return getOrCreateFileWatcher(
             watchedFiles,
-            path22,
+            path23,
             callback,
-            (id2) => ({ eventName: CreateFileWatcherEvent, data: { id: id2, path: path22 } })
+            (id2) => ({ eventName: CreateFileWatcherEvent, data: { id: id2, path: path23 } })
           );
         }
-        function watchDirectory(path22, callback, recursive2) {
+        function watchDirectory(path23, callback, recursive2) {
           return getOrCreateFileWatcher(
             recursive2 ? watchedDirectoriesRecursive : watchedDirectories,
-            path22,
+            path23,
             callback,
             (id2) => ({
               eventName: CreateDirectoryWatcherEvent,
               data: {
                 id: id2,
-                path: path22,
+                path: path23,
                 recursive: !!recursive2,
                 // Special case node_modules as we watch it for changes to closed script infos as well
-                ignoreUpdate: !path22.endsWith("/node_modules") ? true : void 0
+                ignoreUpdate: !path23.endsWith("/node_modules") ? true : void 0
               }
             })
           );
         }
-        function getOrCreateFileWatcher({ pathToId, idToCallbacks }, path22, callback, event) {
-          const key = service.toPath(path22);
+        function getOrCreateFileWatcher({ pathToId, idToCallbacks }, path23, callback, event) {
+          const key = service.toPath(path23);
           let id2 = pathToId.get(key);
           if (!id2) pathToId.set(key, id2 = ids++);
           let callbacks = idToCallbacks.get(id2);
@@ -219385,13 +219385,13 @@ ${options.prefix}` : "\n" : options.prefix
           return getNormalizedAbsolutePath(fileName, this.host.getCurrentDirectory());
         }
         /** @internal */
-        setDocument(key, path22, sourceFile) {
-          const info = Debug.checkDefined(this.getScriptInfoForPath(path22));
+        setDocument(key, path23, sourceFile) {
+          const info = Debug.checkDefined(this.getScriptInfoForPath(path23));
           info.cacheSourceFile = { key, sourceFile };
         }
         /** @internal */
-        getDocument(key, path22) {
-          const info = this.getScriptInfoForPath(path22);
+        getDocument(key, path23) {
+          const info = this.getScriptInfoForPath(path23);
           return info && info.cacheSourceFile && info.cacheSourceFile.key === key ? info.cacheSourceFile.sourceFile : void 0;
         }
         /** @internal */
@@ -219513,7 +219513,7 @@ ${options.prefix}` : "\n" : options.prefix
           const event = {
             eventName: ProjectsUpdatedInBackgroundEvent,
             data: {
-              openFiles: arrayFrom(this.openFiles.keys(), (path22) => this.getScriptInfoForPath(path22).fileName)
+              openFiles: arrayFrom(this.openFiles.keys(), (path23) => this.getScriptInfoForPath(path23).fileName)
             }
           };
           this.eventHandler(event);
@@ -219735,11 +219735,11 @@ ${options.prefix}` : "\n" : options.prefix
         }
         delayUpdateSourceInfoProjects(sourceInfos) {
           if (sourceInfos) {
-            sourceInfos.forEach((_value, path22) => this.delayUpdateProjectsOfScriptInfoPath(path22));
+            sourceInfos.forEach((_value, path23) => this.delayUpdateProjectsOfScriptInfoPath(path23));
           }
         }
-        delayUpdateProjectsOfScriptInfoPath(path22) {
-          const info = this.getScriptInfoForPath(path22);
+        delayUpdateProjectsOfScriptInfoPath(path23) {
+          const info = this.getScriptInfoForPath(path23);
           if (info) {
             this.delayUpdateProjectGraphs(
               info.containingProjects,
@@ -219833,8 +219833,8 @@ ${options.prefix}` : "\n" : options.prefix
             const project = this.getConfiguredProjectByCanonicalConfigFilePath(projectCanonicalPath);
             if (!project) return;
             if (configuredProjectForConfig !== project && this.getHostPreferences().includeCompletionsForModuleExports) {
-              const path22 = this.toPath(configFileName);
-              if (find((_a3 = project.getCurrentProgram()) == null ? void 0 : _a3.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path22)) {
+              const path23 = this.toPath(configFileName);
+              if (find((_a3 = project.getCurrentProgram()) == null ? void 0 : _a3.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path23)) {
                 project.markAutoImportProviderAsDirty();
               }
             }
@@ -219878,21 +219878,21 @@ ${options.prefix}` : "\n" : options.prefix
               project.markAutoImportProviderAsDirty();
             } else {
               if (project.initialLoadPending) {
-                (_b = (_a3 = this.configFileExistenceInfoCache.get(projectCanonicalPath)) == null ? void 0 : _a3.openFilesImpactedByConfigFile) == null ? void 0 : _b.forEach((path23) => {
+                (_b = (_a3 = this.configFileExistenceInfoCache.get(projectCanonicalPath)) == null ? void 0 : _a3.openFilesImpactedByConfigFile) == null ? void 0 : _b.forEach((path24) => {
                   var _a22;
-                  if (!((_a22 = this.pendingOpenFileProjectUpdates) == null ? void 0 : _a22.has(path23))) {
+                  if (!((_a22 = this.pendingOpenFileProjectUpdates) == null ? void 0 : _a22.has(path24))) {
                     (this.pendingOpenFileProjectUpdates ?? (this.pendingOpenFileProjectUpdates = /* @__PURE__ */ new Map())).set(
-                      path23,
-                      this.configFileForOpenFiles.get(path23)
+                      path24,
+                      this.configFileForOpenFiles.get(path24)
                     );
                   }
                 });
                 return;
               }
-              const path22 = this.toPath(canonicalConfigFilePath);
-              project.resolutionCache.removeResolutionsFromProjectReferenceRedirects(path22);
+              const path23 = this.toPath(canonicalConfigFilePath);
+              project.resolutionCache.removeResolutionsFromProjectReferenceRedirects(path23);
               this.delayUpdateProjectGraph(project);
-              if (this.getHostPreferences().includeCompletionsForModuleExports && find((_c = project.getCurrentProgram()) == null ? void 0 : _c.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path22)) {
+              if (this.getHostPreferences().includeCompletionsForModuleExports && find((_c = project.getCurrentProgram()) == null ? void 0 : _c.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path23)) {
                 project.markAutoImportProviderAsDirty();
               }
             }
@@ -219917,20 +219917,20 @@ ${options.prefix}` : "\n" : options.prefix
             canonicalConfigFilePath,
             "Change in config file detected"
           );
-          this.openFiles.forEach((_projectRootPath, path22) => {
+          this.openFiles.forEach((_projectRootPath, path23) => {
             var _a3, _b;
-            const configFileForOpenFile = this.configFileForOpenFiles.get(path22);
-            if (!((_a3 = configFileExistenceInfo.openFilesImpactedByConfigFile) == null ? void 0 : _a3.has(path22))) return;
-            this.configFileForOpenFiles.delete(path22);
-            const info = this.getScriptInfoForPath(path22);
+            const configFileForOpenFile = this.configFileForOpenFiles.get(path23);
+            if (!((_a3 = configFileExistenceInfo.openFilesImpactedByConfigFile) == null ? void 0 : _a3.has(path23))) return;
+            this.configFileForOpenFiles.delete(path23);
+            const info = this.getScriptInfoForPath(path23);
             const newConfigFileNameForInfo = this.getConfigFileNameForFile(
               info,
               /*findFromCacheOnly*/
               false
             );
             if (!newConfigFileNameForInfo) return;
-            if (!((_b = this.pendingOpenFileProjectUpdates) == null ? void 0 : _b.has(path22))) {
-              (this.pendingOpenFileProjectUpdates ?? (this.pendingOpenFileProjectUpdates = /* @__PURE__ */ new Map())).set(path22, configFileForOpenFile);
+            if (!((_b = this.pendingOpenFileProjectUpdates) == null ? void 0 : _b.has(path23))) {
+              (this.pendingOpenFileProjectUpdates ?? (this.pendingOpenFileProjectUpdates = /* @__PURE__ */ new Map())).set(path23, configFileForOpenFile);
             }
           });
           this.delayEnsureProjectForOpenFiles();
@@ -220025,8 +220025,8 @@ ${options.prefix}` : "\n" : options.prefix
           return project;
         }
         assignOrphanScriptInfosToInferredProject() {
-          this.openFiles.forEach((projectRootPath, path22) => {
-            const info = this.getScriptInfoForPath(path22);
+          this.openFiles.forEach((projectRootPath, path23) => {
+            const info = this.getScriptInfoForPath(path23);
             if (info.isOrphan()) {
               this.assignOrphanScriptInfoToInferredProject(info, projectRootPath);
             }
@@ -220338,8 +220338,8 @@ ${options.prefix}` : "\n" : options.prefix
           this.configuredProjects.forEach(printProjectWithoutFileNames);
           this.inferredProjects.forEach(printProjectWithoutFileNames);
           this.logger.info("Open files: ");
-          this.openFiles.forEach((projectRootPath, path22) => {
-            const info = this.getScriptInfoForPath(path22);
+          this.openFiles.forEach((projectRootPath, path23) => {
+            const info = this.getScriptInfoForPath(path23);
             this.logger.info(`	FileName: ${info.fileName} ProjectRootPath: ${projectRootPath}`);
             this.logger.info(`		Projects: ${info.containingProjects.map((p) => p.getProjectName())}`);
           });
@@ -220665,12 +220665,12 @@ ${options.prefix}` : "\n" : options.prefix
             const newRootFile = propertyReader.getFileName(f);
             const fileName = toNormalizedPath(newRootFile);
             const isDynamic = isDynamicFileName(fileName);
-            let path22;
+            let path23;
             if (!isDynamic && !project.fileExists(newRootFile)) {
-              path22 = normalizedPathToPath(fileName, this.currentDirectory, this.toCanonicalFileName);
-              const existingValue = projectRootFilesMap.get(path22);
+              path23 = normalizedPathToPath(fileName, this.currentDirectory, this.toCanonicalFileName);
+              const existingValue = projectRootFilesMap.get(path23);
               if (existingValue) {
-                if (((_a3 = existingValue.info) == null ? void 0 : _a3.path) === path22) {
+                if (((_a3 = existingValue.info) == null ? void 0 : _a3.path) === path23) {
                   project.removeFile(
                     existingValue.info,
                     /*fileExists*/
@@ -220682,7 +220682,7 @@ ${options.prefix}` : "\n" : options.prefix
                 }
                 existingValue.fileName = fileName;
               } else {
-                projectRootFilesMap.set(path22, { fileName });
+                projectRootFilesMap.set(path23, { fileName });
               }
             } else {
               const scriptKind = propertyReader.getScriptKind(f, this.hostConfiguration.extraFileExtensions);
@@ -220696,8 +220696,8 @@ ${options.prefix}` : "\n" : options.prefix
                 /*deferredDeleteOk*/
                 false
               ));
-              path22 = scriptInfo.path;
-              const existingValue = projectRootFilesMap.get(path22);
+              path23 = scriptInfo.path;
+              const existingValue = projectRootFilesMap.get(path23);
               if (!existingValue || existingValue.info !== scriptInfo) {
                 project.addRoot(scriptInfo, fileName);
                 if (scriptInfo.isScriptOpen()) {
@@ -220707,11 +220707,11 @@ ${options.prefix}` : "\n" : options.prefix
                 existingValue.fileName = fileName;
               }
             }
-            newRootScriptInfoMap.set(path22, true);
+            newRootScriptInfoMap.set(path23, true);
           }
           if (projectRootFilesMap.size > newRootScriptInfoMap.size) {
-            projectRootFilesMap.forEach((value, path22) => {
-              if (!newRootScriptInfoMap.has(path22)) {
+            projectRootFilesMap.forEach((value, path23) => {
+              if (!newRootScriptInfoMap.has(path23)) {
                 if (value.info) {
                   project.removeFile(
                     value.info,
@@ -220720,7 +220720,7 @@ ${options.prefix}` : "\n" : options.prefix
                     true
                   );
                 } else {
-                  projectRootFilesMap.delete(path22);
+                  projectRootFilesMap.delete(path23);
                 }
               }
             });
@@ -220957,8 +220957,8 @@ ${options.prefix}` : "\n" : options.prefix
         }
         /** @internal */
         getScriptInfoOrConfig(uncheckedFileName) {
-          const path22 = toNormalizedPath(uncheckedFileName);
-          const info = this.getScriptInfoForNormalizedPath(path22);
+          const path23 = toNormalizedPath(uncheckedFileName);
+          const info = this.getScriptInfoForNormalizedPath(path23);
           if (info) return info;
           const configProject = this.configuredProjects.get(this.toPath(uncheckedFileName));
           return configProject && configProject.getCompilerOptions().configFile;
@@ -220970,7 +220970,7 @@ ${options.prefix}` : "\n" : options.prefix
               this.filenameToScriptInfo.entries(),
               (entry) => entry[1].deferredDelete ? void 0 : entry
             ),
-            ([path22, scriptInfo]) => ({ path: path22, fileName: scriptInfo.fileName })
+            ([path23, scriptInfo]) => ({ path: path23, fileName: scriptInfo.fileName })
           );
           this.logger.msg(
             `Could not find file ${JSON.stringify(fileName)}.
@@ -221002,7 +221002,7 @@ All files are: ${JSON.stringify(names)}`,
                   if (!projects) {
                     projects = createMultiMap();
                     projects.add(toAddInfo.path, project);
-                  } else if (!forEachEntry(projects, (projs, path22) => path22 === toAddInfo.path ? false : contains(projs, project))) {
+                  } else if (!forEachEntry(projects, (projs, path23) => path23 === toAddInfo.path ? false : contains(projs, project))) {
                     projects.add(toAddInfo.path, project);
                   }
                 }
@@ -221164,8 +221164,8 @@ All files are: ${JSON.stringify(names)}`,
         }
         getOrCreateScriptInfoWorker(fileName, currentDirectory, openedByClient, fileContent, scriptKind, hasMixedContent, hostToQueryFileExistsOn, deferredDeleteOk) {
           Debug.assert(fileContent === void 0 || openedByClient, "ScriptInfo needs to be opened by client to be able to set its user defined content");
-          const path22 = normalizedPathToPath(fileName, currentDirectory, this.toCanonicalFileName);
-          let info = this.filenameToScriptInfo.get(path22);
+          const path23 = normalizedPathToPath(fileName, currentDirectory, this.toCanonicalFileName);
+          let info = this.filenameToScriptInfo.get(path23);
           if (!info) {
             const isDynamic = isDynamicFileName(fileName);
             Debug.assert(isRootedDiskPath(fileName) || isDynamic || openedByClient, "", () => `${JSON.stringify({ fileName, currentDirectory, hostCurrentDirectory: this.currentDirectory, openKeys: arrayFrom(this.openFilesWithNonRootedDiskPath.keys()) })}
@@ -221177,7 +221177,7 @@ Dynamic files must always be opened with service's current directory or service 
             if (!openedByClient && !isDynamic && !(hostToQueryFileExistsOn || this.host).fileExists(fileName)) {
               return;
             }
-            info = new ScriptInfo(this.host, fileName, scriptKind, hasMixedContent, path22, this.filenameToScriptInfoVersion.get(path22));
+            info = new ScriptInfo(this.host, fileName, scriptKind, hasMixedContent, path23, this.filenameToScriptInfoVersion.get(path23));
             this.filenameToScriptInfo.set(info.path, info);
             this.filenameToScriptInfoVersion.delete(info.path);
             if (!openedByClient) {
@@ -221324,9 +221324,9 @@ Dynamic files must always be opened with service's current directory or service 
         getSourceFileLike(fileName, projectNameOrProject, declarationInfo) {
           const project = projectNameOrProject.projectName ? projectNameOrProject : this.findProject(projectNameOrProject);
           if (project) {
-            const path22 = project.toPath(fileName);
-            const sourceFile = project.getSourceFile(path22);
-            if (sourceFile && sourceFile.resolvedPath === path22) return sourceFile;
+            const path23 = project.toPath(fileName);
+            const sourceFile = project.getSourceFile(path23);
+            if (sourceFile && sourceFile.resolvedPath === path23) return sourceFile;
           }
           const info = this.getOrCreateScriptInfoNotOpenedByClient(
             fileName,
@@ -221492,8 +221492,8 @@ Dynamic files must always be opened with service's current directory or service 
               }
             });
           });
-          this.openFiles.forEach((_projectRootPath, path22) => {
-            const info = this.getScriptInfoForPath(path22);
+          this.openFiles.forEach((_projectRootPath, path23) => {
+            const info = this.getScriptInfoForPath(path23);
             if (find(info.containingProjects, isExternalProject)) return;
             this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
               info,
@@ -221546,14 +221546,14 @@ Dynamic files must always be opened with service's current directory or service 
           const pendingOpenFileProjectUpdates = this.pendingOpenFileProjectUpdates;
           this.pendingOpenFileProjectUpdates = void 0;
           pendingOpenFileProjectUpdates == null ? void 0 : pendingOpenFileProjectUpdates.forEach(
-            (_config, path22) => this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
-              this.getScriptInfoForPath(path22),
+            (_config, path23) => this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
+              this.getScriptInfoForPath(path23),
               5
               /* Create */
             )
           );
-          this.openFiles.forEach((projectRootPath, path22) => {
-            const info = this.getScriptInfoForPath(path22);
+          this.openFiles.forEach((projectRootPath, path23) => {
+            const info = this.getScriptInfoForPath(path23);
             if (info.isOrphan()) {
               this.assignOrphanScriptInfoToInferredProject(info, projectRootPath);
             } else {
@@ -222064,9 +222064,9 @@ Dynamic files must always be opened with service's current directory or service 
             }
           });
           if (!toRemoveConfiguredProjects.size) return toRemoveConfiguredProjects;
-          forEachEntry(this.openFiles, (_projectRootPath, path22) => {
-            if (openFilesWithRetainedConfiguredProject == null ? void 0 : openFilesWithRetainedConfiguredProject.has(path22)) return;
-            const info = this.getScriptInfoForPath(path22);
+          forEachEntry(this.openFiles, (_projectRootPath, path23) => {
+            if (openFilesWithRetainedConfiguredProject == null ? void 0 : openFilesWithRetainedConfiguredProject.has(path23)) return;
+            const info = this.getScriptInfoForPath(path23);
             if (find(info.containingProjects, isExternalProject)) return;
             const result = this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
               info,
@@ -222115,8 +222115,8 @@ Dynamic files must always be opened with service's current directory or service 
                 sourceInfos = info.sourceMapFilePath.sourceInfos;
               }
               if (!sourceInfos) return;
-              if (!forEachKey(sourceInfos, (path22) => {
-                const info2 = this.getScriptInfoForPath(path22);
+              if (!forEachKey(sourceInfos, (path23) => {
+                const info2 = this.getScriptInfoForPath(path23);
                 return !!info2 && (info2.isScriptOpen() || !info2.isOrphan());
               })) {
                 return;
@@ -222140,7 +222140,7 @@ Dynamic files must always be opened with service's current directory or service 
                 sourceInfos = info.sourceMapFilePath.sourceInfos;
               }
               if (sourceInfos) {
-                sourceInfos.forEach((_value, path22) => toRemoveScriptInfos.delete(path22));
+                sourceInfos.forEach((_value, path23) => toRemoveScriptInfos.delete(path23));
               }
             }
           });
@@ -222623,9 +222623,9 @@ Dynamic files must always be opened with service's current directory or service 
             }
           );
         }
-        watchPackageJsonFile(file, path22, project) {
+        watchPackageJsonFile(file, path23, project) {
           Debug.assert(project !== void 0);
-          let result = (this.packageJsonFilesMap ?? (this.packageJsonFilesMap = /* @__PURE__ */ new Map())).get(path22);
+          let result = (this.packageJsonFilesMap ?? (this.packageJsonFilesMap = /* @__PURE__ */ new Map())).get(path23);
           if (!result) {
             let watcher = this.watchFactory.watchFile(
               file,
@@ -222633,11 +222633,11 @@ Dynamic files must always be opened with service's current directory or service 
                 switch (eventKind) {
                   case 0:
                   case 1:
-                    this.packageJsonCache.addOrUpdate(fileName, path22);
+                    this.packageJsonCache.addOrUpdate(fileName, path23);
                     this.onPackageJsonChange(result);
                     break;
                   case 2:
-                    this.packageJsonCache.delete(path22);
+                    this.packageJsonCache.delete(path23);
                     this.onPackageJsonChange(result);
                     result.projects.clear();
                     result.close();
@@ -222654,11 +222654,11 @@ Dynamic files must always be opened with service's current directory or service 
                 if (result.projects.size || !watcher) return;
                 watcher.close();
                 watcher = void 0;
-                (_a3 = this.packageJsonFilesMap) == null ? void 0 : _a3.delete(path22);
-                this.packageJsonCache.invalidate(path22);
+                (_a3 = this.packageJsonFilesMap) == null ? void 0 : _a3.delete(path23);
+                this.packageJsonCache.invalidate(path23);
               }
             };
-            this.packageJsonFilesMap.set(path22, result);
+            this.packageJsonFilesMap.set(path23, result);
           }
           result.projects.add(project);
           (project.packageJsonWatches ?? (project.packageJsonWatches = /* @__PURE__ */ new Set())).add(result);
@@ -222848,14 +222848,14 @@ Dynamic files must always be opened with service's current directory or service 
             );
           }
         };
-        function addOrUpdate(fileName, path22) {
+        function addOrUpdate(fileName, path23) {
           const packageJsonInfo = Debug.checkDefined(createPackageJsonInfo(fileName, host.host));
-          packageJsons.set(path22, packageJsonInfo);
-          directoriesWithoutPackageJson.delete(getDirectoryPath(path22));
+          packageJsons.set(path23, packageJsonInfo);
+          directoriesWithoutPackageJson.delete(getDirectoryPath(path23));
         }
-        function invalidate(path22) {
-          packageJsons.delete(path22);
-          directoriesWithoutPackageJson.delete(getDirectoryPath(path22));
+        function invalidate(path23) {
+          packageJsons.delete(path23);
+          directoriesWithoutPackageJson.delete(getDirectoryPath(path23));
         }
         function directoryHasPackageJson(directory) {
           return packageJsons.has(combinePaths(directory, "package.json")) ? -1 : directoriesWithoutPackageJson.has(directory) ? 0 : 3;
@@ -223052,8 +223052,8 @@ ${json2}${newLine}`;
       function combineProjectOutput(defaultValue, getValue, projects, action) {
         const outputs = flatMapToMutable(isArray(projects) ? projects : projects.projects, (project) => action(project, defaultValue));
         if (!isArray(projects) && projects.symLinkedProjects) {
-          projects.symLinkedProjects.forEach((projects2, path22) => {
-            const value = getValue(path22);
+          projects.symLinkedProjects.forEach((projects2, path23) => {
+            const value = getValue(path23);
             outputs.push(...flatMap(projects2, (project) => action(project, value)));
           });
         }
@@ -223199,9 +223199,9 @@ ${json2}${newLine}`;
         });
         return results.filter((o) => o.references.length !== 0);
       }
-      function forEachProjectInProjects(projects, path22, cb) {
+      function forEachProjectInProjects(projects, path23, cb) {
         for (const project of isArray(projects) ? projects : projects.projects) {
-          cb(project, path22);
+          cb(project, path23);
         }
         if (!isArray(projects) && projects.symLinkedProjects) {
           projects.symLinkedProjects.forEach((symlinkedProjects, symlinkedPath) => {
@@ -223215,8 +223215,8 @@ ${json2}${newLine}`;
         const resultsMap = /* @__PURE__ */ new Map();
         const queue = createQueue();
         queue.enqueue({ project: defaultProject, location: initialLocation });
-        forEachProjectInProjects(projects, initialLocation.fileName, (project, path22) => {
-          const location = { fileName: path22, pos: initialLocation.pos };
+        forEachProjectInProjects(projects, initialLocation.fileName, (project, path23) => {
+          const location = { fileName: path23, pos: initialLocation.pos };
           queue.enqueue({ project, location });
         });
         const projectService = defaultProject.projectService;
@@ -225058,8 +225058,8 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
                 nodeModulesPathParts.packageRootIndex
               );
               const packageName = getPackageNameFromTypesPackageName(unmangleScopedPackageName(packageNamePathPart));
-              const path22 = project.toPath(fileName);
-              if (entrypoints && some(entrypoints, (e) => project.toPath(e) === path22)) {
+              const path23 = project.toPath(fileName);
+              if (entrypoints && some(entrypoints, (e) => project.toPath(e) === path23)) {
                 return (_b = auxiliaryProject.resolutionCache.resolveSingleModuleNameWithoutWatching(packageName, resolveFromFile).resolvedModule) == null ? void 0 : _b.resolvedFileName;
               } else {
                 const pathToFileInPackage = fileName.substring(nodeModulesPathParts.packageRootIndex + 1);
@@ -225839,7 +225839,7 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
           }
           return combineProjectOutput(
             info,
-            (path22) => this.projectService.getScriptInfoForPath(path22),
+            (path23) => this.projectService.getScriptInfoForPath(path23),
             projects,
             (project, info2) => {
               if (!project.compileOnSaveEnabled || !project.languageServiceEnabled || project.isOrphan()) {
@@ -225866,7 +225866,7 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
             return args.richResponse ? { emitSkipped: true, diagnostics: [] } : false;
           }
           const scriptInfo = project.getScriptInfo(file);
-          const { emitSkipped, diagnostics } = project.emitFile(scriptInfo, (path22, data, writeByteOrderMark) => this.host.writeFile(path22, data, writeByteOrderMark));
+          const { emitSkipped, diagnostics } = project.emitFile(scriptInfo, (path23, data, writeByteOrderMark) => this.host.writeFile(path23, data, writeByteOrderMark));
           return args.richResponse ? {
             emitSkipped,
             diagnostics: args.includeLinePosition ? this.convertToDiagnosticsWithLinePositionFromDiagnosticFile(diagnostics) : diagnostics.map((d) => formatDiagnosticToProtocol(
@@ -228323,8 +228323,8 @@ var init_graph = __esm({
 function compare(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-function propertyPath(path22, key) {
-  return /^[A-Za-z_$][\w$]*$/.test(key) ? path22 + "." + key : path22 + "[" + JSON.stringify(key) + "]";
+function propertyPath(path23, key) {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? path23 + "." + key : path23 + "[" + JSON.stringify(key) + "]";
 }
 function buildResultSchema(checker, rootType, location) {
   const nodes = [];
@@ -228417,9 +228417,9 @@ function buildResultSchema(checker, rootType, location) {
 function validateResult(value, schema) {
   const problem = check(value, schema.root, "$");
   return problem && problem.path + ": " + problem.message;
-  function check(item, index, path22) {
+  function check(item, index, path23) {
     const node2 = schema.nodes[index];
-    const expected = (description) => ({ path: path22, message: "expected " + description });
+    const expected = (description) => ({ path: path23, message: "expected " + description });
     switch (node2.kind) {
       case "json":
         return void 0;
@@ -228436,10 +228436,10 @@ function validateResult(value, schema) {
       case "union": {
         let deeper;
         for (const variant of node2.variants) {
-          const mismatch = check(item, variant, path22);
+          const mismatch = check(item, variant, path23);
           if (!mismatch)
             return void 0;
-          if (mismatch.path.length > path22.length && (!deeper || mismatch.path.length > deeper.path.length))
+          if (mismatch.path.length > path23.length && (!deeper || mismatch.path.length > deeper.path.length))
             deeper = mismatch;
         }
         return deeper ?? expected("one of the declared variants");
@@ -228457,7 +228457,7 @@ function validateResult(value, schema) {
         }
         for (let i = 0; i < item.length; i++) {
           const child = node2.kind === "array" ? node2.item : !rest || i < rest.index ? node2.items[i].schema : i < item.length - suffix ? rest.schema : node2.items[node2.items.length - item.length + i].schema;
-          const mismatch = check(item[i], child, path22 + "[" + i + "]");
+          const mismatch = check(item[i], child, path23 + "[" + i + "]");
           if (mismatch)
             return mismatch;
         }
@@ -228469,7 +228469,7 @@ function validateResult(value, schema) {
         const value2 = item;
         const unlisted = new Set(Object.keys(value2));
         for (const member of node2.properties) {
-          const selected = propertyPath(path22, member.key);
+          const selected = propertyPath(path23, member.key);
           if (!unlisted.delete(member.key)) {
             if (!member.optional)
               return { path: selected, message: "required property is missing" };
@@ -228480,7 +228480,7 @@ function validateResult(value, schema) {
           }
         }
         for (const key of unlisted) {
-          const selected = propertyPath(path22, key);
+          const selected = propertyPath(path23, key);
           const child = node2.numericIndex !== void 0 && String(Number(key)) === key ? node2.numericIndex : node2.index;
           if (child === void 0)
             return { path: selected, message: "unexpected property" };
@@ -229667,8 +229667,8 @@ var require_windows = __commonJS({
   "node_modules/isexe/windows.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs19 = __require("fs");
-    function checkPathExt(path22, options) {
+    var fs20 = __require("fs");
+    function checkPathExt(path23, options) {
       var pathext = options.pathExt !== void 0 ? options.pathExt : process.env.PATHEXT;
       if (!pathext) {
         return true;
@@ -229679,25 +229679,25 @@ var require_windows = __commonJS({
       }
       for (var i = 0; i < pathext.length; i++) {
         var p = pathext[i].toLowerCase();
-        if (p && path22.substr(-p.length).toLowerCase() === p) {
+        if (p && path23.substr(-p.length).toLowerCase() === p) {
           return true;
         }
       }
       return false;
     }
-    function checkStat(stat, path22, options) {
+    function checkStat(stat, path23, options) {
       if (!stat.isSymbolicLink() && !stat.isFile()) {
         return false;
       }
-      return checkPathExt(path22, options);
+      return checkPathExt(path23, options);
     }
-    function isexe(path22, options, cb) {
-      fs19.stat(path22, function(er, stat) {
-        cb(er, er ? false : checkStat(stat, path22, options));
+    function isexe(path23, options, cb) {
+      fs20.stat(path23, function(er, stat) {
+        cb(er, er ? false : checkStat(stat, path23, options));
       });
     }
-    function sync(path22, options) {
-      return checkStat(fs19.statSync(path22), path22, options);
+    function sync(path23, options) {
+      return checkStat(fs20.statSync(path23), path23, options);
     }
   }
 });
@@ -229707,14 +229707,14 @@ var require_mode = __commonJS({
   "node_modules/isexe/mode.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs19 = __require("fs");
-    function isexe(path22, options, cb) {
-      fs19.stat(path22, function(er, stat) {
+    var fs20 = __require("fs");
+    function isexe(path23, options, cb) {
+      fs20.stat(path23, function(er, stat) {
         cb(er, er ? false : checkStat(stat, options));
       });
     }
-    function sync(path22, options) {
-      return checkStat(fs19.statSync(path22), options);
+    function sync(path23, options) {
+      return checkStat(fs20.statSync(path23), options);
     }
     function checkStat(stat, options) {
       return stat.isFile() && checkMode(stat, options);
@@ -229738,7 +229738,7 @@ var require_mode = __commonJS({
 // node_modules/isexe/index.js
 var require_isexe = __commonJS({
   "node_modules/isexe/index.js"(exports, module) {
-    var fs19 = __require("fs");
+    var fs20 = __require("fs");
     var core;
     if (process.platform === "win32" || global.TESTING_WINDOWS) {
       core = require_windows();
@@ -229747,7 +229747,7 @@ var require_isexe = __commonJS({
     }
     module.exports = isexe;
     isexe.sync = sync;
-    function isexe(path22, options, cb) {
+    function isexe(path23, options, cb) {
       if (typeof options === "function") {
         cb = options;
         options = {};
@@ -229757,7 +229757,7 @@ var require_isexe = __commonJS({
           throw new TypeError("callback not provided");
         }
         return new Promise(function(resolve11, reject) {
-          isexe(path22, options || {}, function(er, is) {
+          isexe(path23, options || {}, function(er, is) {
             if (er) {
               reject(er);
             } else {
@@ -229766,7 +229766,7 @@ var require_isexe = __commonJS({
           });
         });
       }
-      core(path22, options || {}, function(er, is) {
+      core(path23, options || {}, function(er, is) {
         if (er) {
           if (er.code === "EACCES" || options && options.ignoreErrors) {
             er = null;
@@ -229776,9 +229776,9 @@ var require_isexe = __commonJS({
         cb(er, is);
       });
     }
-    function sync(path22, options) {
+    function sync(path23, options) {
       try {
-        return core.sync(path22, options || {});
+        return core.sync(path23, options || {});
       } catch (er) {
         if (options && options.ignoreErrors || er.code === "EACCES") {
           return false;
@@ -229794,7 +229794,7 @@ var require_isexe = __commonJS({
 var require_which = __commonJS({
   "node_modules/which/which.js"(exports, module) {
     var isWindows = process.platform === "win32" || process.env.OSTYPE === "cygwin" || process.env.OSTYPE === "msys";
-    var path22 = __require("path");
+    var path23 = __require("path");
     var COLON = isWindows ? ";" : ":";
     var isexe = require_isexe();
     var getNotFoundError = (cmd) => Object.assign(new Error(`not found: ${cmd}`), { code: "ENOENT" });
@@ -229832,7 +229832,7 @@ var require_which = __commonJS({
           return opt.all && found.length ? resolve11(found) : reject(getNotFoundError(cmd));
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
-        const pCmd = path22.join(pathPart, cmd);
+        const pCmd = path23.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
         resolve11(subStep(p, i, 0));
       });
@@ -229859,7 +229859,7 @@ var require_which = __commonJS({
       for (let i = 0; i < pathEnv.length; i++) {
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
-        const pCmd = path22.join(pathPart, cmd);
+        const pCmd = path23.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
         for (let j = 0; j < pathExt.length; j++) {
           const cur = p + pathExt[j];
@@ -229907,7 +229907,7 @@ var require_path_key = __commonJS({
 var require_resolveCommand = __commonJS({
   "node_modules/cross-spawn/lib/util/resolveCommand.js"(exports, module) {
     "use strict";
-    var path22 = __require("path");
+    var path23 = __require("path");
     var which = require_which();
     var getPathKey = require_path_key();
     function getPathExt(env) {
@@ -229929,7 +229929,7 @@ var require_resolveCommand = __commonJS({
       try {
         resolved = which.sync(parsed.command, {
           path: env[getPathKey({ env })],
-          pathExt: withoutPathExt ? path22.delimiter : getPathExt(env)
+          pathExt: withoutPathExt ? path23.delimiter : getPathExt(env)
         });
       } catch (e) {
       } finally {
@@ -229938,7 +229938,7 @@ var require_resolveCommand = __commonJS({
         }
       }
       if (resolved) {
-        resolved = path22.resolve(hasCustomCwd ? parsed.options.cwd : "", resolved);
+        resolved = path23.resolve(hasCustomCwd ? parsed.options.cwd : "", resolved);
       }
       return resolved;
     }
@@ -230025,8 +230025,8 @@ var require_shebang_command = __commonJS({
       if (!match2) {
         return null;
       }
-      const [path22, argument] = match2[0].replace(/#! ?/, "").split(" ");
-      const binary = path22.split("/").pop();
+      const [path23, argument] = match2[0].replace(/#! ?/, "").split(" ");
+      const binary = path23.split("/").pop();
       if (binary === "env") {
         return argument;
       }
@@ -230039,20 +230039,20 @@ var require_shebang_command = __commonJS({
 var require_readShebang = __commonJS({
   "node_modules/cross-spawn/lib/util/readShebang.js"(exports, module) {
     "use strict";
-    var fs19 = __require("fs");
+    var fs20 = __require("fs");
     var shebangCommand = require_shebang_command();
     function readShebang(command) {
       const size = 150;
       const buffer = Buffer.alloc(size);
       let fd;
       try {
-        fd = fs19.openSync(command, "r");
-        fs19.readSync(fd, buffer, 0, size, 0);
+        fd = fs20.openSync(command, "r");
+        fs20.readSync(fd, buffer, 0, size, 0);
       } catch (e) {
       } finally {
         if (fd !== void 0) {
           try {
-            fs19.closeSync(fd);
+            fs20.closeSync(fd);
           } catch (e) {
           }
         }
@@ -230067,7 +230067,7 @@ var require_readShebang = __commonJS({
 var require_parse = __commonJS({
   "node_modules/cross-spawn/lib/parse.js"(exports, module) {
     "use strict";
-    var path22 = __require("path");
+    var path23 = __require("path");
     var resolveCommand = require_resolveCommand();
     var escape3 = require_escape();
     var readShebang = require_readShebang();
@@ -230101,9 +230101,9 @@ var require_parse = __commonJS({
       const commandFile = detectShebang(parsed);
       const needsShell = !isExecutableRegExp.test(commandFile);
       if (parsed.options.forceShell || needsShell) {
-        parsed.command = path22.normalize(parsed.command);
+        parsed.command = path23.normalize(parsed.command);
         if (isBatchFile(parsed, commandFile)) {
-          parsed.command = escape3.batchCommand(commandFile ? path22.normalize(commandFile) : parsed.command);
+          parsed.command = escape3.batchCommand(commandFile ? path23.normalize(commandFile) : parsed.command);
           parsed.args = parsed.args.map((arg) => escape3.batchArgument(arg));
         } else {
           parsed.command = escape3.command(parsed.command);
@@ -233894,7 +233894,7 @@ function executionState(dir, status2, local, readOnly) {
     return "unknown";
   }
 }
-function acquireRunOwner(dir, id2) {
+function acquireWorkflowOwner(dir, resource) {
   const marker = `.${newId(`owner-${process.pid}`)}`;
   const release = () => fs7.rmSync(path8.join(dir, marker), { force: true });
   fs7.writeFileSync(path8.join(dir, marker), "", { flag: "wx", mode: 384 });
@@ -233911,7 +233911,7 @@ function acquireRunOwner(dir, id2) {
           continue;
         }
       }
-      throw new Error(`run ${id2} is owned by another MCP session; retry after it releases the run`);
+      throw new WorkflowOwnershipError(`${resource} is owned by another MCP session; retry after it releases ownership`);
     }
     return release;
   } catch (error2) {
@@ -233968,7 +233968,7 @@ function stringify(v) {
     return String(v);
   }
 }
-var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
+var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, WorkflowOwnershipError, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
 var init_engine = __esm({
   "dist/engine.js"() {
     "use strict";
@@ -234092,6 +234092,8 @@ var init_engine = __esm({
     RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
     RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
     AMEND_SUCCESSOR = "amend-successor";
+    WorkflowOwnershipError = class extends Error {
+    };
     process.on("unhandledRejection", (reason) => onUnhandledWorkflowRejection.getStore()?.(reason));
     WfRun = class {
       events = new EventEmitter();
@@ -234181,7 +234183,7 @@ var init_engine = __esm({
       withOwnership(action) {
         this.assertWritable();
         if (!this.releaseOwner) {
-          const release = acquireRunOwner(this.dir, this.id);
+          const release = acquireWorkflowOwner(this.dir, `run ${this.id}`);
           try {
             const stored = fs7.readFileSync(path8.join(this.dir, "meta.json"), "utf8");
             const successor = committedAmendment(this.dir);
@@ -235557,31 +235559,42 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           this.legacyRunDirs.add(dir);
       }
       createRun(opts) {
-        const id2 = newId("wf");
+        const id2 = opts.id ?? newId("wf");
+        if (!RUN_ID.test(id2))
+          throw new Error("Invalid workflow run id.");
         const dir = path8.join(this.runsDir(), id2);
         fs7.mkdirSync(dir, { recursive: true });
-        const scriptPath = path8.join(dir, "script.ts");
-        fs7.writeFileSync(scriptPath, opts.script, "utf8");
-        const meta2 = {
-          id: id2,
-          name: opts.name,
-          status: "awaiting_confirmation",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          workspace: opts.workspace ?? this.workspace,
-          workspaceFingerprint: gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
-          scriptPath,
-          maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
-          maxTokens: opts.maxTokens,
-          model: opts.model,
-          sandbox: opts.sandbox ?? "workspace-write",
-          scriptDigest: sha256(opts.script),
-          worldCommands: opts.worldCommands,
-          args: opts.args ?? {},
-          savedWorkflow: opts.savedWorkflow
-        };
-        const run = new WfRun({ dir, meta: meta2, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
-        run.saveMeta();
-        this.runs.set(id2, run);
+        const release = opts.id === void 0 ? void 0 : acquireWorkflowOwner(dir, `run ${id2}`);
+        let run;
+        try {
+          if (opts.id !== void 0 && fs7.existsSync(path8.join(dir, "meta.json"))) {
+            throw new Error(`Workflow run "${id2}" already exists.`);
+          }
+          const scriptPath = path8.join(dir, "script.ts");
+          fs7.writeFileSync(scriptPath, opts.script, "utf8");
+          const meta2 = {
+            id: id2,
+            name: opts.name,
+            status: "awaiting_confirmation",
+            createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+            workspace: opts.workspace ?? this.workspace,
+            workspaceFingerprint: gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
+            scriptPath,
+            maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
+            maxTokens: opts.maxTokens,
+            model: opts.model,
+            sandbox: opts.sandbox ?? "workspace-write",
+            scriptDigest: sha256(opts.script),
+            worldCommands: opts.worldCommands,
+            args: opts.args ?? {},
+            savedWorkflow: opts.savedWorkflow
+          };
+          run = new WfRun({ dir, meta: meta2, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
+          run.saveMeta();
+          this.runs.set(id2, run);
+        } finally {
+          release?.();
+        }
         if (opts.autoStart)
           run.withOwnership(() => {
             void run.startExecution();
@@ -236047,6 +236060,49 @@ var init_storage = __esm({
   }
 });
 
+// dist/models.js
+import * as fs10 from "node:fs";
+import * as os4 from "node:os";
+import * as path11 from "node:path";
+function listCodexModels(opts = {}) {
+  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
+  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path11.join(codexHome, "models_cache.json");
+  let entries;
+  try {
+    const parsed = JSON.parse(fs10.readFileSync(cachePath, "utf8"));
+    entries = Array.isArray(parsed.models) ? parsed.models : [];
+  } catch (err) {
+    return { available: false, reason: `no model registry at ${cachePath} (${err.message})`, models: [] };
+  }
+  const models = entries.filter((m) => typeof m.slug === "string" && (m.visibility === void 0 || m.visibility === "list")).map((m) => ({
+    slug: m.slug,
+    display_name: m.display_name,
+    description: m.description,
+    context_window: typeof m.context_window === "number" ? m.context_window : void 0
+  })).sort((a, b) => a.slug.localeCompare(b.slug));
+  if (models.length === 0) {
+    return { available: false, reason: `registry at ${cachePath} lists no user-visible models`, models: [] };
+  }
+  return { available: true, defaultModel: readConfigDefaultModel(opts.configPath), models };
+}
+function readConfigDefaultModel(configPath) {
+  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
+  const file = configPath ?? path11.join(codexHome, "config.toml");
+  try {
+    const text = fs10.readFileSync(file, "utf8");
+    const topLevel = text.split(/^\s*\[/m)[0] ?? "";
+    const match2 = /^\s*model\s*=\s*"([^"]+)"/m.exec(topLevel);
+    return match2?.[1];
+  } catch {
+    return void 0;
+  }
+}
+var init_models = __esm({
+  "dist/models.js"() {
+    "use strict";
+  }
+});
+
 // dist/history.js
 import * as fs11 from "node:fs";
 import * as path12 from "node:path";
@@ -236104,2609 +236160,6 @@ var init_history = __esm({
     init_engine();
   }
 });
-
-// dist/run-export.js
-import * as fs12 from "node:fs";
-import * as path13 from "node:path";
-function publishedArtifacts(run) {
-  return run.journal.all().filter((entry) => entry.k === "artifact");
-}
-function inside(root, file) {
-  const relative8 = path13.relative(root, file);
-  return relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path13.sep) && !path13.isAbsolute(relative8);
-}
-function localArtifact(run, artifact) {
-  if (!artifact.path)
-    return void 0;
-  try {
-    const isFile = artifact.kind === "file";
-    const root = path13.resolve(isFile ? run.meta.workspace : path13.join(run.dir, "artifacts"));
-    const candidate = path13.resolve(isFile ? root : run.dir, artifact.path);
-    if (!inside(root, candidate))
-      return void 0;
-    const runRoot = fs12.realpathSync(run.dir);
-    const realRoot = fs12.realpathSync(root);
-    const file = fs12.realpathSync(candidate);
-    if (!inside(realRoot, file))
-      return void 0;
-    if (isFile ? inside(path13.dirname(runRoot), file) : !inside(runRoot, realRoot))
-      return void 0;
-    const stats = fs12.statSync(file);
-    if (!stats.isFile())
-      return void 0;
-    return { file, size: stats.size, name: path13.basename(candidate) };
-  } catch {
-    return void 0;
-  }
-}
-function portableArtifact(run, artifact) {
-  const { k: _kind, path: file, ...metadata } = artifact;
-  if (!file)
-    return metadata;
-  const root = path13.resolve(artifact.kind === "file" ? run.meta.workspace : run.dir);
-  const target = path13.resolve(root, file);
-  const publicationRoot = artifact.kind === "file" ? root : path13.join(root, "artifacts");
-  return {
-    ...metadata,
-    path: inside(publicationRoot, target) ? path13.relative(root, target).split(path13.sep).join("/") : void 0
-  };
-}
-function publicOutput(run) {
-  const first = run.agentOutput({ limit: 500 });
-  const events = first.events;
-  let page = first;
-  while (page.hasMore) {
-    page = run.agentOutput({ after: page.nextCursor, limit: 500 });
-    events.push(...page.events);
-  }
-  return { events, truncated: first.truncated };
-}
-function portableError(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return value;
-  const { stack: _stack, ...details } = value;
-  return details;
-}
-function exportRun(run, includeOutput) {
-  const snapshot = run.snapshot();
-  return {
-    run: {
-      id: run.id,
-      name: run.meta.name,
-      status: run.meta.status,
-      createdAt: run.meta.createdAt,
-      startedAt: snapshot.startedAt,
-      finishedAt: snapshot.finishedAt,
-      durationMs: snapshot.durationMs,
-      stopReason: run.meta.stopReason,
-      supersedes: run.meta.supersedes,
-      supersededBy: run.meta.supersededBy
-    },
-    statistics: { tokens: snapshot.tokens, cachedTokens: snapshot.cachedTokens, phases: snapshot.phases, agents: snapshot.agents },
-    result: snapshot.result,
-    error: portableError(snapshot.error),
-    reports: run.journal.all().filter((entry) => entry.k === "report").map(({ item, tag }) => ({ item, tag })),
-    artifacts: publishedArtifacts(run).map((artifact) => portableArtifact(run, artifact)),
-    publicOutput: includeOutput ? publicOutput(run) : void 0
-  };
-}
-function exportMarkdown(report) {
-  const sections = [
-    ["Run", report.run],
-    ["Statistics", report.statistics],
-    ["Result", report.result],
-    ["Error", report.error],
-    ["Reports", report.reports],
-    ["Artifacts", report.artifacts],
-    ["Public output", report.publicOutput]
-  ];
-  const blocks = sections.flatMap(([label, value]) => value === void 0 ? [] : [
-    "## " + label,
-    JSON.stringify(value, null, 2).split("\n").map((line) => "    " + line).join("\n")
-  ]);
-  return ["# Workflow " + report.run.id, ...blocks].join("\n\n") + "\n";
-}
-var init_run_export = __esm({
-  "dist/run-export.js"() {
-    "use strict";
-  }
-});
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/client.js
-var ExperimentalClientTasks;
-var init_client = __esm({
-  "node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/client.js"() {
-    init_types();
-    ExperimentalClientTasks = class {
-      constructor(_client) {
-        this._client = _client;
-      }
-      /**
-       * Calls a tool and returns an AsyncGenerator that yields response messages.
-       * The generator is guaranteed to end with either a 'result' or 'error' message.
-       *
-       * This method provides streaming access to tool execution, allowing you to
-       * observe intermediate task status updates for long-running tool calls.
-       * Automatically validates structured output if the tool has an outputSchema.
-       *
-       * @example
-       * ```typescript
-       * const stream = client.experimental.tasks.callToolStream({ name: 'myTool', arguments: {} });
-       * for await (const message of stream) {
-       *   switch (message.type) {
-       *     case 'taskCreated':
-       *       console.log('Tool execution started:', message.task.taskId);
-       *       break;
-       *     case 'taskStatus':
-       *       console.log('Tool status:', message.task.status);
-       *       break;
-       *     case 'result':
-       *       console.log('Tool result:', message.result);
-       *       break;
-       *     case 'error':
-       *       console.error('Tool error:', message.error);
-       *       break;
-       *   }
-       * }
-       * ```
-       *
-       * @param params - Tool call parameters (name and arguments)
-       * @param resultSchema - Zod schema for validating the result (defaults to CallToolResultSchema)
-       * @param options - Optional request options (timeout, signal, task creation params, etc.)
-       * @returns AsyncGenerator that yields ResponseMessage objects
-       *
-       * @experimental
-       */
-      async *callToolStream(params, resultSchema = CallToolResultSchema, options) {
-        const clientInternal = this._client;
-        const optionsWithTask = {
-          ...options,
-          // We check if the tool is known to be a task during auto-configuration, but assume
-          // the caller knows what they're doing if they pass this explicitly
-          task: options?.task ?? (clientInternal.isToolTask(params.name) ? {} : void 0)
-        };
-        const stream = clientInternal.requestStream({ method: "tools/call", params }, resultSchema, optionsWithTask);
-        const validator = clientInternal.getToolOutputValidator(params.name);
-        for await (const message of stream) {
-          if (message.type === "result" && validator) {
-            const result = message.result;
-            if (!result.structuredContent && !result.isError) {
-              yield {
-                type: "error",
-                error: new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`)
-              };
-              return;
-            }
-            if (result.structuredContent) {
-              try {
-                const validationResult = validator(result.structuredContent);
-                if (!validationResult.valid) {
-                  yield {
-                    type: "error",
-                    error: new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`)
-                  };
-                  return;
-                }
-              } catch (error2) {
-                if (error2 instanceof McpError) {
-                  yield { type: "error", error: error2 };
-                  return;
-                }
-                yield {
-                  type: "error",
-                  error: new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error2 instanceof Error ? error2.message : String(error2)}`)
-                };
-                return;
-              }
-            }
-          }
-          yield message;
-        }
-      }
-      /**
-       * Gets the current status of a task.
-       *
-       * @param taskId - The task identifier
-       * @param options - Optional request options
-       * @returns The task status
-       *
-       * @experimental
-       */
-      async getTask(taskId, options) {
-        return this._client.getTask({ taskId }, options);
-      }
-      /**
-       * Retrieves the result of a completed task.
-       *
-       * @param taskId - The task identifier
-       * @param resultSchema - Zod schema for validating the result
-       * @param options - Optional request options
-       * @returns The task result
-       *
-       * @experimental
-       */
-      async getTaskResult(taskId, resultSchema, options) {
-        return this._client.getTaskResult({ taskId }, resultSchema, options);
-      }
-      /**
-       * Lists tasks with optional pagination.
-       *
-       * @param cursor - Optional pagination cursor
-       * @param options - Optional request options
-       * @returns List of tasks with optional next cursor
-       *
-       * @experimental
-       */
-      async listTasks(cursor, options) {
-        return this._client.listTasks(cursor ? { cursor } : void 0, options);
-      }
-      /**
-       * Cancels a running task.
-       *
-       * @param taskId - The task identifier
-       * @param options - Optional request options
-       *
-       * @experimental
-       */
-      async cancelTask(taskId, options) {
-        return this._client.cancelTask({ taskId }, options);
-      }
-      /**
-       * Sends a request and returns an AsyncGenerator that yields response messages.
-       * The generator is guaranteed to end with either a 'result' or 'error' message.
-       *
-       * This method provides streaming access to request processing, allowing you to
-       * observe intermediate task status updates for task-augmented requests.
-       *
-       * @param request - The request to send
-       * @param resultSchema - Zod schema for validating the result
-       * @param options - Optional request options (timeout, signal, task creation params, etc.)
-       * @returns AsyncGenerator that yields ResponseMessage objects
-       *
-       * @experimental
-       */
-      requestStream(request, resultSchema, options) {
-        return this._client.requestStream(request, resultSchema, options);
-      }
-    };
-  }
-});
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js
-function applyElicitationDefaults(schema, data) {
-  if (!schema || data === null || typeof data !== "object")
-    return;
-  if (schema.type === "object" && schema.properties && typeof schema.properties === "object") {
-    const obj = data;
-    const props = schema.properties;
-    for (const key of Object.keys(props)) {
-      const propSchema = props[key];
-      if (obj[key] === void 0 && Object.prototype.hasOwnProperty.call(propSchema, "default")) {
-        obj[key] = propSchema.default;
-      }
-      if (obj[key] !== void 0) {
-        applyElicitationDefaults(propSchema, obj[key]);
-      }
-    }
-  }
-  if (Array.isArray(schema.anyOf)) {
-    for (const sub of schema.anyOf) {
-      if (typeof sub !== "boolean") {
-        applyElicitationDefaults(sub, data);
-      }
-    }
-  }
-  if (Array.isArray(schema.oneOf)) {
-    for (const sub of schema.oneOf) {
-      if (typeof sub !== "boolean") {
-        applyElicitationDefaults(sub, data);
-      }
-    }
-  }
-}
-function getSupportedElicitationModes(capabilities) {
-  if (!capabilities) {
-    return { supportsFormMode: false, supportsUrlMode: false };
-  }
-  const hasFormCapability = capabilities.form !== void 0;
-  const hasUrlCapability = capabilities.url !== void 0;
-  const supportsFormMode = hasFormCapability || !hasFormCapability && !hasUrlCapability;
-  const supportsUrlMode = hasUrlCapability;
-  return { supportsFormMode, supportsUrlMode };
-}
-var Client;
-var init_client2 = __esm({
-  "node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js"() {
-    init_protocol();
-    init_types();
-    init_ajv_provider();
-    init_zod_compat();
-    init_client();
-    init_helpers();
-    Client = class extends Protocol {
-      /**
-       * Initializes this client with the given name and version information.
-       */
-      constructor(_clientInfo, options) {
-        super(options);
-        this._clientInfo = _clientInfo;
-        this._cachedToolOutputValidators = /* @__PURE__ */ new Map();
-        this._cachedKnownTaskTools = /* @__PURE__ */ new Set();
-        this._cachedRequiredTaskTools = /* @__PURE__ */ new Set();
-        this._listChangedDebounceTimers = /* @__PURE__ */ new Map();
-        this._capabilities = options?.capabilities ?? {};
-        this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
-        if (options?.listChanged) {
-          this._pendingListChangedConfig = options.listChanged;
-        }
-      }
-      /**
-       * Set up handlers for list changed notifications based on config and server capabilities.
-       * This should only be called after initialization when server capabilities are known.
-       * Handlers are silently skipped if the server doesn't advertise the corresponding listChanged capability.
-       * @internal
-       */
-      _setupListChangedHandlers(config2) {
-        if (config2.tools && this._serverCapabilities?.tools?.listChanged) {
-          this._setupListChangedHandler("tools", ToolListChangedNotificationSchema, config2.tools, async () => {
-            const result = await this.listTools();
-            return result.tools;
-          });
-        }
-        if (config2.prompts && this._serverCapabilities?.prompts?.listChanged) {
-          this._setupListChangedHandler("prompts", PromptListChangedNotificationSchema, config2.prompts, async () => {
-            const result = await this.listPrompts();
-            return result.prompts;
-          });
-        }
-        if (config2.resources && this._serverCapabilities?.resources?.listChanged) {
-          this._setupListChangedHandler("resources", ResourceListChangedNotificationSchema, config2.resources, async () => {
-            const result = await this.listResources();
-            return result.resources;
-          });
-        }
-      }
-      /**
-       * Access experimental features.
-       *
-       * WARNING: These APIs are experimental and may change without notice.
-       *
-       * @experimental
-       */
-      get experimental() {
-        if (!this._experimental) {
-          this._experimental = {
-            tasks: new ExperimentalClientTasks(this)
-          };
-        }
-        return this._experimental;
-      }
-      /**
-       * Registers new capabilities. This can only be called before connecting to a transport.
-       *
-       * The new capabilities will be merged with any existing capabilities previously given (e.g., at initialization).
-       */
-      registerCapabilities(capabilities) {
-        if (this.transport) {
-          throw new Error("Cannot register capabilities after connecting to transport");
-        }
-        this._capabilities = mergeCapabilities(this._capabilities, capabilities);
-      }
-      /**
-       * Override request handler registration to enforce client-side validation for elicitation.
-       */
-      setRequestHandler(requestSchema, handler) {
-        const shape = getObjectShape(requestSchema);
-        const methodSchema = shape?.method;
-        if (!methodSchema) {
-          throw new Error("Schema is missing a method literal");
-        }
-        const methodValue = getLiteralValue(methodSchema);
-        if (typeof methodValue !== "string") {
-          throw new Error("Schema method literal must be a string");
-        }
-        const method = methodValue;
-        if (method === "elicitation/create") {
-          const wrappedHandler = async (request, extra) => {
-            const validatedRequest = safeParse2(ElicitRequestSchema, request);
-            if (!validatedRequest.success) {
-              const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
-              throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation request: ${errorMessage}`);
-            }
-            const { params } = validatedRequest.data;
-            params.mode = params.mode ?? "form";
-            const { supportsFormMode, supportsUrlMode } = getSupportedElicitationModes(this._capabilities.elicitation);
-            if (params.mode === "form" && !supportsFormMode) {
-              throw new McpError(ErrorCode.InvalidParams, "Client does not support form-mode elicitation requests");
-            }
-            if (params.mode === "url" && !supportsUrlMode) {
-              throw new McpError(ErrorCode.InvalidParams, "Client does not support URL-mode elicitation requests");
-            }
-            const result = await Promise.resolve(handler(request, extra));
-            if (params.task) {
-              const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
-              if (!taskValidationResult.success) {
-                const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
-                throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
-              }
-              return taskValidationResult.data;
-            }
-            const validationResult = safeParse2(ElicitResultSchema, result);
-            if (!validationResult.success) {
-              const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
-              throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation result: ${errorMessage}`);
-            }
-            const validatedResult = validationResult.data;
-            const requestedSchema = params.mode === "form" ? params.requestedSchema : void 0;
-            if (params.mode === "form" && validatedResult.action === "accept" && validatedResult.content && requestedSchema) {
-              if (this._capabilities.elicitation?.form?.applyDefaults) {
-                try {
-                  applyElicitationDefaults(requestedSchema, validatedResult.content);
-                } catch {
-                }
-              }
-            }
-            return validatedResult;
-          };
-          return super.setRequestHandler(requestSchema, wrappedHandler);
-        }
-        if (method === "sampling/createMessage") {
-          const wrappedHandler = async (request, extra) => {
-            const validatedRequest = safeParse2(CreateMessageRequestSchema, request);
-            if (!validatedRequest.success) {
-              const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
-              throw new McpError(ErrorCode.InvalidParams, `Invalid sampling request: ${errorMessage}`);
-            }
-            const { params } = validatedRequest.data;
-            const result = await Promise.resolve(handler(request, extra));
-            if (params.task) {
-              const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
-              if (!taskValidationResult.success) {
-                const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
-                throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
-              }
-              return taskValidationResult.data;
-            }
-            const hasTools = params.tools || params.toolChoice;
-            const resultSchema = hasTools ? CreateMessageResultWithToolsSchema : CreateMessageResultSchema;
-            const validationResult = safeParse2(resultSchema, result);
-            if (!validationResult.success) {
-              const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
-              throw new McpError(ErrorCode.InvalidParams, `Invalid sampling result: ${errorMessage}`);
-            }
-            return validationResult.data;
-          };
-          return super.setRequestHandler(requestSchema, wrappedHandler);
-        }
-        return super.setRequestHandler(requestSchema, handler);
-      }
-      assertCapability(capability, method) {
-        if (!this._serverCapabilities?.[capability]) {
-          throw new Error(`Server does not support ${capability} (required for ${method})`);
-        }
-      }
-      async connect(transport, options) {
-        await super.connect(transport);
-        if (transport.sessionId !== void 0) {
-          return;
-        }
-        try {
-          const result = await this.request({
-            method: "initialize",
-            params: {
-              protocolVersion: LATEST_PROTOCOL_VERSION,
-              capabilities: this._capabilities,
-              clientInfo: this._clientInfo
-            }
-          }, InitializeResultSchema, options);
-          if (result === void 0) {
-            throw new Error(`Server sent invalid initialize result: ${result}`);
-          }
-          if (!SUPPORTED_PROTOCOL_VERSIONS.includes(result.protocolVersion)) {
-            throw new Error(`Server's protocol version is not supported: ${result.protocolVersion}`);
-          }
-          this._serverCapabilities = result.capabilities;
-          this._serverVersion = result.serverInfo;
-          if (transport.setProtocolVersion) {
-            transport.setProtocolVersion(result.protocolVersion);
-          }
-          this._instructions = result.instructions;
-          await this.notification({
-            method: "notifications/initialized"
-          });
-          if (this._pendingListChangedConfig) {
-            this._setupListChangedHandlers(this._pendingListChangedConfig);
-            this._pendingListChangedConfig = void 0;
-          }
-        } catch (error2) {
-          void this.close();
-          throw error2;
-        }
-      }
-      /**
-       * After initialization has completed, this will be populated with the server's reported capabilities.
-       */
-      getServerCapabilities() {
-        return this._serverCapabilities;
-      }
-      /**
-       * After initialization has completed, this will be populated with information about the server's name and version.
-       */
-      getServerVersion() {
-        return this._serverVersion;
-      }
-      /**
-       * After initialization has completed, this may be populated with information about the server's instructions.
-       */
-      getInstructions() {
-        return this._instructions;
-      }
-      assertCapabilityForMethod(method) {
-        switch (method) {
-          case "logging/setLevel":
-            if (!this._serverCapabilities?.logging) {
-              throw new Error(`Server does not support logging (required for ${method})`);
-            }
-            break;
-          case "prompts/get":
-          case "prompts/list":
-            if (!this._serverCapabilities?.prompts) {
-              throw new Error(`Server does not support prompts (required for ${method})`);
-            }
-            break;
-          case "resources/list":
-          case "resources/templates/list":
-          case "resources/read":
-          case "resources/subscribe":
-          case "resources/unsubscribe":
-            if (!this._serverCapabilities?.resources) {
-              throw new Error(`Server does not support resources (required for ${method})`);
-            }
-            if (method === "resources/subscribe" && !this._serverCapabilities.resources.subscribe) {
-              throw new Error(`Server does not support resource subscriptions (required for ${method})`);
-            }
-            break;
-          case "tools/call":
-          case "tools/list":
-            if (!this._serverCapabilities?.tools) {
-              throw new Error(`Server does not support tools (required for ${method})`);
-            }
-            break;
-          case "completion/complete":
-            if (!this._serverCapabilities?.completions) {
-              throw new Error(`Server does not support completions (required for ${method})`);
-            }
-            break;
-          case "initialize":
-            break;
-          case "ping":
-            break;
-        }
-      }
-      assertNotificationCapability(method) {
-        switch (method) {
-          case "notifications/roots/list_changed":
-            if (!this._capabilities.roots?.listChanged) {
-              throw new Error(`Client does not support roots list changed notifications (required for ${method})`);
-            }
-            break;
-          case "notifications/initialized":
-            break;
-          case "notifications/cancelled":
-            break;
-          case "notifications/progress":
-            break;
-        }
-      }
-      assertRequestHandlerCapability(method) {
-        if (!this._capabilities) {
-          return;
-        }
-        switch (method) {
-          case "sampling/createMessage":
-            if (!this._capabilities.sampling) {
-              throw new Error(`Client does not support sampling capability (required for ${method})`);
-            }
-            break;
-          case "elicitation/create":
-            if (!this._capabilities.elicitation) {
-              throw new Error(`Client does not support elicitation capability (required for ${method})`);
-            }
-            break;
-          case "roots/list":
-            if (!this._capabilities.roots) {
-              throw new Error(`Client does not support roots capability (required for ${method})`);
-            }
-            break;
-          case "tasks/get":
-          case "tasks/list":
-          case "tasks/result":
-          case "tasks/cancel":
-            if (!this._capabilities.tasks) {
-              throw new Error(`Client does not support tasks capability (required for ${method})`);
-            }
-            break;
-          case "ping":
-            break;
-        }
-      }
-      assertTaskCapability(method) {
-        assertToolsCallTaskCapability(this._serverCapabilities?.tasks?.requests, method, "Server");
-      }
-      assertTaskHandlerCapability(method) {
-        if (!this._capabilities) {
-          return;
-        }
-        assertClientRequestTaskCapability(this._capabilities.tasks?.requests, method, "Client");
-      }
-      async ping(options) {
-        return this.request({ method: "ping" }, EmptyResultSchema, options);
-      }
-      async complete(params, options) {
-        return this.request({ method: "completion/complete", params }, CompleteResultSchema, options);
-      }
-      async setLoggingLevel(level, options) {
-        return this.request({ method: "logging/setLevel", params: { level } }, EmptyResultSchema, options);
-      }
-      async getPrompt(params, options) {
-        return this.request({ method: "prompts/get", params }, GetPromptResultSchema, options);
-      }
-      async listPrompts(params, options) {
-        return this.request({ method: "prompts/list", params }, ListPromptsResultSchema, options);
-      }
-      async listResources(params, options) {
-        return this.request({ method: "resources/list", params }, ListResourcesResultSchema, options);
-      }
-      async listResourceTemplates(params, options) {
-        return this.request({ method: "resources/templates/list", params }, ListResourceTemplatesResultSchema, options);
-      }
-      async readResource(params, options) {
-        return this.request({ method: "resources/read", params }, ReadResourceResultSchema, options);
-      }
-      async subscribeResource(params, options) {
-        return this.request({ method: "resources/subscribe", params }, EmptyResultSchema, options);
-      }
-      async unsubscribeResource(params, options) {
-        return this.request({ method: "resources/unsubscribe", params }, EmptyResultSchema, options);
-      }
-      /**
-       * Calls a tool and waits for the result. Automatically validates structured output if the tool has an outputSchema.
-       *
-       * For task-based execution with streaming behavior, use client.experimental.tasks.callToolStream() instead.
-       */
-      async callTool(params, resultSchema = CallToolResultSchema, options) {
-        if (this.isToolTaskRequired(params.name)) {
-          throw new McpError(ErrorCode.InvalidRequest, `Tool "${params.name}" requires task-based execution. Use client.experimental.tasks.callToolStream() instead.`);
-        }
-        const result = await this.request({ method: "tools/call", params }, resultSchema, options);
-        const validator = this.getToolOutputValidator(params.name);
-        if (validator) {
-          if (!result.structuredContent && !result.isError) {
-            throw new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`);
-          }
-          if (result.structuredContent) {
-            try {
-              const validationResult = validator(result.structuredContent);
-              if (!validationResult.valid) {
-                throw new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`);
-              }
-            } catch (error2) {
-              if (error2 instanceof McpError) {
-                throw error2;
-              }
-              throw new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error2 instanceof Error ? error2.message : String(error2)}`);
-            }
-          }
-        }
-        return result;
-      }
-      isToolTask(toolName) {
-        if (!this._serverCapabilities?.tasks?.requests?.tools?.call) {
-          return false;
-        }
-        return this._cachedKnownTaskTools.has(toolName);
-      }
-      /**
-       * Check if a tool requires task-based execution.
-       * Unlike isToolTask which includes 'optional' tools, this only checks for 'required'.
-       */
-      isToolTaskRequired(toolName) {
-        return this._cachedRequiredTaskTools.has(toolName);
-      }
-      /**
-       * Cache validators for tool output schemas.
-       * Called after listTools() to pre-compile validators for better performance.
-       */
-      cacheToolMetadata(tools) {
-        this._cachedToolOutputValidators.clear();
-        this._cachedKnownTaskTools.clear();
-        this._cachedRequiredTaskTools.clear();
-        for (const tool of tools) {
-          if (tool.outputSchema) {
-            const toolValidator = this._jsonSchemaValidator.getValidator(tool.outputSchema);
-            this._cachedToolOutputValidators.set(tool.name, toolValidator);
-          }
-          const taskSupport = tool.execution?.taskSupport;
-          if (taskSupport === "required" || taskSupport === "optional") {
-            this._cachedKnownTaskTools.add(tool.name);
-          }
-          if (taskSupport === "required") {
-            this._cachedRequiredTaskTools.add(tool.name);
-          }
-        }
-      }
-      /**
-       * Get cached validator for a tool
-       */
-      getToolOutputValidator(toolName) {
-        return this._cachedToolOutputValidators.get(toolName);
-      }
-      async listTools(params, options) {
-        const result = await this.request({ method: "tools/list", params }, ListToolsResultSchema, options);
-        this.cacheToolMetadata(result.tools);
-        return result;
-      }
-      /**
-       * Set up a single list changed handler.
-       * @internal
-       */
-      _setupListChangedHandler(listType, notificationSchema, options, fetcher) {
-        const parseResult = ListChangedOptionsBaseSchema.safeParse(options);
-        if (!parseResult.success) {
-          throw new Error(`Invalid ${listType} listChanged options: ${parseResult.error.message}`);
-        }
-        if (typeof options.onChanged !== "function") {
-          throw new Error(`Invalid ${listType} listChanged options: onChanged must be a function`);
-        }
-        const { autoRefresh, debounceMs } = parseResult.data;
-        const { onChanged } = options;
-        const refresh = async () => {
-          if (!autoRefresh) {
-            onChanged(null, null);
-            return;
-          }
-          try {
-            const items = await fetcher();
-            onChanged(null, items);
-          } catch (e) {
-            const error2 = e instanceof Error ? e : new Error(String(e));
-            onChanged(error2, null);
-          }
-        };
-        const handler = () => {
-          if (debounceMs) {
-            const existingTimer = this._listChangedDebounceTimers.get(listType);
-            if (existingTimer) {
-              clearTimeout(existingTimer);
-            }
-            const timer = setTimeout(refresh, debounceMs);
-            this._listChangedDebounceTimers.set(listType, timer);
-          } else {
-            refresh();
-          }
-        };
-        this.setNotificationHandler(notificationSchema, handler);
-      }
-      async sendRootsListChanged() {
-        return this.notification({ method: "notifications/roots/list_changed" });
-      }
-    };
-  }
-});
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js
-import process3 from "node:process";
-import { PassThrough } from "node:stream";
-function getDefaultEnvironment() {
-  const env = {};
-  for (const key of DEFAULT_INHERITED_ENV_VARS) {
-    const value = process3.env[key];
-    if (value === void 0) {
-      continue;
-    }
-    if (value.startsWith("()")) {
-      continue;
-    }
-    env[key] = value;
-  }
-  return env;
-}
-var import_cross_spawn3, DEFAULT_INHERITED_ENV_VARS, StdioClientTransport;
-var init_stdio2 = __esm({
-  "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js"() {
-    import_cross_spawn3 = __toESM(require_cross_spawn(), 1);
-    init_stdio();
-    DEFAULT_INHERITED_ENV_VARS = process3.platform === "win32" ? [
-      "APPDATA",
-      "HOMEDRIVE",
-      "HOMEPATH",
-      "LOCALAPPDATA",
-      "PATH",
-      "PROCESSOR_ARCHITECTURE",
-      "SYSTEMDRIVE",
-      "SYSTEMROOT",
-      "TEMP",
-      "USERNAME",
-      "USERPROFILE",
-      "PROGRAMFILES"
-    ] : (
-      /* list inspired by the default env inheritance of sudo */
-      ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"]
-    );
-    StdioClientTransport = class {
-      constructor(server2) {
-        this._stderrStream = null;
-        this._serverParams = server2;
-        this._readBuffer = new ReadBuffer({ maxBufferSize: server2.maxBufferSize });
-        if (server2.stderr === "pipe" || server2.stderr === "overlapped") {
-          this._stderrStream = new PassThrough();
-        }
-      }
-      /**
-       * Starts the server process and prepares to communicate with it.
-       */
-      async start() {
-        if (this._process) {
-          throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
-        }
-        return new Promise((resolve11, reject) => {
-          this._process = (0, import_cross_spawn3.default)(this._serverParams.command, this._serverParams.args ?? [], {
-            // merge default env with server env because mcp server needs some env vars
-            env: {
-              ...getDefaultEnvironment(),
-              ...this._serverParams.env
-            },
-            stdio: ["pipe", "pipe", this._serverParams.stderr ?? "inherit"],
-            shell: false,
-            windowsHide: process3.platform === "win32",
-            cwd: this._serverParams.cwd
-          });
-          this._process.on("error", (error2) => {
-            reject(error2);
-            this.onerror?.(error2);
-          });
-          this._process.on("spawn", () => {
-            resolve11();
-          });
-          this._process.on("close", (_code) => {
-            this._process = void 0;
-            this.onclose?.();
-          });
-          this._process.stdin?.on("error", (error2) => {
-            this.onerror?.(error2);
-          });
-          this._process.stdout?.on("data", (chunk) => {
-            try {
-              this._readBuffer.append(chunk);
-              this.processReadBuffer();
-            } catch (error2) {
-              this.onerror?.(error2);
-              this.close().catch(() => {
-              });
-            }
-          });
-          this._process.stdout?.on("error", (error2) => {
-            this.onerror?.(error2);
-          });
-          if (this._stderrStream && this._process.stderr) {
-            this._process.stderr.pipe(this._stderrStream);
-          }
-        });
-      }
-      /**
-       * The stderr stream of the child process, if `StdioServerParameters.stderr` was set to "pipe" or "overlapped".
-       *
-       * If stderr piping was requested, a PassThrough stream is returned _immediately_, allowing callers to
-       * attach listeners before the start method is invoked. This prevents loss of any early
-       * error output emitted by the child process.
-       */
-      get stderr() {
-        if (this._stderrStream) {
-          return this._stderrStream;
-        }
-        return this._process?.stderr ?? null;
-      }
-      /**
-       * The child process pid spawned by this transport.
-       *
-       * This is only available after the transport has been started.
-       */
-      get pid() {
-        return this._process?.pid ?? null;
-      }
-      processReadBuffer() {
-        while (true) {
-          try {
-            const message = this._readBuffer.readMessage();
-            if (message === null) {
-              break;
-            }
-            this.onmessage?.(message);
-          } catch (error2) {
-            this.onerror?.(error2);
-          }
-        }
-      }
-      async close() {
-        if (this._process) {
-          const processToClose = this._process;
-          this._process = void 0;
-          const closePromise = new Promise((resolve11) => {
-            processToClose.once("close", () => {
-              resolve11();
-            });
-          });
-          try {
-            processToClose.stdin?.end();
-          } catch {
-          }
-          await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
-          if (processToClose.exitCode === null) {
-            try {
-              processToClose.kill("SIGTERM");
-            } catch {
-            }
-            await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
-          }
-          if (processToClose.exitCode === null) {
-            try {
-              processToClose.kill("SIGKILL");
-            } catch {
-            }
-          }
-        }
-        this._readBuffer.clear();
-      }
-      send(message) {
-        return new Promise((resolve11) => {
-          if (!this._process?.stdin) {
-            throw new Error("Not connected");
-          }
-          const json2 = serializeMessage(message);
-          if (this._process.stdin.write(json2)) {
-            resolve11();
-          } else {
-            this._process.stdin.once("drain", resolve11);
-          }
-        });
-      }
-    };
-  }
-});
-
-// dist/doctor.js
-var doctor_exports = {};
-__export(doctor_exports, {
-  demo: () => demo,
-  doctor: () => doctor
-});
-import * as fs15 from "node:fs";
-import * as os5 from "node:os";
-import * as path16 from "node:path";
-function directoryCheck(directory, forStorage = false) {
-  try {
-    let candidate = directory;
-    let stat = fs15.statSync(candidate, { throwIfNoEntry: false });
-    while (forStorage && !stat) {
-      candidate = path16.dirname(candidate);
-      stat = fs15.statSync(candidate, { throwIfNoEntry: false });
-    }
-    if (!stat?.isDirectory())
-      throw new Error(candidate + " is not a directory");
-    fs15.accessSync(candidate, fs15.constants.R_OK | fs15.constants.X_OK | fs15.constants.W_OK);
-    return { ok: true, path: directory };
-  } catch (error2) {
-    return { ok: false, path: directory, error: error2.message };
-  }
-}
-async function withMcp(entry, env, action) {
-  const client = new Client({ name: "workflow-local-check", version: "1.0.0" });
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry],
-    env,
-    stderr: "ignore"
-  });
-  try {
-    await client.connect(transport, { timeout: MCP_TIMEOUT });
-    return await action(client);
-  } finally {
-    await client.close();
-  }
-}
-async function checkCodex() {
-  try {
-    const { version: version3, source, launcher } = await prepareCodexRuntime();
-    return { ok: true, version: version3, source, launcher };
-  } catch (error2) {
-    return { ok: false, error: error2.message };
-  }
-}
-async function checkMcp(entry, env) {
-  try {
-    const tools = await withMcp(entry, env, async (client) => {
-      const listing = await client.listTools(void 0, { timeout: MCP_TIMEOUT });
-      return listing.tools.map((tool) => tool.name);
-    });
-    if (!tools.includes("workflow_create") || !tools.includes("workflow_status")) {
-      throw new Error("The server does not expose the expected workflow tools");
-    }
-    return { ok: true, entry, tools };
-  } catch (error2) {
-    return { ok: false, entry, error: error2.message };
-  }
-}
-async function doctor(entry, pluginRoot2, workspace2) {
-  const runsRoot = new Engine(workspace2, storageOptions(workspace2, pluginRoot2)).runsDir();
-  const env = {
-    CODEX_WF_ROOT: workspace2,
-    CODEX_HOME: process.env.CODEX_HOME ?? "",
-    CODEX_WF_DATA_DIR: process.env.CODEX_WF_DATA_DIR ?? ""
-  };
-  const [codex, mcp] = await Promise.all([checkCodex(), checkMcp(entry, env)]);
-  const version3 = process.versions.node;
-  const checks = {
-    node: { ok: Number(version3.split(".")[0]) >= 22, version: version3, minimum: 22 },
-    codex,
-    workspace: directoryCheck(workspace2),
-    storage: directoryCheck(runsRoot, true),
-    mcp
-  };
-  return { ok: Object.values(checks).every((check) => check.ok), checks };
-}
-async function demo(entry) {
-  const root = fs15.mkdtempSync(path16.join(os5.tmpdir(), "workflow-demo-"));
-  try {
-    const workspace2 = path16.join(root, "project");
-    fs15.mkdirSync(workspace2);
-    fs15.writeFileSync(path16.join(workspace2, "sample.txt"), "First line\nSecond line\n", "utf8");
-    const env = {
-      CODEX_WF_ROOT: workspace2,
-      CODEX_HOME: path16.join(root, "codex-home"),
-      CODEX_WF_DATA_DIR: path16.join(root, "state"),
-      CODEX_BIN: path16.join(root, "no-codex-in-demo")
-    };
-    return await withMcp(entry, env, async (client) => {
-      const signal = AbortSignal.timeout(17e3);
-      const call = async (name, args2) => {
-        const response = await client.callTool({ name, arguments: args2 }, void 0, { signal, timeout: MCP_TIMEOUT });
-        const content = response.content;
-        const text = Array.isArray(content) ? content.find((item) => item.type === "text")?.text : void 0;
-        if (typeof text !== "string" || response.isError)
-          throw new Error(text ?? "Missing result from " + name);
-        return JSON.parse(text);
-      };
-      const created = await call("workflow_create", {
-        workspace: workspace2,
-        name: "Local workflow demo",
-        sandbox: "read-only",
-        auto_confirm: true,
-        script: [
-          'phase("Read sample");',
-          'const sample = await files.read("sample.txt");',
-          'phase("Report result");',
-          'report({ lines: sample.trimEnd().split("\\n").length });',
-          'return "Local workflow completed.";'
-        ].join("\n")
-      });
-      if (typeof created.run_id !== "string")
-        throw new Error("The built-in workflow did not compile");
-      const args = { run_id: created.run_id };
-      let snapshot = await call("workflow_status", args);
-      while (snapshot.status === "running") {
-        snapshot = await call("workflow_wait", { ...args, timeout_ms: 1e3 });
-      }
-      if (snapshot.status !== "completed")
-        throw new Error("The demo did not complete: " + JSON.stringify(snapshot.error ?? snapshot.status));
-      const { status: status2, phases, reports, result } = snapshot;
-      return { status: status2, phases, reports, result };
-    });
-  } finally {
-    fs15.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
-}
-var MCP_TIMEOUT;
-var init_doctor = __esm({
-  "dist/doctor.js"() {
-    "use strict";
-    init_client2();
-    init_stdio2();
-    init_engine();
-    init_launcher();
-    init_storage();
-    MCP_TIMEOUT = 12e3;
-  }
-});
-
-// dist/maintenance.js
-import * as fs16 from "node:fs";
-import * as path17 from "node:path";
-function runLogs(dir) {
-  const root = fs16.realpathSync(dir);
-  return LOGS.flatMap((name) => {
-    const file = path17.join(root, name);
-    const stat = fs16.lstatSync(file, { throwIfNoEntry: false });
-    return stat?.isFile() ? [{ name, bytes: stat.size, mtime: stat.mtimeMs, inode: stat.ino }] : [];
-  });
-}
-function pruneRunLogs(engine, options) {
-  if (!path17.isAbsolute(options.project))
-    throw new Error("Log retention requires an absolute project path.");
-  const threshold = Date.parse(options.before);
-  if (!Number.isFinite(threshold))
-    throw new Error("Log retention requires a valid cutoff date.");
-  const project = projectKey(options.project);
-  const runs = engine.listRuns().filter(({ meta: meta2, readOnly }) => !readOnly && RETAINED_STATUSES.has(meta2.status) && projectKey(meta2.workspace) === project && Date.parse(meta2.finishedAt ?? meta2.createdAt) < threshold).flatMap(({ id: id2, dir }) => {
-    const files = runLogs(dir);
-    return files.length > 0 ? [{ run_id: id2, files, bytes: files.reduce((total, file) => total + file.bytes, 0) }] : [];
-  });
-  const confirmation = sha256(JSON.stringify([project, threshold, runs]));
-  if (options.confirmation === void 0)
-    return { runs, confirmation, removed: 0 };
-  if (options.confirmation !== confirmation)
-    throw new Error("The removal confirmation is stale. Review a new preview.");
-  let removed = 0;
-  for (const candidate of runs) {
-    const run = engine.getRun(candidate.run_id);
-    run.withOwnership(() => {
-      const root = fs16.realpathSync(run.dir);
-      const store = fs16.realpathSync(engine.runsDir());
-      if (path17.dirname(root) !== store || path17.basename(root) !== run.id || !RETAINED_STATUSES.has(run.meta.status) || JSON.stringify(runLogs(root)) !== JSON.stringify(candidate.files)) {
-        throw new Error("Logs for " + run.id + " changed. Review a new preview.");
-      }
-      for (const file of candidate.files)
-        fs16.unlinkSync(path17.join(root, file.name));
-      run.meta.logsPruned = true;
-      run.saveMeta();
-      removed++;
-    });
-  }
-  return { runs, confirmation, removed };
-}
-var LOGS, RETAINED_STATUSES;
-var init_maintenance = __esm({
-  "dist/maintenance.js"() {
-    "use strict";
-    init_history();
-    init_util2();
-    LOGS = ["live.log", "agent-output.jsonl"];
-    RETAINED_STATUSES = /* @__PURE__ */ new Set(["completed", "errored", "superseded"]);
-  }
-});
-
-// dist/run-publish.js
-import { createHash as createHash5 } from "node:crypto";
-import * as fs17 from "node:fs";
-import * as os6 from "node:os";
-import * as path18 from "node:path";
-function destinationPath(destination, run) {
-  if (!path18.isAbsolute(destination))
-    throw new Error("The publication destination must be an absolute path.");
-  const resolved = path18.resolve(destination);
-  let parent;
-  try {
-    parent = fs17.realpathSync(path18.dirname(resolved));
-    if (!fs17.statSync(parent).isDirectory())
-      throw new Error("Not a directory.");
-  } catch (error2) {
-    throw new Error("The publication destination parent must be an existing directory.", { cause: error2 });
-  }
-  const target = path18.join(parent, path18.basename(resolved));
-  const history = fs17.realpathSync(path18.dirname(run.dir));
-  const relative8 = path18.relative(history, target);
-  if (!relative8 || !path18.isAbsolute(relative8) && relative8 !== ".." && !relative8.startsWith(".." + path18.sep)) {
-    throw new Error("The publication destination cannot be inside run history.");
-  }
-  if (fs17.lstatSync(target, { throwIfNoEntry: false }))
-    throw new Error("The publication destination already exists.");
-  return target;
-}
-function shareableReport(run, include, attachments) {
-  const original = exportRun(run, false);
-  const { id: id2, status: status2, createdAt, startedAt, finishedAt, durationMs } = original.run;
-  const roots = [run.meta.workspace, path18.dirname(path18.dirname(run.dir)), run.dir];
-  const paths = [...new Set(roots.flatMap((root) => [root, root.replaceAll("\\", "/")]))].filter((root) => root.length > 1).sort((a, b) => b.length - a.length);
-  const escape3 = (text2) => text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const localPaths = new RegExp(paths.map(escape3).join("|"), process.platform === "win32" ? "gi" : "g");
-  const text = (value) => value.replace(localPaths, "[local path]").replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]");
-  const sanitize = (value) => {
-    if (typeof value === "string")
-      return text(value);
-    if (Array.isArray(value))
-      return value.map(sanitize);
-    if (!value || typeof value !== "object")
-      return value;
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [
-      text(key),
-      /password|passwd|secret|token|credential|api[-_]?key|authorization|cookie/i.test(key) ? "[redacted]" : sanitize(child)
-    ]));
-  };
-  return {
-    run: { id: id2, status: status2, createdAt, startedAt, finishedAt, durationMs },
-    ...include.includes("result") && original.result !== void 0 ? { result: sanitize(original.result) } : {},
-    ...include.includes("reports") ? { reports: sanitize(original.reports) } : {},
-    ...attachments.length ? { artifacts: attachments.map(({ path: path22, attachment }) => ({ path: path22, ...attachment })) } : {}
-  };
-}
-function hashAttachment(source, copy, id2) {
-  const hash = createHash5("sha256");
-  const buffer = Buffer.alloc(64 * 1024);
-  let bytes = 0;
-  let input;
-  let output;
-  try {
-    input = fs17.openSync(source, fs17.constants.O_RDONLY | (fs17.constants.O_NOFOLLOW ?? 0) | (fs17.constants.O_NONBLOCK ?? 0));
-    if (!fs17.fstatSync(input).isFile())
-      throw new Error("Not a regular file.");
-    if (copy)
-      output = fs17.openSync(copy, "wx", 384);
-    for (let count2 = fs17.readSync(input, buffer); count2 > 0; count2 = fs17.readSync(input, buffer)) {
-      const chunk = buffer.subarray(0, count2);
-      bytes += count2;
-      hash.update(chunk);
-      if (output !== void 0)
-        fs17.writeFileSync(output, chunk);
-    }
-  } catch (error2) {
-    throw new Error(`Attachment ${id2} is unavailable.`, { cause: error2 });
-  } finally {
-    if (input !== void 0)
-      fs17.closeSync(input);
-    if (output !== void 0)
-      fs17.closeSync(output);
-  }
-  return { bytes, sha256: hash.digest("hex") };
-}
-function attachmentFiles(run, selections, scratch) {
-  const records = publishedArtifacts(run);
-  const files = [];
-  const selected = /* @__PURE__ */ new Set();
-  for (const selection of selections) {
-    const versioned = /^(.*):([1-9]\d*)$/.exec(selection);
-    const id2 = versioned?.[1] ?? selection;
-    const version3 = versioned ? Number(versioned[2]) : void 0;
-    const artifact = records.findLast((record5) => record5.id === id2 && (version3 === void 0 || record5.version === version3));
-    if (!artifact)
-      throw new Error(`Attachment ${selection} was not published by this run.`);
-    if (selected.has(artifact))
-      continue;
-    selected.add(artifact);
-    const source = localArtifact(run, artifact);
-    if (!source)
-      throw new Error(`Attachment ${selection} is unavailable.`);
-    const extension = path18.extname(source.name).toLowerCase();
-    const relative8 = `attachments/${String(files.length + 1).padStart(3, "0")}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ".bin"}`;
-    const attachment = { id: id2, version: artifact.version };
-    files.push({ path: relative8, ...hashAttachment(source.file, scratch ? path18.join(scratch, relative8) : void 0, id2), attachment });
-  }
-  return files;
-}
-function removeTemp(parent, directory) {
-  if (fs17.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() && path18.dirname(fs17.realpathSync(directory)) === parent) {
-    fs17.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-  }
-}
-function setSharePermissions(directory, mode) {
-  for (const entry of fs17.readdirSync(directory, { withFileTypes: true })) {
-    const child = path18.join(directory, entry.name);
-    if (entry.isDirectory())
-      setSharePermissions(child, mode);
-    else
-      fs17.chmodSync(child, mode & 420);
-  }
-  fs17.chmodSync(directory, mode);
-}
-function installBundle(scratch, destination) {
-  const parent = path18.dirname(destination);
-  const mode = process.platform === "win32" ? void 0 : 448 | fs17.statSync(parent).mode & 1069;
-  const staged = fs17.mkdtempSync(path18.join(parent, ".workflow-publish-"));
-  try {
-    for (const name of fs17.readdirSync(scratch)) {
-      fs17.cpSync(path18.join(scratch, name), path18.join(staged, name), { recursive: true, force: false, errorOnExist: true });
-    }
-    if (mode !== void 0)
-      setSharePermissions(staged, mode);
-    try {
-      fs17.mkdirSync(destination);
-    } catch (error2) {
-      if (error2.code === "EEXIST")
-        throw new Error("The publication destination already exists.", { cause: error2 });
-      throw error2;
-    }
-    try {
-      if (mode !== void 0)
-        fs17.chmodSync(destination, mode);
-      fs17.renameSync(staged, path18.join(destination, "bundle"));
-    } catch (error2) {
-      try {
-        fs17.rmdirSync(destination);
-      } catch {
-      }
-      throw error2;
-    }
-  } finally {
-    removeTemp(parent, staged);
-  }
-}
-function publishRun(run, options) {
-  const { confirmation, format, include } = options;
-  if (format !== "json" && format !== "markdown")
-    throw new Error("Publication format must be json or markdown.");
-  if (include.some((name) => name !== "result" && name !== "reports"))
-    throw new Error("Publication --include must be result or reports.");
-  const destination = destinationPath(options.destination, run);
-  const temporary = fs17.realpathSync(os6.tmpdir());
-  const scratch = confirmation === void 0 ? void 0 : fs17.mkdtempSync(path18.join(temporary, "wf-publish-private-"));
-  try {
-    if (scratch && options.attachments.length)
-      fs17.mkdirSync(path18.join(scratch, "attachments"));
-    const attachments = attachmentFiles(run, options.attachments, scratch);
-    const data = shareableReport(run, include, attachments);
-    const report = format === "markdown" ? exportMarkdown(data) : JSON.stringify(data, null, 2) + "\n";
-    const reportPath = format === "markdown" ? "report.md" : "report.json";
-    const manifest = {
-      schemaVersion: 1,
-      runId: run.id,
-      format,
-      files: [{ path: reportPath, bytes: Buffer.byteLength(report), sha256: sha256(report) }, ...attachments]
-    };
-    const digest2 = sha256(JSON.stringify([destination, [...new Set(include)].sort(), manifest]));
-    if (scratch === void 0)
-      return { published: false, destination, manifest, report, confirmation: digest2 };
-    if (confirmation !== digest2)
-      throw new Error("The publication confirmation is stale. Review a new preview.");
-    fs17.writeFileSync(path18.join(scratch, reportPath), report);
-    fs17.writeFileSync(path18.join(scratch, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-    installBundle(scratch, destination);
-    return { published: true, destination, manifest, confirmation: digest2 };
-  } finally {
-    if (scratch)
-      removeTemp(temporary, scratch);
-  }
-}
-var init_run_publish = __esm({
-  "dist/run-publish.js"() {
-    "use strict";
-    init_run_export();
-    init_util2();
-  }
-});
-
-// dist/remote.js
-var remote_exports = {};
-__export(remote_exports, {
-  remoteCli: () => remoteCli,
-  remoteWorker: () => remoteWorker
-});
-import * as fs18 from "node:fs";
-import * as path19 from "node:path";
-import { parseArgs } from "node:util";
-function record4(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function validateRequest(value) {
-  if (!record4(value) || value.version !== 1 || typeof value.job !== "string" || !ALIAS.test(value.job)) {
-    throw new RemoteError("Expected a version 1 remote request with a job alias.");
-  }
-  const { op, job, args, confirmation, requestId } = value;
-  if (op !== "prepare" && op !== "run" && op !== "status")
-    throw new RemoteError("Invalid remote operation.");
-  const fields = [
-    "version",
-    "op",
-    "job",
-    ...op !== "status" ? ["args"] : [],
-    ...op !== "prepare" ? ["requestId"] : [],
-    ...op === "run" ? ["confirmation"] : []
-  ];
-  if (Object.keys(value).some((key) => !fields.includes(key)))
-    throw new RemoteError("Unexpected remote request field.");
-  if (args !== void 0 && !record4(args))
-    throw new RemoteError("Remote arguments must be a JSON object.");
-  if (op !== "prepare" && (typeof requestId !== "string" || !REQUEST_ID.test(requestId))) {
-    throw new RemoteError("A lowercase UUID request ID is required.");
-  }
-  if (op === "run" && (typeof confirmation !== "string" || !DIGEST.test(confirmation))) {
-    throw new RemoteError("A confirmation digest from remote prepare is required.");
-  }
-  return { op, job, args: args ?? {}, requestId, confirmation };
-}
-function loadJob(job) {
-  const file = process.env.CODEX_WF_REMOTE_CONFIG;
-  let config2;
-  try {
-    if (!file || !path19.isAbsolute(file))
-      throw new Error();
-    config2 = JSON.parse(fs18.readFileSync(file, "utf8"));
-  } catch {
-    throw new RemoteError("Worker configuration must be a readable JSON file at an absolute CODEX_WF_REMOTE_CONFIG path.");
-  }
-  if (!record4(config2) || config2.version !== 1 || !record4(config2.jobs))
-    throw new RemoteError("Invalid worker configuration.");
-  if (!Object.hasOwn(config2.jobs, job))
-    throw new RemoteError("Remote job is not enabled.");
-  const entry = config2.jobs[job];
-  if (!record4(entry) || typeof entry.workspace !== "string" || !path19.isAbsolute(entry.workspace) || typeof entry.workflow !== "string" || typeof entry.scriptDigest !== "string" || !DIGEST.test(entry.scriptDigest)) {
-    throw new RemoteError("Invalid remote job configuration.");
-  }
-  return { workspace: path19.resolve(entry.workspace), workflow: entry.workflow, scriptDigest: entry.scriptDigest };
-}
-function runStatus(job, requestId, run) {
-  const oversized = run.result !== void 0 && Buffer.byteLength(JSON.stringify(run.result)) > MAX_RESULT;
-  return {
-    version: 1,
-    job,
-    requestId,
-    runId: run.id,
-    status: run.meta.status,
-    execution: executionState(run.dir, run.meta.status, run.isLive(), run.readOnly),
-    pendingHoles: run.holesPending.size,
-    stopReason: run.meta.stopReason === "remote_interaction_required" || run.meta.stopReason === "remote_timeout" ? run.meta.stopReason : void 0,
-    result: oversized ? void 0 : run.result,
-    resultOmitted: oversized || void 0
-  };
-}
-async function handleRemote(input, pluginRoot2) {
-  const { op, job, args, requestId, confirmation } = validateRequest(input);
-  const target = loadJob(job);
-  const options = storageOptions(target.workspace, pluginRoot2);
-  const engine = new Engine(target.workspace, { runsRoot: options.runsRoot });
-  const receiptDir = path19.join(path19.dirname(engine.runsDir()), "remote-requests", sha256(job), requestId ?? "");
-  const claimFile = path19.join(receiptDir, "request.json");
-  const runFile = path19.join(receiptDir, "run-id");
-  const reserved = { version: 1, job, requestId, status: "reserved" };
-  const currentClaim = () => {
-    if (!fs18.existsSync(receiptDir))
-      throw new RemoteError("Unknown remote request.");
-    if (!fs18.existsSync(claimFile))
-      return void 0;
-    const claim3 = JSON.parse(fs18.readFileSync(claimFile, "utf8"));
-    if (claim3.workspace !== target.workspace || claim3.workflow !== target.workflow) {
-      throw new RemoteError("Remote request no longer belongs to this job.");
-    }
-    return claim3;
-  };
-  const status2 = (claim3) => {
-    if (!claim3)
-      return reserved;
-    if (!fs18.existsSync(runFile))
-      return reserved;
-    const run2 = engine.getRun(fs18.readFileSync(runFile, "utf8"));
-    if (run2.meta.workspace !== claim3.canonicalWorkspace || run2.meta.savedWorkflow?.name !== claim3.workflow) {
-      throw new RemoteError("Remote request no longer belongs to this job.");
-    }
-    return runStatus(job, requestId, run2);
-  };
-  if (op === "status")
-    return status2(currentClaim());
-  const requestDigest = sha256(JSON.stringify([confirmation, args]));
-  const repeat = () => {
-    const claim3 = currentClaim();
-    if (claim3 && claim3.requestDigest !== requestDigest)
-      throw new RemoteError("Remote request ID is already bound to another plan.");
-    return status2(claim3);
-  };
-  if (op === "run" && fs18.existsSync(receiptDir))
-    return repeat();
-  let canonicalWorkspace;
-  try {
-    canonicalWorkspace = fs18.realpathSync(target.workspace);
-    if (!fs18.statSync(canonicalWorkspace).isDirectory())
-      throw new Error();
-  } catch {
-    throw new RemoteError("Configured remote workspace is unavailable.");
-  }
-  const store = new Store(canonicalWorkspace);
-  let selected;
-  try {
-    selected = store.get(target.workflow, "project");
-  } catch {
-    throw new RemoteError("The pinned project workflow is unavailable.");
-  }
-  if (sha256(selected.script) !== target.scriptDigest)
-    throw new RemoteError("The saved script changed from its pinned digest.");
-  let normalized;
-  try {
-    normalized = store.validateArgs(selected, args);
-  } catch (error2) {
-    throw new RemoteError(error2.message);
-  }
-  const { id: id2, revision, name, scope } = selected;
-  const plan = {
-    version: 1,
-    job,
-    workspaceDigest: sha256(canonicalWorkspace),
-    savedWorkflow: { id: id2, revision, name, scope },
-    scriptDigest: target.scriptDigest,
-    args: normalized,
-    ...POLICY,
-    timeoutMs: RUN_TIMEOUT_MS
-  };
-  const approved = sha256(JSON.stringify(plan));
-  if (op === "prepare")
-    return { plan, confirmation: approved };
-  if (confirmation !== approved)
-    throw new RemoteError("Plan changed or confirmation does not match. Run remote prepare again.");
-  fs18.mkdirSync(path19.dirname(receiptDir), { recursive: true, mode: 448 });
-  try {
-    fs18.mkdirSync(receiptDir, { mode: 448 });
-  } catch (error2) {
-    if (error2.code !== "EEXIST")
-      throw error2;
-    return repeat();
-  }
-  const claim2 = { workspace: target.workspace, canonicalWorkspace, workflow: target.workflow, requestDigest };
-  writeFileAtomic(claimFile, JSON.stringify(claim2));
-  const run = engine.createRun({
-    name,
-    workspace: canonicalWorkspace,
-    script: selected.script,
-    args: normalized,
-    savedWorkflow: plan.savedWorkflow,
-    ...POLICY
-  });
-  writeFileAtomic(runFile, run.id);
-  const timeout = setTimeout(() => run.stop("remote_timeout"), RUN_TIMEOUT_MS);
-  const questions = setInterval(() => {
-    if (run.questionsPending.size)
-      run.stop("remote_interaction_required");
-  }, 100);
-  try {
-    await run.startExecution();
-  } finally {
-    clearTimeout(timeout);
-    clearInterval(questions);
-    run.journal.close();
-  }
-  return runStatus(job, requestId, run);
-}
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new RemoteError("Expected one JSON remote request.");
-  }
-}
-async function remoteWorker(pluginRoot2) {
-  try {
-    if (process.argv.length !== 3)
-      throw new RemoteError("remote-worker accepts a single request on stdin.");
-    const chunks = [];
-    let bytes = 0;
-    const timeout = setTimeout(() => process.stdin.destroy(new RemoteError("Remote request timed out.")), 1e4);
-    try {
-      for await (const chunk of process.stdin) {
-        bytes += chunk.length;
-        if (bytes > MAX_INPUT)
-          throw new RemoteError("Remote request exceeds 32 KiB.");
-        chunks.push(chunk);
-      }
-    } finally {
-      clearTimeout(timeout);
-    }
-    console.log(JSON.stringify(await handleRemote(parseJson(Buffer.concat(chunks).toString("utf8")), pluginRoot2)));
-  } catch (error2) {
-    console.log(JSON.stringify({ version: 1, error: error2 instanceof RemoteError ? error2.message : "Worker operation failed. Check worker state." }));
-    process.exitCode = 1;
-  }
-}
-function remoteCli(argv) {
-  if (argv.length === 0 || argv.includes("--help")) {
-    console.log(USAGE);
-    return;
-  }
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: { args: STRING, "request-id": STRING, confirmation: STRING }
-  });
-  const [op, host, job] = positionals;
-  if (positionals.length !== 3)
-    throw new Error(USAGE);
-  if (!host || !ALIAS.test(host))
-    throw new Error("Provide a configured SSH host alias.");
-  const request = {
-    version: 1,
-    op,
-    job,
-    ...values.args !== void 0 ? { args: parseJson(values.args) } : {},
-    ...values["request-id"] !== void 0 ? { requestId: values["request-id"] } : {},
-    ...values.confirmation !== void 0 ? { confirmation: values.confirmation } : {}
-  };
-  validateRequest(request);
-  const input = JSON.stringify(request) + "\n";
-  if (Buffer.byteLength(input) > MAX_INPUT)
-    throw new Error("Remote request exceeds 32 KiB.");
-  const result = import_cross_spawn4.default.sync("ssh", [
-    "-T",
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "StrictHostKeyChecking=yes",
-    "-o",
-    "ClearAllForwardings=yes",
-    "-o",
-    "ConnectTimeout=10",
-    "-s",
-    host,
-    "codex-dynamic-workflows"
-  ], { input, encoding: "utf8", timeout: RUN_TIMEOUT_MS + 3e4, maxBuffer: MAX_RESULT * 2 });
-  if (result.error)
-    throw new Error(`SSH transport failed: ${result.error.message}`);
-  let response;
-  try {
-    response = JSON.parse(result.stdout);
-  } catch {
-  }
-  if (result.status !== 0 || !record4(response)) {
-    const error2 = record4(response) && typeof response.error === "string" ? response.error : result.stderr.trim();
-    throw new Error(error2 || "SSH worker returned no valid response. Check the configured subsystem.");
-  }
-  console.log(JSON.stringify(response, null, 2));
-}
-var import_cross_spawn4, ALIAS, DIGEST, REQUEST_ID, MAX_INPUT, MAX_RESULT, RUN_TIMEOUT_MS, POLICY, STRING, RemoteError, USAGE;
-var init_remote = __esm({
-  "dist/remote.js"() {
-    "use strict";
-    import_cross_spawn4 = __toESM(require_cross_spawn(), 1);
-    init_engine();
-    init_storage();
-    init_store();
-    init_util2();
-    ALIAS = /^[a-z0-9][a-z0-9._-]{0,62}$/i;
-    DIGEST = /^[0-9a-f]{64}$/;
-    REQUEST_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-    MAX_INPUT = 32768;
-    MAX_RESULT = 65536;
-    RUN_TIMEOUT_MS = 15 * 6e4;
-    POLICY = { sandbox: "read-only", worldCommands: "deny", maxConcurrency: 4, maxTokens: 1e5 };
-    STRING = { type: "string" };
-    RemoteError = class extends Error {
-    };
-    USAGE = [
-      "remote prepare HOST_ALIAS JOB [--args JSON]",
-      "remote run HOST_ALIAS JOB --request-id UUID --confirmation SHA256 [--args JSON]",
-      "remote status HOST_ALIAS JOB --request-id UUID"
-    ].join("\n");
-  }
-});
-
-// dist/history-cli.js
-var history_cli_exports = {};
-__export(history_cli_exports, {
-  historyCli: () => historyCli
-});
-import * as path20 from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { parseArgs as parseArgs2 } from "node:util";
-function integer2(value, flag, fallback, max) {
-  if (value === void 0)
-    return fallback;
-  const number3 = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number3) || number3 < 1 || number3 > max) {
-    throw new Error(flag + " must be an integer from 1 to " + max);
-  }
-  return number3;
-}
-function readHistory(workspace2, pluginRoot2, project) {
-  if (project !== void 0 && !path20.isAbsolute(project))
-    throw new Error("project must be an absolute workspace path");
-  const engine = new Engine(workspace2, storageOptions(workspace2, pluginRoot2));
-  if (project)
-    engine.includeWorkspaceHistory(project);
-  return engine;
-}
-function watchRecord(run) {
-  const snapshot = run.snapshot();
-  return {
-    id: run.id,
-    name: run.meta.name.slice(0, 256),
-    status: run.meta.status,
-    execution: snapshot.execution,
-    tokens: snapshot.tokens,
-    cachedTokens: snapshot.cachedTokens,
-    pendingHoles: run.holesPending.size,
-    pendingQuestions: run.questionsPending.size,
-    outputCursor: snapshot.monitor?.outputCursor,
-    stopReason: run.meta.stopReason?.slice(0, 256)
-  };
-}
-function outputLine(record5) {
-  return new Promise((resolve11, reject) => {
-    process.stdout.write(record5 + "\n", (error2) => error2 ? reject(error2) : resolve11());
-  });
-}
-async function watch(engine, id2, timeoutMs) {
-  const end = performance.now() + timeoutMs;
-  let frames = 0;
-  let previous;
-  for (; ; ) {
-    const current = watchRecord(engine.getRun(id2));
-    const terminal = TERMINAL.has(current.status);
-    const line = JSON.stringify(current);
-    if (line !== previous) {
-      frames++;
-      if (frames === MAX_WATCH_EVENTS && !terminal) {
-        await outputLine(JSON.stringify({ ...current, watchEnd: "event_limit" }));
-        return;
-      }
-      await outputLine(line);
-      previous = line;
-    }
-    if (terminal)
-      return;
-    const remaining = end - performance.now();
-    if (remaining <= 0) {
-      await outputLine(JSON.stringify({ ...current, watchEnd: "timeout", timedOut: true }));
-      return;
-    }
-    await delay(Math.min(250, remaining));
-  }
-}
-async function historyCli(argv, workspace2, pluginRoot2) {
-  const [command, ...args] = argv;
-  if (command === "remote" || command === "remote-worker") {
-    const { remoteCli: remoteCli2, remoteWorker: remoteWorker2 } = await Promise.resolve().then(() => (init_remote(), remote_exports));
-    if (command === "remote")
-      remoteCli2(args);
-    else
-      await remoteWorker2(pluginRoot2);
-    return;
-  }
-  if (command === "help" || command === "--help" || args.includes("--help")) {
-    console.log(USAGE2);
-    return;
-  }
-  if (command === "prune-logs") {
-    const { values: values2 } = parseArgs2({ args, options: { project: STRING2, before: STRING2, confirmation: STRING2 } });
-    if (!values2.project || !values2.before)
-      throw new Error("prune-logs requires --project and --before");
-    const engine2 = readHistory(workspace2, pluginRoot2, values2.project);
-    console.log(JSON.stringify(pruneRunLogs(engine2, { project: values2.project, before: values2.before, confirmation: values2.confirmation }), null, 2));
-    return;
-  }
-  if (command === "publish") {
-    const { values: values2, positionals: positionals2 } = parseArgs2({
-      args,
-      allowPositionals: true,
-      options: {
-        project: STRING2,
-        destination: STRING2,
-        format: STRING2,
-        confirmation: STRING2,
-        include: { type: "string", multiple: true },
-        attachment: { type: "string", multiple: true }
-      }
-    });
-    const [id3] = positionals2;
-    if (!id3 || positionals2.length !== 1 || !values2.destination)
-      throw new Error("publish requires exactly one RUN_ID and --destination.");
-    const run = readHistory(workspace2, pluginRoot2, values2.project).getRun(id3);
-    const result = publishRun(run, {
-      destination: values2.destination,
-      format: values2.format ?? "json",
-      include: values2.include ?? [],
-      attachments: values2.attachment ?? [],
-      confirmation: values2.confirmation
-    });
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
-  if (command === "list") {
-    const { values: values2, positionals: positionals2 } = parseArgs2({
-      args,
-      allowPositionals: true,
-      options: {
-        project: STRING2,
-        name: STRING2,
-        status: STRING2,
-        "saved-workflow-id": STRING2,
-        after: STRING2,
-        limit: STRING2
-      }
-    });
-    if (positionals2.length)
-      throw new Error("list takes options only");
-    if (values2.status !== void 0 && !STATUSES.has(values2.status))
-      throw new Error("unknown workflow status: " + values2.status);
-    const engine2 = readHistory(workspace2, pluginRoot2, values2.project);
-    console.log(JSON.stringify(listRunPage(engine2, {
-      project: values2.project,
-      name: values2.name,
-      status: values2.status,
-      after: values2.after,
-      limit: integer2(values2.limit, "--limit", 50, 200),
-      saved_workflow_id: values2["saved-workflow-id"]
-    }), null, 2));
-    return;
-  }
-  if (command !== "status" && command !== "watch" && command !== "export")
-    throw new Error(USAGE2);
-  const { values, positionals } = parseArgs2({
-    args,
-    allowPositionals: true,
-    options: {
-      project: STRING2,
-      ...command === "watch" ? { "timeout-ms": STRING2 } : {},
-      ...command === "export" ? { format: STRING2, "include-output": { type: "boolean" } } : {}
-    }
-  });
-  const [id2] = positionals;
-  if (!id2 || positionals.length !== 1)
-    throw new Error(command + " requires exactly one RUN_ID");
-  const engine = readHistory(workspace2, pluginRoot2, values.project);
-  if (command === "watch") {
-    const timeout = values["timeout-ms"];
-    await watch(engine, id2, integer2(typeof timeout === "string" ? timeout : void 0, "--timeout-ms", 6e4, 6e5));
-  } else if (command === "status") {
-    console.log(JSON.stringify(engine.getRun(id2).snapshot(), null, 2));
-  } else {
-    const format = values.format ?? "json";
-    if (format !== "json" && format !== "markdown")
-      throw new Error("format must be json or markdown");
-    const report = exportRun(engine.getRun(id2), values["include-output"] === true);
-    if (format === "markdown")
-      process.stdout.write(exportMarkdown(report));
-    else
-      console.log(JSON.stringify(report, null, 2));
-  }
-}
-var USAGE2, STATUSES, TERMINAL, MAX_WATCH_EVENTS, STRING2;
-var init_history_cli = __esm({
-  "dist/history-cli.js"() {
-    "use strict";
-    init_engine();
-    init_history();
-    init_maintenance();
-    init_run_export();
-    init_run_publish();
-    init_storage();
-    USAGE2 = [
-      "Usage: codex-dynamic-workflows <command> [options]",
-      "  list [--project PATH] [--name TEXT] [--status STATUS] [--saved-workflow-id ID] [--after CURSOR] [--limit N]",
-      "  status RUN_ID [--project PATH]",
-      "  watch RUN_ID [--project PATH] [--timeout-ms N]",
-      "  export RUN_ID [--project PATH] [--format json|markdown] [--include-output]",
-      "  publish RUN_ID --destination PATH [--project PATH] [--format json|markdown] [--include result|reports] [--attachment ID[:VERSION]] [--confirmation DIGEST]",
-      "  prune-logs --project PATH --before DATE [--confirmation DIGEST]",
-      "  remote --help",
-      "With no arguments, start the stdio MCP server."
-    ].join("\n");
-    STATUSES = /* @__PURE__ */ new Set(["awaiting_confirmation", "running", "waiting_holes", "completed", "errored", "stopped", "superseded"]);
-    TERMINAL = /* @__PURE__ */ new Set(["completed", "errored", "stopped", "superseded"]);
-    MAX_WATCH_EVENTS = 200;
-    STRING2 = { type: "string" };
-  }
-});
-
-// dist/index.js
-import * as path21 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
-init_protocol();
-init_types();
-init_ajv_provider();
-init_zod_compat();
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
-init_types();
-var ExperimentalServerTasks = class {
-  constructor(_server) {
-    this._server = _server;
-  }
-  /**
-   * Sends a request and returns an AsyncGenerator that yields response messages.
-   * The generator is guaranteed to end with either a 'result' or 'error' message.
-   *
-   * This method provides streaming access to request processing, allowing you to
-   * observe intermediate task status updates for task-augmented requests.
-   *
-   * @param request - The request to send
-   * @param resultSchema - Zod schema for validating the result
-   * @param options - Optional request options (timeout, signal, task creation params, etc.)
-   * @returns AsyncGenerator that yields ResponseMessage objects
-   *
-   * @experimental
-   */
-  requestStream(request, resultSchema, options) {
-    return this._server.requestStream(request, resultSchema, options);
-  }
-  /**
-   * Sends a sampling request and returns an AsyncGenerator that yields response messages.
-   * The generator is guaranteed to end with either a 'result' or 'error' message.
-   *
-   * For task-augmented requests, yields 'taskCreated' and 'taskStatus' messages
-   * before the final result.
-   *
-   * @example
-   * ```typescript
-   * const stream = server.experimental.tasks.createMessageStream({
-   *     messages: [{ role: 'user', content: { type: 'text', text: 'Hello' } }],
-   *     maxTokens: 100
-   * }, {
-   *     onprogress: (progress) => {
-   *         // Handle streaming tokens via progress notifications
-   *         console.log('Progress:', progress.message);
-   *     }
-   * });
-   *
-   * for await (const message of stream) {
-   *     switch (message.type) {
-   *         case 'taskCreated':
-   *             console.log('Task created:', message.task.taskId);
-   *             break;
-   *         case 'taskStatus':
-   *             console.log('Task status:', message.task.status);
-   *             break;
-   *         case 'result':
-   *             console.log('Final result:', message.result);
-   *             break;
-   *         case 'error':
-   *             console.error('Error:', message.error);
-   *             break;
-   *     }
-   * }
-   * ```
-   *
-   * @param params - The sampling request parameters
-   * @param options - Optional request options (timeout, signal, task creation params, onprogress, etc.)
-   * @returns AsyncGenerator that yields ResponseMessage objects
-   *
-   * @experimental
-   */
-  createMessageStream(params, options) {
-    const clientCapabilities = this._server.getClientCapabilities();
-    if ((params.tools || params.toolChoice) && !clientCapabilities?.sampling?.tools) {
-      throw new Error("Client does not support sampling tools capability.");
-    }
-    if (params.messages.length > 0) {
-      const lastMessage = params.messages[params.messages.length - 1];
-      const lastContent = Array.isArray(lastMessage.content) ? lastMessage.content : [lastMessage.content];
-      const hasToolResults = lastContent.some((c) => c.type === "tool_result");
-      const previousMessage = params.messages.length > 1 ? params.messages[params.messages.length - 2] : void 0;
-      const previousContent = previousMessage ? Array.isArray(previousMessage.content) ? previousMessage.content : [previousMessage.content] : [];
-      const hasPreviousToolUse = previousContent.some((c) => c.type === "tool_use");
-      if (hasToolResults) {
-        if (lastContent.some((c) => c.type !== "tool_result")) {
-          throw new Error("The last message must contain only tool_result content if any is present");
-        }
-        if (!hasPreviousToolUse) {
-          throw new Error("tool_result blocks are not matching any tool_use from the previous message");
-        }
-      }
-      if (hasPreviousToolUse) {
-        const toolUseIds = new Set(previousContent.filter((c) => c.type === "tool_use").map((c) => c.id));
-        const toolResultIds = new Set(lastContent.filter((c) => c.type === "tool_result").map((c) => c.toolUseId));
-        if (toolUseIds.size !== toolResultIds.size || ![...toolUseIds].every((id2) => toolResultIds.has(id2))) {
-          throw new Error("ids of tool_result blocks and tool_use blocks from previous message do not match");
-        }
-      }
-    }
-    return this.requestStream({
-      method: "sampling/createMessage",
-      params
-    }, CreateMessageResultSchema, options);
-  }
-  /**
-   * Sends an elicitation request and returns an AsyncGenerator that yields response messages.
-   * The generator is guaranteed to end with either a 'result' or 'error' message.
-   *
-   * For task-augmented requests (especially URL-based elicitation), yields 'taskCreated'
-   * and 'taskStatus' messages before the final result.
-   *
-   * @example
-   * ```typescript
-   * const stream = server.experimental.tasks.elicitInputStream({
-   *     mode: 'url',
-   *     message: 'Please authenticate',
-   *     elicitationId: 'auth-123',
-   *     url: 'https://example.com/auth'
-   * }, {
-   *     task: { ttl: 300000 } // Task-augmented for long-running auth flow
-   * });
-   *
-   * for await (const message of stream) {
-   *     switch (message.type) {
-   *         case 'taskCreated':
-   *             console.log('Task created:', message.task.taskId);
-   *             break;
-   *         case 'taskStatus':
-   *             console.log('Task status:', message.task.status);
-   *             break;
-   *         case 'result':
-   *             console.log('User action:', message.result.action);
-   *             break;
-   *         case 'error':
-   *             console.error('Error:', message.error);
-   *             break;
-   *     }
-   * }
-   * ```
-   *
-   * @param params - The elicitation request parameters
-   * @param options - Optional request options (timeout, signal, task creation params, etc.)
-   * @returns AsyncGenerator that yields ResponseMessage objects
-   *
-   * @experimental
-   */
-  elicitInputStream(params, options) {
-    const clientCapabilities = this._server.getClientCapabilities();
-    const mode = params.mode ?? "form";
-    switch (mode) {
-      case "url": {
-        if (!clientCapabilities?.elicitation?.url) {
-          throw new Error("Client does not support url elicitation.");
-        }
-        break;
-      }
-      case "form": {
-        if (!clientCapabilities?.elicitation?.form) {
-          throw new Error("Client does not support form elicitation.");
-        }
-        break;
-      }
-    }
-    const normalizedParams = mode === "form" && params.mode === void 0 ? { ...params, mode: "form" } : params;
-    return this.requestStream({
-      method: "elicitation/create",
-      params: normalizedParams
-    }, ElicitResultSchema, options);
-  }
-  /**
-   * Gets the current status of a task.
-   *
-   * @param taskId - The task identifier
-   * @param options - Optional request options
-   * @returns The task status
-   *
-   * @experimental
-   */
-  async getTask(taskId, options) {
-    return this._server.getTask({ taskId }, options);
-  }
-  /**
-   * Retrieves the result of a completed task.
-   *
-   * @param taskId - The task identifier
-   * @param resultSchema - Zod schema for validating the result
-   * @param options - Optional request options
-   * @returns The task result
-   *
-   * @experimental
-   */
-  async getTaskResult(taskId, resultSchema, options) {
-    return this._server.getTaskResult({ taskId }, resultSchema, options);
-  }
-  /**
-   * Lists tasks with optional pagination.
-   *
-   * @param cursor - Optional pagination cursor
-   * @param options - Optional request options
-   * @returns List of tasks with optional next cursor
-   *
-   * @experimental
-   */
-  async listTasks(cursor, options) {
-    return this._server.listTasks(cursor ? { cursor } : void 0, options);
-  }
-  /**
-   * Cancels a running task.
-   *
-   * @param taskId - The task identifier
-   * @param options - Optional request options
-   *
-   * @experimental
-   */
-  async cancelTask(taskId, options) {
-    return this._server.cancelTask({ taskId }, options);
-  }
-};
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
-init_helpers();
-var Server = class extends Protocol {
-  /**
-   * Initializes this server with the given name and version information.
-   */
-  constructor(_serverInfo, options) {
-    super(options);
-    this._serverInfo = _serverInfo;
-    this._loggingLevels = /* @__PURE__ */ new Map();
-    this.LOG_LEVEL_SEVERITY = new Map(LoggingLevelSchema.options.map((level, index) => [level, index]));
-    this.isMessageIgnored = (level, sessionId) => {
-      const currentLevel = this._loggingLevels.get(sessionId);
-      return currentLevel ? this.LOG_LEVEL_SEVERITY.get(level) < this.LOG_LEVEL_SEVERITY.get(currentLevel) : false;
-    };
-    this._capabilities = options?.capabilities ?? {};
-    this._instructions = options?.instructions;
-    this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
-    this.setRequestHandler(InitializeRequestSchema, (request) => this._oninitialize(request));
-    this.setNotificationHandler(InitializedNotificationSchema, () => this.oninitialized?.());
-    if (this._capabilities.logging) {
-      this.setRequestHandler(SetLevelRequestSchema, async (request, extra) => {
-        const transportSessionId = extra.sessionId || extra.requestInfo?.headers["mcp-session-id"] || void 0;
-        const { level } = request.params;
-        const parseResult = LoggingLevelSchema.safeParse(level);
-        if (parseResult.success) {
-          this._loggingLevels.set(transportSessionId, parseResult.data);
-        }
-        return {};
-      });
-    }
-  }
-  /**
-   * Access experimental features.
-   *
-   * WARNING: These APIs are experimental and may change without notice.
-   *
-   * @experimental
-   */
-  get experimental() {
-    if (!this._experimental) {
-      this._experimental = {
-        tasks: new ExperimentalServerTasks(this)
-      };
-    }
-    return this._experimental;
-  }
-  /**
-   * Registers new capabilities. This can only be called before connecting to a transport.
-   *
-   * The new capabilities will be merged with any existing capabilities previously given (e.g., at initialization).
-   */
-  registerCapabilities(capabilities) {
-    if (this.transport) {
-      throw new Error("Cannot register capabilities after connecting to transport");
-    }
-    this._capabilities = mergeCapabilities(this._capabilities, capabilities);
-  }
-  /**
-   * Override request handler registration to enforce server-side validation for tools/call.
-   */
-  setRequestHandler(requestSchema, handler) {
-    const shape = getObjectShape(requestSchema);
-    const methodSchema = shape?.method;
-    if (!methodSchema) {
-      throw new Error("Schema is missing a method literal");
-    }
-    const methodValue = getLiteralValue(methodSchema);
-    if (typeof methodValue !== "string") {
-      throw new Error("Schema method literal must be a string");
-    }
-    const method = methodValue;
-    if (method === "tools/call") {
-      const wrappedHandler = async (request, extra) => {
-        const validatedRequest = safeParse2(CallToolRequestSchema, request);
-        if (!validatedRequest.success) {
-          const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
-          throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call request: ${errorMessage}`);
-        }
-        const { params } = validatedRequest.data;
-        const result = await Promise.resolve(handler(request, extra));
-        if (params.task) {
-          const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
-          if (!taskValidationResult.success) {
-            const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
-            throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
-          }
-          return taskValidationResult.data;
-        }
-        const validationResult = safeParse2(CallToolResultSchema, result);
-        if (!validationResult.success) {
-          const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
-          throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call result: ${errorMessage}`);
-        }
-        return validationResult.data;
-      };
-      return super.setRequestHandler(requestSchema, wrappedHandler);
-    }
-    return super.setRequestHandler(requestSchema, handler);
-  }
-  assertCapabilityForMethod(method) {
-    switch (method) {
-      case "sampling/createMessage":
-        if (!this._clientCapabilities?.sampling) {
-          throw new Error(`Client does not support sampling (required for ${method})`);
-        }
-        break;
-      case "elicitation/create":
-        if (!this._clientCapabilities?.elicitation) {
-          throw new Error(`Client does not support elicitation (required for ${method})`);
-        }
-        break;
-      case "roots/list":
-        if (!this._clientCapabilities?.roots) {
-          throw new Error(`Client does not support listing roots (required for ${method})`);
-        }
-        break;
-      case "ping":
-        break;
-    }
-  }
-  assertNotificationCapability(method) {
-    switch (method) {
-      case "notifications/message":
-        if (!this._capabilities.logging) {
-          throw new Error(`Server does not support logging (required for ${method})`);
-        }
-        break;
-      case "notifications/resources/updated":
-      case "notifications/resources/list_changed":
-        if (!this._capabilities.resources) {
-          throw new Error(`Server does not support notifying about resources (required for ${method})`);
-        }
-        break;
-      case "notifications/tools/list_changed":
-        if (!this._capabilities.tools) {
-          throw new Error(`Server does not support notifying of tool list changes (required for ${method})`);
-        }
-        break;
-      case "notifications/prompts/list_changed":
-        if (!this._capabilities.prompts) {
-          throw new Error(`Server does not support notifying of prompt list changes (required for ${method})`);
-        }
-        break;
-      case "notifications/elicitation/complete":
-        if (!this._clientCapabilities?.elicitation?.url) {
-          throw new Error(`Client does not support URL elicitation (required for ${method})`);
-        }
-        break;
-      case "notifications/cancelled":
-        break;
-      case "notifications/progress":
-        break;
-    }
-  }
-  assertRequestHandlerCapability(method) {
-    if (!this._capabilities) {
-      return;
-    }
-    switch (method) {
-      case "completion/complete":
-        if (!this._capabilities.completions) {
-          throw new Error(`Server does not support completions (required for ${method})`);
-        }
-        break;
-      case "logging/setLevel":
-        if (!this._capabilities.logging) {
-          throw new Error(`Server does not support logging (required for ${method})`);
-        }
-        break;
-      case "prompts/get":
-      case "prompts/list":
-        if (!this._capabilities.prompts) {
-          throw new Error(`Server does not support prompts (required for ${method})`);
-        }
-        break;
-      case "resources/list":
-      case "resources/templates/list":
-      case "resources/read":
-        if (!this._capabilities.resources) {
-          throw new Error(`Server does not support resources (required for ${method})`);
-        }
-        break;
-      case "tools/call":
-      case "tools/list":
-        if (!this._capabilities.tools) {
-          throw new Error(`Server does not support tools (required for ${method})`);
-        }
-        break;
-      case "tasks/get":
-      case "tasks/list":
-      case "tasks/result":
-      case "tasks/cancel":
-        if (!this._capabilities.tasks) {
-          throw new Error(`Server does not support tasks capability (required for ${method})`);
-        }
-        break;
-      case "ping":
-      case "initialize":
-        break;
-    }
-  }
-  assertTaskCapability(method) {
-    assertClientRequestTaskCapability(this._clientCapabilities?.tasks?.requests, method, "Client");
-  }
-  assertTaskHandlerCapability(method) {
-    if (!this._capabilities) {
-      return;
-    }
-    assertToolsCallTaskCapability(this._capabilities.tasks?.requests, method, "Server");
-  }
-  async _oninitialize(request) {
-    const requestedVersion = request.params.protocolVersion;
-    this._clientCapabilities = request.params.capabilities;
-    this._clientVersion = request.params.clientInfo;
-    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion) ? requestedVersion : LATEST_PROTOCOL_VERSION;
-    return {
-      protocolVersion,
-      capabilities: this.getCapabilities(),
-      serverInfo: this._serverInfo,
-      ...this._instructions && { instructions: this._instructions }
-    };
-  }
-  /**
-   * After initialization has completed, this will be populated with the client's reported capabilities.
-   */
-  getClientCapabilities() {
-    return this._clientCapabilities;
-  }
-  /**
-   * After initialization has completed, this will be populated with information about the client's name and version.
-   */
-  getClientVersion() {
-    return this._clientVersion;
-  }
-  getCapabilities() {
-    return this._capabilities;
-  }
-  async ping() {
-    return this.request({ method: "ping" }, EmptyResultSchema);
-  }
-  // Implementation
-  async createMessage(params, options) {
-    if (params.tools || params.toolChoice) {
-      if (!this._clientCapabilities?.sampling?.tools) {
-        throw new Error("Client does not support sampling tools capability.");
-      }
-    }
-    if (params.messages.length > 0) {
-      const lastMessage = params.messages[params.messages.length - 1];
-      const lastContent = Array.isArray(lastMessage.content) ? lastMessage.content : [lastMessage.content];
-      const hasToolResults = lastContent.some((c) => c.type === "tool_result");
-      const previousMessage = params.messages.length > 1 ? params.messages[params.messages.length - 2] : void 0;
-      const previousContent = previousMessage ? Array.isArray(previousMessage.content) ? previousMessage.content : [previousMessage.content] : [];
-      const hasPreviousToolUse = previousContent.some((c) => c.type === "tool_use");
-      if (hasToolResults) {
-        if (lastContent.some((c) => c.type !== "tool_result")) {
-          throw new Error("The last message must contain only tool_result content if any is present");
-        }
-        if (!hasPreviousToolUse) {
-          throw new Error("tool_result blocks are not matching any tool_use from the previous message");
-        }
-      }
-      if (hasPreviousToolUse) {
-        const toolUseIds = new Set(previousContent.filter((c) => c.type === "tool_use").map((c) => c.id));
-        const toolResultIds = new Set(lastContent.filter((c) => c.type === "tool_result").map((c) => c.toolUseId));
-        if (toolUseIds.size !== toolResultIds.size || ![...toolUseIds].every((id2) => toolResultIds.has(id2))) {
-          throw new Error("ids of tool_result blocks and tool_use blocks from previous message do not match");
-        }
-      }
-    }
-    if (params.tools) {
-      return this.request({ method: "sampling/createMessage", params }, CreateMessageResultWithToolsSchema, options);
-    }
-    return this.request({ method: "sampling/createMessage", params }, CreateMessageResultSchema, options);
-  }
-  /**
-   * Creates an elicitation request for the given parameters.
-   * For backwards compatibility, `mode` may be omitted for form requests and will default to `'form'`.
-   * @param params The parameters for the elicitation request.
-   * @param options Optional request options.
-   * @returns The result of the elicitation request.
-   */
-  async elicitInput(params, options) {
-    const mode = params.mode ?? "form";
-    switch (mode) {
-      case "url": {
-        if (!this._clientCapabilities?.elicitation?.url) {
-          throw new Error("Client does not support url elicitation.");
-        }
-        const urlParams = params;
-        return this.request({ method: "elicitation/create", params: urlParams }, ElicitResultSchema, options);
-      }
-      case "form": {
-        if (!this._clientCapabilities?.elicitation?.form) {
-          throw new Error("Client does not support form elicitation.");
-        }
-        const formParams = params.mode === "form" ? params : { ...params, mode: "form" };
-        const result = await this.request({ method: "elicitation/create", params: formParams }, ElicitResultSchema, options);
-        if (result.action === "accept" && result.content && formParams.requestedSchema) {
-          try {
-            const validator = this._jsonSchemaValidator.getValidator(formParams.requestedSchema);
-            const validationResult = validator(result.content);
-            if (!validationResult.valid) {
-              throw new McpError(ErrorCode.InvalidParams, `Elicitation response content does not match requested schema: ${validationResult.errorMessage}`);
-            }
-          } catch (error2) {
-            if (error2 instanceof McpError) {
-              throw error2;
-            }
-            throw new McpError(ErrorCode.InternalError, `Error validating elicitation response: ${error2 instanceof Error ? error2.message : String(error2)}`);
-          }
-        }
-        return result;
-      }
-    }
-  }
-  /**
-   * Creates a reusable callback that, when invoked, will send a `notifications/elicitation/complete`
-   * notification for the specified elicitation ID.
-   *
-   * @param elicitationId The ID of the elicitation to mark as complete.
-   * @param options Optional notification options. Useful when the completion notification should be related to a prior request.
-   * @returns A function that emits the completion notification when awaited.
-   */
-  createElicitationCompletionNotifier(elicitationId, options) {
-    if (!this._clientCapabilities?.elicitation?.url) {
-      throw new Error("Client does not support URL elicitation (required for notifications/elicitation/complete)");
-    }
-    return () => this.notification({
-      method: "notifications/elicitation/complete",
-      params: {
-        elicitationId
-      }
-    }, options);
-  }
-  async listRoots(params, options) {
-    return this.request({ method: "roots/list", params }, ListRootsResultSchema, options);
-  }
-  /**
-   * Sends a logging message to the client, if connected.
-   * Note: You only need to send the parameters object, not the entire JSON RPC message
-   * @see LoggingMessageNotification
-   * @param params
-   * @param sessionId optional for stateless and backward compatibility
-   */
-  async sendLoggingMessage(params, sessionId) {
-    if (this._capabilities.logging) {
-      if (!this.isMessageIgnored(params.level, sessionId)) {
-        return this.notification({ method: "notifications/message", params });
-      }
-    }
-  }
-  async sendResourceUpdated(params) {
-    return this.notification({
-      method: "notifications/resources/updated",
-      params
-    });
-  }
-  async sendResourceListChanged() {
-    return this.notification({
-      method: "notifications/resources/list_changed"
-    });
-  }
-  async sendToolListChanged() {
-    return this.notification({ method: "notifications/tools/list_changed" });
-  }
-  async sendPromptListChanged() {
-    return this.notification({ method: "notifications/prompts/list_changed" });
-  }
-};
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
-init_stdio();
-import process2 from "node:process";
-var StdioServerTransport = class {
-  constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
-    this._stdin = _stdin;
-    this._stdout = _stdout;
-    this._started = false;
-    this._ondata = (chunk) => {
-      try {
-        this._readBuffer.append(chunk);
-        this.processReadBuffer();
-      } catch (error2) {
-        this.onerror?.(error2);
-        this.close().catch(() => {
-        });
-      }
-    };
-    this._onerror = (error2) => {
-      this.onerror?.(error2);
-    };
-    this._readBuffer = new ReadBuffer({ maxBufferSize: options?.maxBufferSize });
-  }
-  /**
-   * Starts listening for messages on stdin.
-   */
-  async start() {
-    if (this._started) {
-      throw new Error("StdioServerTransport already started! If using Server class, note that connect() calls start() automatically.");
-    }
-    this._started = true;
-    this._stdin.on("data", this._ondata);
-    this._stdin.on("error", this._onerror);
-  }
-  processReadBuffer() {
-    while (true) {
-      try {
-        const message = this._readBuffer.readMessage();
-        if (message === null) {
-          break;
-        }
-        this.onmessage?.(message);
-      } catch (error2) {
-        this.onerror?.(error2);
-      }
-    }
-  }
-  async close() {
-    this._stdin.off("data", this._ondata);
-    this._stdin.off("error", this._onerror);
-    const remainingDataListeners = this._stdin.listenerCount("data");
-    if (remainingDataListeners === 0) {
-      this._stdin.pause();
-    }
-    this._readBuffer.clear();
-    this.onclose?.();
-  }
-  send(message) {
-    return new Promise((resolve11) => {
-      const json2 = serializeMessage(message);
-      if (this._stdout.write(json2)) {
-        resolve11();
-      } else {
-        this._stdout.once("drain", resolve11);
-      }
-    });
-  }
-};
-
-// dist/index.js
-init_types();
-init_engine();
-init_store();
-init_storage();
-
-// dist/tools.js
-init_engine();
-init_store();
-init_compiler();
-init_transform();
-init_world();
-import * as fs14 from "node:fs";
-import * as path15 from "node:path";
-import * as vm2 from "node:vm";
-import { createHmac, randomBytes as randomBytes3 } from "node:crypto";
-
-// dist/models.js
-import * as fs10 from "node:fs";
-import * as os4 from "node:os";
-import * as path11 from "node:path";
-function listCodexModels(opts = {}) {
-  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
-  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path11.join(codexHome, "models_cache.json");
-  let entries;
-  try {
-    const parsed = JSON.parse(fs10.readFileSync(cachePath, "utf8"));
-    entries = Array.isArray(parsed.models) ? parsed.models : [];
-  } catch (err) {
-    return { available: false, reason: `no model registry at ${cachePath} (${err.message})`, models: [] };
-  }
-  const models = entries.filter((m) => typeof m.slug === "string" && (m.visibility === void 0 || m.visibility === "list")).map((m) => ({
-    slug: m.slug,
-    display_name: m.display_name,
-    description: m.description,
-    context_window: typeof m.context_window === "number" ? m.context_window : void 0
-  })).sort((a, b) => a.slug.localeCompare(b.slug));
-  if (models.length === 0) {
-    return { available: false, reason: `registry at ${cachePath} lists no user-visible models`, models: [] };
-  }
-  return { available: true, defaultModel: readConfigDefaultModel(opts.configPath), models };
-}
-function readConfigDefaultModel(configPath) {
-  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
-  const file = configPath ?? path11.join(codexHome, "config.toml");
-  try {
-    const text = fs10.readFileSync(file, "utf8");
-    const topLevel = text.split(/^\s*\[/m)[0] ?? "";
-    const match2 = /^\s*model\s*=\s*"([^"]+)"/m.exec(topLevel);
-    return match2?.[1];
-  } catch {
-    return void 0;
-  }
-}
-
-// dist/viewer.js
-init_history();
-init_store();
-import * as fs13 from "node:fs";
-import * as path14 from "node:path";
-import { pipeline } from "node:stream";
-import { createServer } from "node:http";
-import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 
 // dist/panel-client.mjs
 function startPanel(environment) {
@@ -238894,9 +236347,9 @@ function startPanel(environment) {
         continue;
       const x = a.x + 220, y = a.y + 35, bx = b.x, by = b.y + 35;
       const d = bx > x ? "M " + x + " " + y + " C " + (x + 35) + " " + y + ", " + (bx - 35) + " " + by + ", " + bx + " " + by : "M " + x + " " + y + " C " + (x + 36) + " " + (y + 65) + ", " + (bx - 24) + " " + (by + 65) + ", " + bx + " " + by;
-      const path22 = svg("path", { d, class: "edge " + e.kind, "marker-end": "url(#arrow)", "data-from": e.from, "data-to": e.to });
-      path22.append(svg("title", {}, e.from + " \u2192 " + e.to + " (" + (kinds[e.kind] || e.kind) + ")"));
-      drawing.append(path22);
+      const path23 = svg("path", { d, class: "edge " + e.kind, "marker-end": "url(#arrow)", "data-from": e.from, "data-to": e.to });
+      path23.append(svg("title", {}, e.from + " \u2192 " + e.to + " (" + (kinds[e.kind] || e.kind) + ")"));
+      drawing.append(path23);
     }
     let restoredFocus;
     for (const n of nodes) {
@@ -239843,9 +237296,19 @@ function startPanel(environment) {
   startClock();
   void connect();
 }
+var init_panel_client = __esm({
+  "dist/panel-client.mjs"() {
+    "use strict";
+  }
+});
 
 // dist/panel.js
-var PANEL_HTML = `<!doctype html>
+var PANEL_HTML, PANEL_CSS, PANEL_SCRIPT, PANEL_ICON;
+var init_panel = __esm({
+  "dist/panel.js"() {
+    "use strict";
+    init_panel_client();
+    PANEL_HTML = `<!doctype html>
 <html lang="ru" data-zcode-design><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workflow \u2014 \u043D\u0430\u0431\u043B\u044E\u0434\u0435\u043D\u0438\u0435</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
 <body>
 <a class="skip" href="#main">\u041A \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u043C\u0443</a>
@@ -239899,7 +237362,7 @@ var PANEL_HTML = `<!doctype html>
 </section>
 <footer>\u0422\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440. \u0417\u0430\u043F\u0443\u0441\u043A, \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0438 \u043E\u0442\u0432\u0435\u0442\u044B \u043D\u0430 \u0432\u043E\u043F\u0440\u043E\u0441\u044B \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u0432 Codex. \u042F\u0432\u043D\u044B\u0439 \u0432\u0445\u043E\u0434: <code>$workflow</code>.</footer>
 </main></body></html>`;
-var PANEL_CSS = `
+    PANEL_CSS = `
 :root{--bg:#f6f6f1;--surface:#fff;--fg:#111827;--muted:#58616f;--border:#d9ddd9;--accent:#c3420b;--success:#246c41;--success-bg:#eef7ef;--warn:#965600;--warn-bg:#fff6e5;--danger:#a32626;--danger-bg:#fff0ed;--edge:#707a86;--radius:12px;--space:24px;--font:"Segoe UI",Arial,sans-serif;--mono:"Cascadia Code",Consolas,"Courier New",monospace;--font-display:"Segoe UI",Arial,sans-serif;--motion:150ms}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:94px}body{margin:0;color:var(--fg);background:var(--bg);font:15px/1.55 var(--font)}button,a{-webkit-tap-highlight-color:transparent}button{font:inherit;cursor:pointer;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:7px;min-height:44px;padding:9px 14px;transition:background var(--motion)}button:hover{background:var(--bg)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}a{color:inherit}h1,h2,p{margin:0}h1,h2{font-family:var(--font-display)}h1{font-size:30px;font-weight:600;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}h2{font-size:19px;font-weight:600;line-height:1.3}code,pre{font-family:var(--mono)}[hidden]{display:none!important}
 .skip{position:fixed;top:0;left:12px;transform:translateY(-120%);background:var(--surface);padding:12px;z-index:10}.skip:focus{transform:none}.topbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:32px;padding:16px 32px;background:var(--surface);border-bottom:1px solid var(--border)}.brand{display:flex;gap:12px;align-items:center;font-weight:600;line-height:1.1}.brand svg{width:28px;height:28px;fill:var(--surface);stroke:var(--accent);stroke-width:1.8}.brand-sub{display:block;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.02em;margin-top:5px}nav{display:flex;gap:6px}nav a{padding:10px;text-decoration:none;border-radius:6px;font-size:14px}nav a:hover{background:var(--bg)}.connection{margin-left:auto;color:var(--success);font-size:13px;letter-spacing:.01em}.connection.offline{color:var(--warn)}main{max-width:1320px;margin:auto;padding:36px 32px 24px}.heading{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-bottom:30px}.eyebrow{font-size:10px;letter-spacing:.09em;color:var(--muted);margin-bottom:7px;font-weight:600}.run-meta{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:12px;margin-top:12px;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-shrink:0}.subtle{font-size:12px;color:var(--muted);letter-spacing:.01em}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:30px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.metrics>div{padding:18px 20px 18px 0}.metrics span{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}.metrics strong{font-family:var(--mono);font-size:20px;font-weight:500;overflow-wrap:anywhere}.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--space);margin-bottom:30px}.section-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.explanation{font-size:13px;color:var(--muted);margin:-7px 0 18px;max-width:80ch}.graph-wrap{overflow:auto;border:1px solid var(--border);border-radius:8px;background-color:var(--bg);background-image:radial-gradient(var(--border) .7px,transparent .7px);background-size:16px 16px;min-height:210px}.phase-svg{display:block;max-width:none;margin-inline:auto}.phase-svg .edge{stroke:var(--edge);stroke-width:1.6;fill:none}.phase-svg .edge.loop,.phase-svg .edge.stream{stroke-dasharray:5 4}.phase-node{cursor:pointer}.phase-node rect{fill:var(--surface);stroke:var(--edge);stroke-width:1.1}.phase-node.active rect{stroke:var(--accent);stroke-width:2}.phase-node.settled rect{fill:var(--success-bg);stroke:var(--success)}.phase-node.waiting rect,.phase-node.stopped rect{fill:var(--warn-bg);stroke:var(--warn)}.phase-node:focus rect,.phase-node.selected rect{stroke:var(--accent);stroke-width:2.5}.phase-node text{fill:var(--fg);font-family:var(--font);font-size:13px}.phase-node .node-status{fill:var(--muted);font-family:var(--mono);font-size:10px}.legend{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:11px;color:var(--muted);margin-top:14px}.legend span{display:flex;align-items:center;gap:6px}.swatch{width:9px;height:9px;border:1px solid var(--edge);border-radius:2px;background:var(--surface)}.swatch.active{border:2px solid var(--accent)}.swatch.settled{background:var(--success-bg);border-color:var(--success)}.swatch.waiting{background:var(--warn-bg);border-color:var(--warn)}.phase-detail{font-size:13px;color:var(--muted);padding:14px 0;min-height:50px;overflow-wrap:anywhere}summary{cursor:pointer;padding:10px 0;font-size:13px;min-height:44px}.edge-list,.warnings{font-size:12px;padding-left:20px;overflow-wrap:anywhere}.warnings{color:var(--warn);margin:12px 0 0}.edge-list li,.warnings li{padding:3px 0}.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:30px}.chart-card{padding:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);min-width:0}.chart-card h3{margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere}.chart-top{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:12px}.chart-top .latest{font:24px var(--mono)}.chart-caption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}.chart-svg{width:100%;display:block}.chart-svg text{fill:var(--muted);font:11px var(--font)}.chart-svg .grid{stroke:var(--border);stroke-width:1}.chart-svg .series{stroke:var(--success);stroke-width:2.3;fill:none}.chart-svg .bar{fill:var(--success)}.chart-svg .dot{fill:var(--success)}.empty{padding:40px 24px;color:var(--muted);font-size:14px;text-align:center;max-width:70ch;margin:auto}.chart-grid>.empty{grid-column:1/-1;border:1px dashed var(--border);border-radius:var(--radius);width:100%}table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}th{font-weight:600}pre{margin:0;font-size:12px;line-height:1.8;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}.notice{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger);border-radius:8px;padding:16px;margin:0 0 24px;overflow-wrap:anywhere}.notice h2{font-size:16px;margin-bottom:6px}.notice p{font-size:13px}footer{font-size:12px;color:var(--muted);padding:0 0 12px;max-width:90ch}
@@ -239922,406 +237385,504 @@ var PANEL_CSS = `
 @media(max-width:540px){.agent-tools{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 `;
-var PANEL_SCRIPT = "(" + startPanel.toString() + ")();";
-var PANEL_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f6f6f1"/><path d="M9 6v8h14v12M9 14v12" fill="none" stroke="#c3420b" stroke-width="2"/><g fill="#f6f6f1" stroke="#c3420b" stroke-width="2"><circle cx="9" cy="6" r="3"/><circle cx="9" cy="26" r="3"/><circle cx="23" cy="26" r="3"/></g></svg>`;
+    PANEL_SCRIPT = "(" + startPanel.toString() + ")();";
+    PANEL_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f6f6f1"/><path d="M9 6v8h14v12M9 14v12" fill="none" stroke="#c3420b" stroke-width="2"/><g fill="#f6f6f1" stroke="#c3420b" stroke-width="2"><circle cx="9" cy="6" r="3"/><circle cx="9" cy="26" r="3"/><circle cx="23" cy="26" r="3"/></g></svg>`;
+  }
+});
+
+// dist/run-export.js
+import * as fs12 from "node:fs";
+import * as path13 from "node:path";
+function publishedArtifacts(run) {
+  return run.journal.all().filter((entry) => entry.k === "artifact");
+}
+function inside(root, file) {
+  const relative8 = path13.relative(root, file);
+  return relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path13.sep) && !path13.isAbsolute(relative8);
+}
+function localArtifact(run, artifact) {
+  if (!artifact.path)
+    return void 0;
+  try {
+    const isFile = artifact.kind === "file";
+    const root = path13.resolve(isFile ? run.meta.workspace : path13.join(run.dir, "artifacts"));
+    const candidate = path13.resolve(isFile ? root : run.dir, artifact.path);
+    if (!inside(root, candidate))
+      return void 0;
+    const runRoot = fs12.realpathSync(run.dir);
+    const realRoot = fs12.realpathSync(root);
+    const file = fs12.realpathSync(candidate);
+    if (!inside(realRoot, file))
+      return void 0;
+    if (isFile ? inside(path13.dirname(runRoot), file) : !inside(runRoot, realRoot))
+      return void 0;
+    const stats = fs12.statSync(file);
+    if (!stats.isFile())
+      return void 0;
+    return { file, size: stats.size, name: path13.basename(candidate) };
+  } catch {
+    return void 0;
+  }
+}
+function portableArtifact(run, artifact) {
+  const { k: _kind, path: file, ...metadata } = artifact;
+  if (!file)
+    return metadata;
+  const root = path13.resolve(artifact.kind === "file" ? run.meta.workspace : run.dir);
+  const target = path13.resolve(root, file);
+  const publicationRoot = artifact.kind === "file" ? root : path13.join(root, "artifacts");
+  return {
+    ...metadata,
+    path: inside(publicationRoot, target) ? path13.relative(root, target).split(path13.sep).join("/") : void 0
+  };
+}
+function publicOutput(run) {
+  const first = run.agentOutput({ limit: 500 });
+  const events = first.events;
+  let page = first;
+  while (page.hasMore) {
+    page = run.agentOutput({ after: page.nextCursor, limit: 500 });
+    events.push(...page.events);
+  }
+  return { events, truncated: first.truncated };
+}
+function portableError(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return value;
+  const { stack: _stack, ...details } = value;
+  return details;
+}
+function exportRun(run, includeOutput) {
+  const snapshot = run.snapshot();
+  return {
+    run: {
+      id: run.id,
+      name: run.meta.name,
+      status: run.meta.status,
+      createdAt: run.meta.createdAt,
+      startedAt: snapshot.startedAt,
+      finishedAt: snapshot.finishedAt,
+      durationMs: snapshot.durationMs,
+      stopReason: run.meta.stopReason,
+      supersedes: run.meta.supersedes,
+      supersededBy: run.meta.supersededBy
+    },
+    statistics: { tokens: snapshot.tokens, cachedTokens: snapshot.cachedTokens, phases: snapshot.phases, agents: snapshot.agents },
+    result: snapshot.result,
+    error: portableError(snapshot.error),
+    reports: run.journal.all().filter((entry) => entry.k === "report").map(({ item, tag }) => ({ item, tag })),
+    artifacts: publishedArtifacts(run).map((artifact) => portableArtifact(run, artifact)),
+    publicOutput: includeOutput ? publicOutput(run) : void 0
+  };
+}
+function exportMarkdown(report) {
+  const sections = [
+    ["Run", report.run],
+    ["Statistics", report.statistics],
+    ["Result", report.result],
+    ["Error", report.error],
+    ["Reports", report.reports],
+    ["Artifacts", report.artifacts],
+    ["Public output", report.publicOutput]
+  ];
+  const blocks = sections.flatMap(([label, value]) => value === void 0 ? [] : [
+    "## " + label,
+    JSON.stringify(value, null, 2).split("\n").map((line) => "    " + line).join("\n")
+  ]);
+  return ["# Workflow " + report.run.id, ...blocks].join("\n\n") + "\n";
+}
+var init_run_export = __esm({
+  "dist/run-export.js"() {
+    "use strict";
+  }
+});
 
 // dist/viewer.js
-init_run_export();
-var RUN_ID2 = /^wf-[a-z0-9-]+$/;
-var SNAPSHOT_POLL_MS = 1e3;
-var HEARTBEAT_MS = 15e3;
-var ARTIFACT_PREVIEW_LIMIT = 1024 * 1024;
-var HTML_ARTIFACT = /\.html?$/i;
-var TEXT_ARTIFACT = /\.(?:txt|md|markdown|csv|tsv|json|jsonl|log|html?|xml|ya?ml|svg)$/i;
-var WorkflowViewer = class {
-  engine;
-  server;
-  starting;
-  origin = "";
-  projectTokens = /* @__PURE__ */ new Map();
-  clients = /* @__PURE__ */ new Set();
-  constructor(engine) {
-    this.engine = engine;
-  }
-  async open(runId) {
-    if (!RUN_ID2.test(runId))
-      throw new Error("Invalid workflow run id.");
-    const project = projectKey(this.engine.getRun(runId).meta.workspace);
-    const origin = await this.start();
-    let token = this.projectTokens.get(project);
-    if (!token) {
-      token = randomBytes2(32).toString("hex");
-      this.projectTokens.set(project, token);
-    }
-    return `${origin}/#${new URLSearchParams({ run: runId, token })}`;
-  }
-  start() {
-    if (this.starting)
-      return this.starting;
-    this.starting = new Promise((resolve11, reject) => {
-      const server2 = createServer((req, res) => this.handle(req, res));
-      this.server = server2;
-      server2.on("error", (err) => {
-        this.starting = void 0;
-        reject(err);
-      });
-      server2.listen(0, "127.0.0.1", () => {
-        const address = server2.address();
-        if (!address || typeof address === "string") {
-          reject(new Error("Could not bind workflow viewer."));
+import * as fs13 from "node:fs";
+import * as path14 from "node:path";
+import { pipeline } from "node:stream";
+import { createServer } from "node:http";
+import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+var RUN_ID2, SNAPSHOT_POLL_MS, HEARTBEAT_MS, ARTIFACT_PREVIEW_LIMIT, HTML_ARTIFACT, TEXT_ARTIFACT, WorkflowViewer;
+var init_viewer = __esm({
+  "dist/viewer.js"() {
+    "use strict";
+    init_history();
+    init_store();
+    init_panel();
+    init_run_export();
+    RUN_ID2 = /^wf-[a-z0-9-]+$/;
+    SNAPSHOT_POLL_MS = 1e3;
+    HEARTBEAT_MS = 15e3;
+    ARTIFACT_PREVIEW_LIMIT = 1024 * 1024;
+    HTML_ARTIFACT = /\.html?$/i;
+    TEXT_ARTIFACT = /\.(?:txt|md|markdown|csv|tsv|json|jsonl|log|html?|xml|ya?ml|svg)$/i;
+    WorkflowViewer = class {
+      engine;
+      server;
+      starting;
+      origin = "";
+      projectTokens = /* @__PURE__ */ new Map();
+      clients = /* @__PURE__ */ new Set();
+      constructor(engine) {
+        this.engine = engine;
+      }
+      async open(runId) {
+        if (!RUN_ID2.test(runId))
+          throw new Error("Invalid workflow run id.");
+        const project = projectKey(this.engine.getRun(runId).meta.workspace);
+        const origin = await this.start();
+        let token = this.projectTokens.get(project);
+        if (!token) {
+          token = randomBytes2(32).toString("hex");
+          this.projectTokens.set(project, token);
+        }
+        return `${origin}/#${new URLSearchParams({ run: runId, token })}`;
+      }
+      start() {
+        if (this.starting)
+          return this.starting;
+        this.starting = new Promise((resolve11, reject) => {
+          const server2 = createServer((req, res) => this.handle(req, res));
+          this.server = server2;
+          server2.on("error", (err) => {
+            this.starting = void 0;
+            reject(err);
+          });
+          server2.listen(0, "127.0.0.1", () => {
+            const address = server2.address();
+            if (!address || typeof address === "string") {
+              reject(new Error("Could not bind workflow viewer."));
+              return;
+            }
+            this.origin = `http://127.0.0.1:${address.port}`;
+            server2.unref();
+            resolve11(this.origin);
+          });
+        });
+        return this.starting;
+      }
+      handle(req, res) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        if (req.headers.host !== new URL(this.origin).host || req.headers.origin && req.headers.origin !== this.origin) {
+          this.error(res, 403, "Foreign hosts and origins are not allowed.");
           return;
         }
-        this.origin = `http://127.0.0.1:${address.port}`;
-        server2.unref();
-        resolve11(this.origin);
-      });
-    });
-    return this.starting;
-  }
-  handle(req, res) {
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-    if (req.headers.host !== new URL(this.origin).host || req.headers.origin && req.headers.origin !== this.origin) {
-      this.error(res, 403, "Foreign hosts and origins are not allowed.");
-      return;
-    }
-    if (req.method !== "GET") {
-      res.setHeader("Allow", "GET");
-      this.error(res, 405, "This viewer is read-only.");
-      return;
-    }
-    try {
-      const url = new URL(req.url ?? "/", this.origin);
-      const assets = {
-        "/": ["text/html; charset=utf-8", PANEL_HTML],
-        "/app.css": ["text/css; charset=utf-8", PANEL_CSS],
-        "/app.js": ["text/javascript; charset=utf-8", PANEL_SCRIPT],
-        "/favicon.svg": ["image/svg+xml", PANEL_ICON]
-      };
-      const asset = Object.hasOwn(assets, url.pathname) ? assets[url.pathname] : void 0;
-      if (asset) {
-        res.setHeader("Content-Type", asset[0]);
-        res.end(asset[1]);
-        return;
+        if (req.method !== "GET") {
+          res.setHeader("Allow", "GET");
+          this.error(res, 405, "This viewer is read-only.");
+          return;
+        }
+        try {
+          const url = new URL(req.url ?? "/", this.origin);
+          const assets = {
+            "/": ["text/html; charset=utf-8", PANEL_HTML],
+            "/app.css": ["text/css; charset=utf-8", PANEL_CSS],
+            "/app.js": ["text/javascript; charset=utf-8", PANEL_SCRIPT],
+            "/favicon.svg": ["image/svg+xml", PANEL_ICON]
+          };
+          const asset = Object.hasOwn(assets, url.pathname) ? assets[url.pathname] : void 0;
+          if (asset) {
+            res.setHeader("Content-Type", asset[0]);
+            res.end(asset[1]);
+            return;
+          }
+          if (!["/api/snapshot", "/api/output", "/api/artifact", "/api/artifact/html", "/api/export", "/api/history", "/api/saved", "/events"].includes(url.pathname)) {
+            this.error(res, 404, "Not found.");
+            return;
+          }
+          const supplied = url.searchParams.get("token") ?? req.headers.authorization?.replace(/^Bearer /, "") ?? "";
+          const project = /^[a-f0-9]{64}$/.test(supplied) ? [...this.projectTokens].find(([, token]) => timingSafeEqual(Buffer.from(supplied), Buffer.from(token)))?.[0] : void 0;
+          if (!project) {
+            this.error(res, 401, "Open the private link returned by workflow_view.");
+            return;
+          }
+          const id2 = url.searchParams.get("run") ?? "";
+          if (!RUN_ID2.test(id2)) {
+            this.error(res, 400, "Invalid workflow run id.");
+            return;
+          }
+          const run = this.projectRun(id2, project);
+          if (!run) {
+            this.error(res, 404, "Workflow run not found in this project.");
+            return;
+          }
+          if (url.pathname === "/api/snapshot") {
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify(this.snapshot(run)));
+          } else if (url.pathname === "/api/output") {
+            const after = Number(url.searchParams.get("after") ?? 0);
+            const limit = Number(url.searchParams.get("limit") ?? 200);
+            const askId = url.searchParams.get("ask") ?? void 0;
+            if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500 || askId !== void 0 && !/^ask-[a-f0-9]{24}$/.test(askId)) {
+              this.error(res, 400, "Invalid output cursor, limit or ask id.");
+              return;
+            }
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify(run.agentOutput({ after, limit, askId })));
+          } else if (url.pathname === "/api/artifact" || url.pathname === "/api/artifact/html") {
+            const renderHtml = url.pathname === "/api/artifact/html";
+            if (renderHtml && req.headers["sec-fetch-dest"] !== "iframe") {
+              this.error(res, 403, "Open the HTML preview from the viewer.");
+              return;
+            }
+            this.artifact(run, url.searchParams, res, renderHtml);
+          } else if (url.pathname === "/api/export") {
+            this.export(run, url.searchParams, res);
+          } else if (url.pathname === "/api/history") {
+            this.history(run, project, url.searchParams, res);
+          } else if (url.pathname === "/api/saved") {
+            this.saved(run, project, url.searchParams, res);
+          } else {
+            if (this.clients.size >= 32) {
+              this.error(res, 429, "Too many open viewers.");
+              return;
+            }
+            this.stream(run, project, res);
+          }
+        } catch {
+          if (res.headersSent)
+            res.destroy();
+          else
+            this.error(res, 500, "Could not read workflow state.");
+        }
       }
-      if (!["/api/snapshot", "/api/output", "/api/artifact", "/api/artifact/html", "/api/export", "/api/history", "/api/saved", "/events"].includes(url.pathname)) {
-        this.error(res, 404, "Not found.");
-        return;
+      projectRun(id2, project) {
+        if (!id2 || !RUN_ID2.test(id2))
+          return void 0;
+        try {
+          const run = this.engine.getRun(id2);
+          return projectKey(run.meta.workspace) === project ? run : void 0;
+        } catch {
+          return void 0;
+        }
       }
-      const supplied = url.searchParams.get("token") ?? req.headers.authorization?.replace(/^Bearer /, "") ?? "";
-      const project = /^[a-f0-9]{64}$/.test(supplied) ? [...this.projectTokens].find(([, token]) => timingSafeEqual(Buffer.from(supplied), Buffer.from(token)))?.[0] : void 0;
-      if (!project) {
-        this.error(res, 401, "Open the private link returned by workflow_view.");
-        return;
+      snapshot(run) {
+        const artifactVersions = publishedArtifacts(run).flatMap(({ id: id2, version: version3, path: path23 }) => path23 ? [{ id: id2, version: version3, preview: TEXT_ARTIFACT.test(path23), html: HTML_ARTIFACT.test(path23) }] : []);
+        const project = projectKey(run.meta.workspace);
+        const linked = (id2) => {
+          const sibling = this.projectRun(id2, project);
+          return sibling && { id: sibling.id, name: sibling.meta.name };
+        };
+        return {
+          ...run.snapshot(),
+          artifactVersions,
+          lineage: { predecessor: linked(run.meta.supersedes), successor: linked(run.meta.supersededBy) }
+        };
       }
-      const id2 = url.searchParams.get("run") ?? "";
-      if (!RUN_ID2.test(id2)) {
-        this.error(res, 400, "Invalid workflow run id.");
-        return;
+      history(run, project, params, res) {
+        const after = params.get("after") ?? void 0;
+        if (after !== void 0 && !this.projectRun(after, project)) {
+          this.error(res, 400, "Invalid project history cursor.");
+          return;
+        }
+        try {
+          const result = listRunPage(this.engine, {
+            project: run.meta.workspace,
+            name: params.get("name") ?? void 0,
+            status: params.get("status") || void 0,
+            limit: Number(params.get("limit") ?? 20),
+            after
+          });
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify(result));
+        } catch (error2) {
+          this.error(res, 400, error2.message);
+        }
       }
-      const run = this.projectRun(id2, project);
-      if (!run) {
-        this.error(res, 404, "Workflow run not found in this project.");
-        return;
-      }
-      if (url.pathname === "/api/snapshot") {
+      saved(run, project, params, res) {
+        const store = new Store(run.meta.workspace);
+        let projectCatalog = false;
+        try {
+          const relative8 = path14.relative(project, fs13.realpathSync(store.projectSavedDir()));
+          projectCatalog = relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path14.sep) && !path14.isAbsolute(relative8);
+        } catch {
+        }
+        const name = params.get("name");
         res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(JSON.stringify(this.snapshot(run)));
-      } else if (url.pathname === "/api/output") {
-        const after = Number(url.searchParams.get("after") ?? 0);
-        const limit = Number(url.searchParams.get("limit") ?? 200);
-        const askId = url.searchParams.get("ask") ?? void 0;
-        if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500 || askId !== void 0 && !/^ask-[a-f0-9]{24}$/.test(askId)) {
-          this.error(res, 400, "Invalid output cursor, limit or ask id.");
+        if (name === null) {
+          const { workflows } = store.list(projectCatalog ? "all" : "global");
+          res.end(JSON.stringify({ workflows: workflows.map(({ id: id3, name: name2, revision: revision2, scope: scope2, description }) => ({ id: id3, name: name2, revision: revision2, scope: scope2, description })) }));
           return;
         }
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(JSON.stringify(run.agentOutput({ after, limit, askId })));
-      } else if (url.pathname === "/api/artifact" || url.pathname === "/api/artifact/html") {
-        const renderHtml = url.pathname === "/api/artifact/html";
-        if (renderHtml && req.headers["sec-fetch-dest"] !== "iframe") {
-          this.error(res, 403, "Open the HTML preview from the viewer.");
+        const scope = params.get("scope"), id2 = params.get("id"), revision = Number(params.get("revision"));
+        if (scope !== "global" && scope !== "project" || !id2 || !Number.isSafeInteger(revision) || revision < 1) {
+          this.error(res, 400, "Select a saved workflow name, scope, id and revision.");
           return;
         }
-        this.artifact(run, url.searchParams, res, renderHtml);
-      } else if (url.pathname === "/api/export") {
-        this.export(run, url.searchParams, res);
-      } else if (url.pathname === "/api/history") {
-        this.history(run, project, url.searchParams, res);
-      } else if (url.pathname === "/api/saved") {
-        this.saved(run, project, url.searchParams, res);
-      } else {
-        if (this.clients.size >= 32) {
-          this.error(res, 429, "Too many open viewers.");
+        if (scope === "project" && !projectCatalog) {
+          this.error(res, 404, "Saved workflow not available.");
           return;
         }
-        this.stream(run, project, res);
+        try {
+          const saved = store.get(name, scope, { expectedId: id2, expectedRevision: revision });
+          const { description, whenToUse, script, args } = saved;
+          res.end(JSON.stringify({ workflow: { id: id2, name, revision, scope, description, whenToUse, script, args } }));
+        } catch {
+          this.error(res, 404, "Saved workflow not available at the selected revision. Refresh the catalog.");
+        }
       }
-    } catch {
-      if (res.headersSent)
-        res.destroy();
-      else
-        this.error(res, 500, "Could not read workflow state.");
-    }
-  }
-  projectRun(id2, project) {
-    if (!id2 || !RUN_ID2.test(id2))
-      return void 0;
-    try {
-      const run = this.engine.getRun(id2);
-      return projectKey(run.meta.workspace) === project ? run : void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  snapshot(run) {
-    const artifactVersions = publishedArtifacts(run).flatMap(({ id: id2, version: version3, path: path22 }) => path22 ? [{ id: id2, version: version3, preview: TEXT_ARTIFACT.test(path22), html: HTML_ARTIFACT.test(path22) }] : []);
-    const project = projectKey(run.meta.workspace);
-    const linked = (id2) => {
-      const sibling = this.projectRun(id2, project);
-      return sibling && { id: sibling.id, name: sibling.meta.name };
-    };
-    return {
-      ...run.snapshot(),
-      artifactVersions,
-      lineage: { predecessor: linked(run.meta.supersedes), successor: linked(run.meta.supersededBy) }
-    };
-  }
-  history(run, project, params, res) {
-    const after = params.get("after") ?? void 0;
-    if (after !== void 0 && !this.projectRun(after, project)) {
-      this.error(res, 400, "Invalid project history cursor.");
-      return;
-    }
-    try {
-      const result = listRunPage(this.engine, {
-        project: run.meta.workspace,
-        name: params.get("name") ?? void 0,
-        status: params.get("status") || void 0,
-        limit: Number(params.get("limit") ?? 20),
-        after
-      });
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify(result));
-    } catch (error2) {
-      this.error(res, 400, error2.message);
-    }
-  }
-  saved(run, project, params, res) {
-    const store = new Store(run.meta.workspace);
-    let projectCatalog = false;
-    try {
-      const relative8 = path14.relative(project, fs13.realpathSync(store.projectSavedDir()));
-      projectCatalog = relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path14.sep) && !path14.isAbsolute(relative8);
-    } catch {
-    }
-    const name = params.get("name");
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    if (name === null) {
-      const { workflows } = store.list(projectCatalog ? "all" : "global");
-      res.end(JSON.stringify({ workflows: workflows.map(({ id: id3, name: name2, revision: revision2, scope: scope2, description }) => ({ id: id3, name: name2, revision: revision2, scope: scope2, description })) }));
-      return;
-    }
-    const scope = params.get("scope"), id2 = params.get("id"), revision = Number(params.get("revision"));
-    if (scope !== "global" && scope !== "project" || !id2 || !Number.isSafeInteger(revision) || revision < 1) {
-      this.error(res, 400, "Select a saved workflow name, scope, id and revision.");
-      return;
-    }
-    if (scope === "project" && !projectCatalog) {
-      this.error(res, 404, "Saved workflow not available.");
-      return;
-    }
-    try {
-      const saved = store.get(name, scope, { expectedId: id2, expectedRevision: revision });
-      const { description, whenToUse, script, args } = saved;
-      res.end(JSON.stringify({ workflow: { id: id2, name, revision, scope, description, whenToUse, script, args } }));
-    } catch {
-      this.error(res, 404, "Saved workflow not available at the selected revision. Refresh the catalog.");
-    }
-  }
-  artifact(run, params, res, renderHtml) {
-    const id2 = params.get("id"), requestedVersion = params.get("version");
-    const version3 = requestedVersion === null ? void 0 : Number(requestedVersion);
-    const mode = params.get("mode") ?? "preview";
-    const download = mode === "download" && !renderHtml;
-    if (!id2 || version3 !== void 0 && (!Number.isSafeInteger(version3) || version3 < 1) || mode !== "preview" && !download) {
-      this.error(res, 400, "Invalid artifact id, version or mode.");
-      return;
-    }
-    const published = publishedArtifacts(run).findLast((entry) => entry.id === id2 && (version3 === void 0 || entry.version === version3));
-    const artifact = published && localArtifact(run, published);
-    if (!artifact) {
-      this.error(res, 404, "Published artifact file not available.");
-      return;
-    }
-    const supported = renderHtml ? HTML_ARTIFACT : TEXT_ARTIFACT;
-    if (!download && !supported.test(artifact.name)) {
-      this.error(res, 415, "This file is not available in this preview.");
-      return;
-    }
-    if (!download && artifact.size > ARTIFACT_PREVIEW_LIMIT) {
-      this.error(res, 413, "This file is too large to preview. Download it instead.");
-      return;
-    }
-    let descriptor;
-    try {
-      descriptor = fs13.openSync(artifact.file, fs13.constants.O_RDONLY | (fs13.constants.O_NOFOLLOW ?? 0) | (fs13.constants.O_NONBLOCK ?? 0));
-    } catch {
-      this.error(res, 404, "Published artifact file not available.");
-      return;
-    }
-    res.setHeader("Content-Security-Policy", renderHtml ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'" : "sandbox; default-src 'none'; frame-ancestors 'none'");
-    if (renderHtml) {
-      res.setHeader("X-DNS-Prefetch-Control", "off");
-      res.setHeader("Content-Type", "text/html; charset=utf-8");
-    } else if (download) {
-      const fileName = encodeURIComponent(artifact.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-      res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);
-    } else
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    pipeline(fs13.createReadStream(artifact.file, { fd: descriptor, end: download ? void 0 : ARTIFACT_PREVIEW_LIMIT - 1 }), res, () => void 0);
-  }
-  export(run, params, res) {
-    const format = params.get("format");
-    const includeOutput = params.get("include_output");
-    if (format !== "json" && format !== "markdown" || includeOutput !== null && includeOutput !== "true") {
-      this.error(res, 400, "Invalid run export format or output option.");
-      return;
-    }
-    const report = exportRun(run, includeOutput === "true");
-    const markdown = format === "markdown";
-    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
-    res.setHeader("Content-Type", markdown ? "text/markdown; charset=utf-8" : "application/json; charset=utf-8");
-    res.setHeader("Content-Disposition", 'attachment; filename="' + run.id + (markdown ? ".md" : ".json") + '"');
-    res.end(markdown ? exportMarkdown(report) : JSON.stringify(report, null, 2));
-  }
-  stream(run, project, res) {
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders();
-    let scheduled;
-    let serial = 0;
-    let lastSnapshot;
-    let nextHeartbeat = Date.now() + HEARTBEAT_MS;
-    const send = () => {
-      if (res.writableLength > 1024 * 1024) {
-        res.end();
-        return;
+      artifact(run, params, res, renderHtml) {
+        const id2 = params.get("id"), requestedVersion = params.get("version");
+        const version3 = requestedVersion === null ? void 0 : Number(requestedVersion);
+        const mode = params.get("mode") ?? "preview";
+        const download = mode === "download" && !renderHtml;
+        if (!id2 || version3 !== void 0 && (!Number.isSafeInteger(version3) || version3 < 1) || mode !== "preview" && !download) {
+          this.error(res, 400, "Invalid artifact id, version or mode.");
+          return;
+        }
+        const published = publishedArtifacts(run).findLast((entry) => entry.id === id2 && (version3 === void 0 || entry.version === version3));
+        const artifact = published && localArtifact(run, published);
+        if (!artifact) {
+          this.error(res, 404, "Published artifact file not available.");
+          return;
+        }
+        const supported = renderHtml ? HTML_ARTIFACT : TEXT_ARTIFACT;
+        if (!download && !supported.test(artifact.name)) {
+          this.error(res, 415, "This file is not available in this preview.");
+          return;
+        }
+        if (!download && artifact.size > ARTIFACT_PREVIEW_LIMIT) {
+          this.error(res, 413, "This file is too large to preview. Download it instead.");
+          return;
+        }
+        let descriptor;
+        try {
+          descriptor = fs13.openSync(artifact.file, fs13.constants.O_RDONLY | (fs13.constants.O_NOFOLLOW ?? 0) | (fs13.constants.O_NONBLOCK ?? 0));
+        } catch {
+          this.error(res, 404, "Published artifact file not available.");
+          return;
+        }
+        res.setHeader("Content-Security-Policy", renderHtml ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'" : "sandbox; default-src 'none'; frame-ancestors 'none'");
+        if (renderHtml) {
+          res.setHeader("X-DNS-Prefetch-Control", "off");
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+        } else if (download) {
+          const fileName = encodeURIComponent(artifact.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);
+        } else
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        pipeline(fs13.createReadStream(artifact.file, { fd: descriptor, end: download ? void 0 : ARTIFACT_PREVIEW_LIMIT - 1 }), res, () => void 0);
       }
-      try {
-        const current = this.engine.getRun(run.id);
-        if (projectKey(current.meta.workspace) !== project) {
-          res.end();
+      export(run, params, res) {
+        const format = params.get("format");
+        const includeOutput = params.get("include_output");
+        if (format !== "json" && format !== "markdown" || includeOutput !== null && includeOutput !== "true") {
+          this.error(res, 400, "Invalid run export format or output option.");
           return;
         }
-        if (current !== run) {
-          unwatch();
-          run = current;
-          unwatch = watch2(run);
-        }
-        const snapshot = JSON.stringify(this.snapshot(run));
-        if (snapshot === lastSnapshot)
-          return;
-        res.write(`id: ${++serial}
+        const report = exportRun(run, includeOutput === "true");
+        const markdown = format === "markdown";
+        res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+        res.setHeader("Content-Type", markdown ? "text/markdown; charset=utf-8" : "application/json; charset=utf-8");
+        res.setHeader("Content-Disposition", 'attachment; filename="' + run.id + (markdown ? ".md" : ".json") + '"');
+        res.end(markdown ? exportMarkdown(report) : JSON.stringify(report, null, 2));
+      }
+      stream(run, project, res) {
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Connection", "keep-alive");
+        res.flushHeaders();
+        let scheduled;
+        let serial = 0;
+        let lastSnapshot;
+        let nextHeartbeat = Date.now() + HEARTBEAT_MS;
+        const send = () => {
+          if (res.writableLength > 1024 * 1024) {
+            res.end();
+            return;
+          }
+          try {
+            const current = this.engine.getRun(run.id);
+            if (projectKey(current.meta.workspace) !== project) {
+              res.end();
+              return;
+            }
+            if (current !== run) {
+              unwatch();
+              run = current;
+              unwatch = watch2(run);
+            }
+            const snapshot = JSON.stringify(this.snapshot(run));
+            if (snapshot === lastSnapshot)
+              return;
+            res.write(`id: ${++serial}
 event: snapshot
 data: ${snapshot}
 
 `);
-        lastSnapshot = snapshot;
-        nextHeartbeat = Date.now() + HEARTBEAT_MS;
-      } catch {
-        if (lastSnapshot === void 0)
-          res.end();
-      }
-    };
-    const change = () => {
-      if (scheduled)
-        return;
-      scheduled = setTimeout(() => {
-        scheduled = void 0;
+            lastSnapshot = snapshot;
+            nextHeartbeat = Date.now() + HEARTBEAT_MS;
+          } catch {
+            if (lastSnapshot === void 0)
+              res.end();
+          }
+        };
+        const change = () => {
+          if (scheduled)
+            return;
+          scheduled = setTimeout(() => {
+            scheduled = void 0;
+            send();
+          }, 40);
+          scheduled.unref();
+        };
+        const watch2 = (source) => {
+          source.events.on("change", change);
+          source.events.on("activity", change);
+          return () => {
+            source.events.removeListener("change", change);
+            source.events.removeListener("activity", change);
+          };
+        };
+        let unwatch = watch2(run);
+        const poll = setInterval(() => {
+          if (!run.isLive() && !scheduled)
+            send();
+          if (!res.writableEnded && Date.now() >= nextHeartbeat) {
+            res.write(": keep-alive\n\n");
+            nextHeartbeat = Date.now() + HEARTBEAT_MS;
+          }
+        }, SNAPSHOT_POLL_MS);
+        poll.unref();
+        const client = {
+          response: res,
+          cleanup: () => {
+            clearTimeout(scheduled);
+            clearInterval(poll);
+            unwatch();
+            this.clients.delete(client);
+          }
+        };
+        this.clients.add(client);
+        res.once("close", client.cleanup);
         send();
-      }, 40);
-      scheduled.unref();
-    };
-    const watch2 = (source) => {
-      source.events.on("change", change);
-      source.events.on("activity", change);
-      return () => {
-        source.events.removeListener("change", change);
-        source.events.removeListener("activity", change);
-      };
-    };
-    let unwatch = watch2(run);
-    const poll = setInterval(() => {
-      if (!run.isLive() && !scheduled)
-        send();
-      if (!res.writableEnded && Date.now() >= nextHeartbeat) {
-        res.write(": keep-alive\n\n");
-        nextHeartbeat = Date.now() + HEARTBEAT_MS;
       }
-    }, SNAPSHOT_POLL_MS);
-    poll.unref();
-    const client = {
-      response: res,
-      cleanup: () => {
-        clearTimeout(scheduled);
-        clearInterval(poll);
-        unwatch();
-        this.clients.delete(client);
+      error(res, status2, message) {
+        res.statusCode = status2;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: message }));
+      }
+      async close() {
+        for (const client of [...this.clients]) {
+          client.cleanup();
+          client.response.end();
+        }
+        const server2 = this.server;
+        this.server = void 0;
+        this.starting = void 0;
+        if (server2)
+          await new Promise((resolve11) => server2.close(() => resolve11()));
       }
     };
-    this.clients.add(client);
-    res.once("close", client.cleanup);
-    send();
   }
-  error(res, status2, message) {
-    res.statusCode = status2;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: message }));
-  }
-  async close() {
-    for (const client of [...this.clients]) {
-      client.cleanup();
-      client.response.end();
-    }
-    const server2 = this.server;
-    this.server = void 0;
-    this.starting = void 0;
-    if (server2)
-      await new Promise((resolve11) => server2.close(() => resolve11()));
-  }
-};
-
-// dist/tools.js
-init_history();
+});
 
 // dist/mcp-app.js
-init_util2();
 import { createHash as createHash4 } from "node:crypto";
-var MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
-var MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
-var MCP_APP_RESOURCE = {
-  uri: "ui://codex-dynamic-workflows/run/v1.html",
-  name: "Workflow run summary",
-  mimeType: MCP_APP_MIME_TYPE
-};
-var MCP_APP_TOOL = {
-  name: "workflow_inspect",
-  description: "Read a compact run summary for the current project. Use workflow_view for the full local monitor. Uses no models and does not change the run.",
-  annotations: { readOnlyHint: true, openWorldHint: false },
-  inputSchema: {
-    type: "object",
-    properties: {
-      run_id: { type: "string", description: "Workflow run id." },
-      workspace: { type: "string", description: "Absolute project directory if the caller root is unknown." }
-    },
-    required: ["run_id"],
-    additionalProperties: false
-  }
-};
 function inspectionResult(run) {
   const snapshot = run.snapshot();
   const monitor = snapshot.monitor;
@@ -240342,7 +237903,33 @@ function inspectionResult(run) {
     structuredContent: summary
   };
 }
-var bridge = `(() => {
+var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, bridge, scriptHash, MCP_APP_CONTENT;
+var init_mcp_app = __esm({
+  "dist/mcp-app.js"() {
+    "use strict";
+    init_util2();
+    MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
+    MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+    MCP_APP_RESOURCE = {
+      uri: "ui://codex-dynamic-workflows/run/v1.html",
+      name: "Workflow run summary",
+      mimeType: MCP_APP_MIME_TYPE
+    };
+    MCP_APP_TOOL = {
+      name: "workflow_inspect",
+      description: "Read a compact run summary for the current project. Use workflow_view for the full local monitor. Uses no models and does not change the run.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      inputSchema: {
+        type: "object",
+        properties: {
+          run_id: { type: "string", description: "Workflow run id." },
+          workspace: { type: "string", description: "Absolute project directory if the caller root is unknown." }
+        },
+        required: ["run_id"],
+        additionalProperties: false
+      }
+    };
+    bridge = `(() => {
   if (window.parent === window) return;
   const version = "2026-01-26";
   const statuses = {
@@ -240420,11 +238007,11 @@ var bridge = `(() => {
     },
   });
 })();`;
-var scriptHash = createHash4("sha256").update(bridge).digest("base64");
-var MCP_APP_CONTENT = {
-  ...MCP_APP_RESOURCE,
-  _meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } } },
-  text: `<!doctype html>
+    scriptHash = createHash4("sha256").update(bridge).digest("base64");
+    MCP_APP_CONTENT = {
+      ...MCP_APP_RESOURCE,
+      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } } },
+      text: `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>\u0421\u0432\u043E\u0434\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</title>
@@ -240442,308 +238029,248 @@ dt{font-weight:500}dd{margin:0;font-variant-numeric:tabular-nums}
 <div><dt>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</dt><dd id="artifacts"></dd></div></dl>
 <p>\u0414\u043B\u044F \u0436\u0438\u0432\u043E\u0433\u043E \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0430 \u0438 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u0432 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 <code>workflow_view</code> \u0432 Codex.</p></div></main>
 <script>${bridge}</script></body></html>`
-};
+    };
+  }
+});
+
+// dist/schedules.js
+import * as fs14 from "node:fs";
+import * as path15 from "node:path";
+function occurrenceId(schedule) {
+  return `wf-scheduled-${sha256(JSON.stringify([schedule.id, schedule.nextAt])).slice(0, 32)}`;
+}
+function startUnattended(run) {
+  const stopForQuestion = () => {
+    if (!run.questionsPending.size)
+      return;
+    run.events.off("change", stopForQuestion);
+    run.stop("Scheduled workflow requires user input. Resume it interactively.");
+  };
+  run.events.on("change", stopForQuestion);
+  return run.startExecution().finally(() => run.events.off("change", stopForQuestion));
+}
+function scheduleId(plan) {
+  return `schedule-${sha256(JSON.stringify(plan)).slice(0, 32)}`;
+}
+function utcTime(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) {
+    throw new Error("start_at must be a UTC timestamp such as 2026-12-04T12:00:00Z");
+  }
+  const time3 = Date.parse(value);
+  const normalized = value.includes(".") ? value : value.replace(/Z$/, ".000Z");
+  if (!Number.isFinite(time3) || new Date(time3).toISOString() !== normalized) {
+    throw new Error("start_at must be a valid UTC timestamp");
+  }
+  return normalized;
+}
+function integer2(value, label, maximum) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw new Error(`${label} must be an integer from 1 to ${maximum}`);
+  }
+  return value;
+}
+function prepareSchedule(input) {
+  if (input.model !== void 0 && (typeof input.model !== "string" || !input.model.trim())) {
+    throw new Error("model must be a non-empty string");
+  }
+  const startAt = utcTime(input.startAt);
+  const everyMinutes = integer2(input.everyMinutes, "every_minutes", 525600);
+  const maxTokens = integer2(input.maxTokens ?? 1e4, "max_tokens", 1e6);
+  const compiled = compileWorkflow(input.scriptPath, input.script, "run");
+  if (!compiled.ok)
+    throw new Error(formatDiagnostics(compiled.diagnostics));
+  if (compiled.commands.length)
+    throw new Error("Scheduled workflows cannot run external world commands.");
+  const plan = {
+    workspace: input.workspace,
+    savedWorkflow: input.savedWorkflow,
+    script: input.script,
+    scriptDigest: sha256(input.script),
+    args: input.args,
+    startAt,
+    everyMinutes,
+    permissions: PERMISSIONS,
+    model: typeof input.model === "string" ? input.model.trim() : readConfigDefaultModel() ?? null,
+    maxConcurrency: 1,
+    maxTokens
+  };
+  return { version: 1, id: scheduleId(plan), enabled: true, nextAt: startAt, plan };
+}
+function schedulePreview(schedule) {
+  return { ...scheduleSummary(schedule), args: schedule.plan.args, script: schedule.plan.script };
+}
+function scheduleSummary(schedule) {
+  const { script: _script, args: _args, ...description } = schedule.plan;
+  return { id: schedule.id, enabled: schedule.enabled, nextAt: schedule.nextAt, lastOccurrence: schedule.lastOccurrence, ...description };
+}
+var SCHEDULE_ID, PERMISSIONS, ScheduleStore;
+var init_schedules = __esm({
+  "dist/schedules.js"() {
+    "use strict";
+    init_compiler();
+    init_engine();
+    init_models();
+    init_util2();
+    SCHEDULE_ID = /^schedule-[a-f0-9]{32}$/;
+    PERMISSIONS = { sandbox: "read-only", worldCommands: "deny" };
+    ScheduleStore = class {
+      engine;
+      root;
+      constructor(engine) {
+        this.engine = engine;
+        this.root = path15.join(path15.dirname(engine.runsDir()), "schedules");
+      }
+      directory(id2) {
+        if (!SCHEDULE_ID.test(id2))
+          throw new Error("Invalid schedule id.");
+        return path15.join(this.root, id2);
+      }
+      ids() {
+        if (!fs14.existsSync(this.root))
+          return [];
+        return fs14.readdirSync(this.root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && SCHEDULE_ID.test(entry.name)).map((entry) => entry.name).sort();
+      }
+      read(id2) {
+        const file = path15.join(this.directory(id2), "schedule.json");
+        if (!fs14.existsSync(file))
+          return void 0;
+        const schedule = JSON.parse(fs14.readFileSync(file, "utf8"));
+        if (schedule?.version !== 1 || schedule.id !== id2 || !schedule.plan || scheduleId(schedule.plan) !== id2 || schedule.plan.scriptDigest !== sha256(schedule.plan.script) || typeof schedule.enabled !== "boolean" || typeof schedule.nextAt !== "string" || !Number.isFinite(Date.parse(schedule.nextAt))) {
+          throw new Error(`Invalid or modified schedule ${id2}.`);
+        }
+        return schedule;
+      }
+      write(schedule) {
+        writeFileAtomic(path15.join(this.directory(schedule.id), "schedule.json"), JSON.stringify(schedule));
+      }
+      save(schedule) {
+        const dir = this.directory(schedule.id);
+        fs14.mkdirSync(dir, { recursive: true, mode: 448 });
+        const release = acquireWorkflowOwner(dir, `schedule ${schedule.id}`);
+        try {
+          const current = this.read(schedule.id);
+          if (current)
+            return scheduleSummary(current);
+          this.write(schedule);
+          return scheduleSummary(schedule);
+        } finally {
+          release();
+        }
+      }
+      list() {
+        return this.ids().flatMap((id2) => {
+          const schedule = this.read(id2);
+          return schedule ? [scheduleSummary(schedule)] : [];
+        });
+      }
+      disable(id2) {
+        const dir = this.directory(id2);
+        if (!fs14.existsSync(dir))
+          throw new Error(`No schedule "${id2}".`);
+        const release = acquireWorkflowOwner(dir, `schedule ${id2}`);
+        try {
+          const schedule = this.read(id2);
+          if (!schedule)
+            throw new Error(`No schedule "${id2}".`);
+          if (schedule.enabled) {
+            schedule.enabled = false;
+            this.write(schedule);
+          }
+          return scheduleSummary(schedule);
+        } finally {
+          release();
+        }
+      }
+      async tick(now = Date.now()) {
+        const attempts = await Promise.all(this.ids().map(async (id2) => {
+          try {
+            return await this.tickOne(id2, now);
+          } catch (error2) {
+            if (error2 instanceof WorkflowOwnershipError)
+              return { scheduleId: id2, state: "busy" };
+            return { scheduleId: id2, state: "error", error: error2.message };
+          }
+        }));
+        return attempts.filter((attempt) => attempt !== void 0);
+      }
+      async tickOne(id2, now) {
+        const candidate = this.read(id2);
+        if (!candidate?.enabled || Date.parse(candidate.nextAt) > now)
+          return;
+        const release = acquireWorkflowOwner(this.directory(id2), `schedule ${id2}`);
+        let execution;
+        let run;
+        let dueAt;
+        try {
+          const schedule = this.read(id2);
+          if (!schedule?.enabled || Date.parse(schedule.nextAt) > now)
+            return;
+          dueAt = schedule.nextAt;
+          const runId = occurrenceId(schedule);
+          const previousId = schedule.lastOccurrence?.runId;
+          if (previousId && previousId !== runId) {
+            const previous = this.findRun(previousId);
+            if (previous && previous.meta.status === "running") {
+              const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
+              if (state !== "interrupted")
+                return { scheduleId: id2, state: "busy", runId: previousId };
+            }
+          }
+          const plan = schedule.plan;
+          if (fs14.realpathSync(plan.workspace) !== plan.workspace || !fs14.statSync(plan.workspace).isDirectory()) {
+            throw new Error("The scheduled workspace is no longer the approved working directory.");
+          }
+          run = this.findRun(runId) ?? this.engine.createRun({
+            id: runId,
+            name: plan.savedWorkflow.name,
+            script: plan.script,
+            workspace: plan.workspace,
+            savedWorkflow: plan.savedWorkflow,
+            args: plan.args,
+            model: plan.model ?? void 0,
+            maxConcurrency: plan.maxConcurrency,
+            maxTokens: plan.maxTokens,
+            ...plan.permissions
+          });
+          if (run.meta.status === "awaiting_confirmation") {
+            execution = run.withOwnership(() => {
+              this.checkDraft(run, plan);
+              return startUnattended(run);
+            });
+          }
+          const due = Date.parse(dueAt);
+          const interval = schedule.plan.everyMinutes * 6e4;
+          schedule.nextAt = new Date(due + (Math.floor((now - due) / interval) + 1) * interval).toISOString();
+          schedule.lastOccurrence = { dueAt, runId };
+          this.write(schedule);
+        } finally {
+          release();
+        }
+        await execution;
+        return { scheduleId: id2, state: execution ? "started" : "existing", dueAt, runId: run.id, status: run.meta.status };
+      }
+      findRun(id2) {
+        if (!/^wf-scheduled-[a-f0-9]{32}$/.test(id2))
+          throw new Error("Invalid scheduled run id.");
+        if (!fs14.existsSync(path15.join(this.engine.runsDir(), id2, "meta.json")))
+          return void 0;
+        return this.engine.getRun(id2);
+      }
+      checkDraft(run, plan) {
+        const meta2 = run.meta;
+        if (run.readOnly || meta2.workspace !== plan.workspace || meta2.scriptDigest !== plan.scriptDigest || sha256(fs14.readFileSync(meta2.scriptPath, "utf8")) !== plan.scriptDigest || JSON.stringify(meta2.savedWorkflow) !== JSON.stringify(plan.savedWorkflow) || JSON.stringify(meta2.args) !== JSON.stringify(plan.args) || (meta2.model ?? null) !== plan.model || meta2.sandbox !== plan.permissions.sandbox || meta2.worldCommands !== plan.permissions.worldCommands || meta2.maxTokens !== plan.maxTokens || meta2.maxConcurrency !== plan.maxConcurrency) {
+          throw new Error(`Reserved draft ${run.id} differs from the approved schedule.`);
+        }
+      }
+    };
+  }
+});
 
 // dist/tools.js
-init_util2();
-var confirmationKey = randomBytes3(32);
-var str = (description) => ({ type: "string", description });
-var int2 = (description) => ({ type: "integer", description });
-var workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
-var historyWorkspaceField = str("Optional absolute project directory for discovering read-only legacy project-local history. Does not change a run's recorded workspace.");
-var savedScopeField = { type: "string", enum: ["project", "global"], description: "Library scope." };
-var savedExpectedFields = {
-  expected_id: str("Stable id of the selected definition."),
-  expected_revision: int2("Revision of the selected definition.")
-};
-var savedSelectionFields = {
-  workspace: workspaceField,
-  name: str("Saved workflow name."),
-  scope: savedScopeField,
-  ...savedExpectedFields
-};
-var TOOLS = [
-  {
-    name: "workflow_create",
-    description: "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). The script is TypeScript orchestrating subagents: agent().ask<T>(), phase(), world.run() gates, files/git reads, channels, holes. Returns compile diagnostics (with the draft file path to Edit and resubmit via `path`) or a run summary for confirmation. Pass exactly one source: `script` (inline; saved to a draft file the result names), `saved` (a saved workflow by name), or `path` (a script file).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workspace: workspaceField,
-        name: str("Short run label in the user's language. Always pass it for an inline script."),
-        script: str("The whole workflow script, inline. Exactly one of script/saved/path."),
-        path: str("A script file on disk (relative or absolute), usually the draft a previous result named. Exactly one of script/saved/path."),
-        saved: {
-          type: "object",
-          description: "A saved workflow to run. Exactly one of script/saved/path.",
-          properties: {
-            name: str("Saved workflow name (see workflow_list_saved)."),
-            scope: { type: "string", enum: ["project", "global"], description: "Which archive to take it from; omit for the normal lookup order." },
-            ...savedExpectedFields,
-            args: { type: "object", description: "Values for the arguments the workflow declares.", additionalProperties: true }
-          },
-          required: ["name"]
-        },
-        args: { type: "object", description: "Values for arguments a `path` script reads off `args`.", additionalProperties: true },
-        max_concurrency: int2("Upper bound on subagents working at once. Only when the user asks to limit parallelism."),
-        max_tokens: int2("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
-        model: str("Model for the subagents, the name the user used. Only when the user asks."),
-        sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
-        world_commands: { type: "string", enum: ["allow", "deny"], description: "Whether the workflow may run the external commands shown in the plan." },
-        invocation: { type: "string", enum: ["explicit", "auto"], description: "Mark an automatic draft proposal as auto. Omit for an explicit request." },
-        use_session_consent: { type: "boolean", description: "Use a matching exact-draft session grant if the user requested it." },
-        auto_confirm: { type: "boolean", description: "Explicit mode only. Already approved this exact script and settings in chat." }
-      },
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_preferences",
-    description: "Read this MCP server's CODEX_WF_MODE and whether automatic draft proposals are enabled.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false }
-  },
-  {
-    name: "workflow_draft",
-    description: "Read the full script, phases, roles and effective settings of a prepared run. No execution.",
-    inputSchema: { type: "object", properties: { run_id: str("Prepared run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_configure_draft",
-    description: "Change a prepared run's model or concurrency and return a new preview. Does not start execution.",
-    inputSchema: { type: "object", properties: {
-      run_id: str("Prepared run id."),
-      model: { type: ["string", "null"], description: "Explicit model, or null to use the configured default." },
-      max_concurrency: int2("New upper bound, 1\u201364."),
-      workspace: historyWorkspaceField
-    }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_allow_session",
-    description: "After the user explicitly approves repeated runs of this exact draft, grant consent limited to its script, project, arguments and settings in this MCP session.",
-    inputSchema: { type: "object", properties: {
-      run_id: str("Prepared run id."),
-      confirmation: str("Current draft confirmation. Supply only after the user approves session consent."),
-      workspace: historyWorkspaceField
-    }, required: ["run_id", "confirmation"], additionalProperties: false }
-  },
-  {
-    name: "workflow_start",
-    description: "Start a prepared run after the user confirmed it. Takes the run_id from workflow_create.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        run_id: str("Run id from workflow_create."),
-        confirmation: str("Current draft confirmation after user approval."),
-        use_session_consent: { type: "boolean" }
-      },
-      required: ["run_id"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_status",
-    description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
-    inputSchema: { type: "object", properties: { run_id: str("Run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_view",
-    description: "Open the read-only local viewer for a run: returns a private loopback link with automatic agent activity/public output, its phase dependency graph and optional report dashboards. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
-    inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical)."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_wait",
-    description: "Wait for something to change in a run (status transition, a new hole or question), then return a snapshot. Returns timedOut: true when the timeout elapses with no change \u2014 call again. This is the replacement for push notifications: after workflow_start, loop on this.",
-    inputSchema: {
-      type: "object",
-      properties: { run_id: str("Run id."), timeout_ms: int2("Wall clock to wait, ms. Default 120000, max 600000.") },
-      required: ["run_id"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_stop",
-    description: "Stop a running or waiting run. It becomes `stopped` and can be resumed with workflow_resume or revised with workflow_amend.",
-    inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_resume",
-    description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
-    inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
-  },
-  {
-    name: "workflow_retune",
-    description: "Change the current run's concurrency without restarting it. Running agents continue and the new limit applies to the queue.",
-    inputSchema: {
-      type: "object",
-      properties: { run_id: str("Run id."), max_concurrency: int2("New upper bound, 1\u201364.") },
-      required: ["run_id", "max_concurrency"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_amend",
-    description: "Prepare a revision without interrupting the run. Show the user the changes, then repeat the exact call with its confirmation only after approval. The confirmed revision starts a successor and imports compatible journal entries. Pass script or path, or omit both to change only settings.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        run_id: str("Run to revise."),
-        confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
-        script: str("The whole revised script, inline. This OR path, never both."),
-        path: str("The revised script's file, usually the run's own script file edited in place. This OR script, never both."),
-        name: str("Display label for the new run."),
-        max_concurrency: int2("New concurrency limit; omit to keep."),
-        max_tokens: { type: ["integer", "null"], description: "New total token budget. Omit to keep the cap, pass null to remove it." },
-        model: str("New subagent model; omit to keep."),
-        completed_steps: { type: "string", enum: ["reuse", "recompute"], description: "Preserve compatible completed steps or rerun steps using the default model. Default reuse." },
-        sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "New sandbox; omit to keep." },
-        world_commands: { type: "string", enum: ["allow", "deny"], description: "External command policy, omit to keep." }
-      },
-      required: ["run_id"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_fill_hole",
-    description: "Supply the body of a hole a run is waiting at. Write ONLY the statements of the hole's function (no hole() call, no arrow); they are compiled WHERE THE HOLE STANDS and see every binding declared before it. The first call previews the fill. After the user approves it, repeat the exact call with its confirmation. A supported live fill continues the waiting branch. A cold or unsupported fill replays settled steps from the journal.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        run_id: str("Run waiting at the hole."),
-        confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
-        hole: str("The hole's name or id (hole#\u2026), from the notification or workflow_status)."),
-        script: str("The statements, inline. This OR path."),
-        path: str("A file holding the statements. This OR script.")
-      },
-      required: ["run_id", "hole"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_answer_question",
-    description: "Answer a blocking question a subagent escalated (id looks like dwfq-\u2026, from workflow_status). The answer becomes the result of that ask, verbatim; only the asking subagent was parked, the rest of the run kept going.",
-    inputSchema: {
-      type: "object",
-      properties: { question_id: str("Question id from workflow_status."), answer: str("The answer text, delivered verbatim.") },
-      required: ["question_id", "answer"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_eval_snippet",
-    description: "Compile and run a small snippet synchronously against the same compiler and sandbox a run uses: files.*, git.*, world.run and log only \u2014 no agent(). The test bench for workflow authoring: check what a glob returns, how a command's output parses, whether a gate predicate works. Nothing persists.",
-    inputSchema: {
-      type: "object",
-      properties: { workspace: workspaceField, code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR code. Relative to workspace."), timeout_ms: int2("Default 60000, max 600000."), allow_commands: { type: "boolean", description: "Allow confirmed external commands. Omit for read-only inspection." } },
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_save",
-    description: "Save an authored script or the script from a selected run in Project or Global. Set preview to validate without saving. Save only on user request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workspace: workspaceField,
-        name: str("File-safe identifier: letters, digits, dot, dash, underscore."),
-        description: str("One line saying what the workflow does."),
-        whenToUse: str("When this workflow is the right answer."),
-        scope: { type: "string", enum: ["project", "global"], description: '"project" depends on this repository; "global" depends on nothing in it. Required.' },
-        args: {
-          type: "object",
-          description: "Argument declarations the script reads off `args`.",
-          additionalProperties: {
-            type: "object",
-            properties: {
-              type: { type: "string", enum: ["string", "number", "boolean", "json"] },
-              description: str("What this argument means."),
-              required: { type: "boolean" },
-              default: {}
-            },
-            required: ["type", "description"]
-          }
-        },
-        script: str("Inline script. Exactly one of script, script_path or run_id."),
-        script_path: str("Authored file. Exactly one of script, script_path or run_id."),
-        run_id: str("Save the script recorded for this run as-is."),
-        preview: { type: "boolean", description: "Validate and return a draft and argument form without saving." },
-        overwrite: { type: "boolean", description: "Replace only the selected definition. Supply its id and revision." },
-        ...savedExpectedFields
-      },
-      required: ["name", "description", "scope"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_list_saved",
-    description: "List saved workflow definitions. With scope all, project and global are listed separately. Otherwise the default lookup lets project shadow global.",
-    inputSchema: { type: "object", properties: {
-      workspace: workspaceField,
-      scope: { type: "string", enum: ["project", "global", "all"] }
-    }, additionalProperties: false }
-  },
-  {
-    name: "workflow_get_saved",
-    description: "Read a saved definition and its argument form. Pass scope, expected_id and expected_revision to check a catalog selection.",
-    inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false }
-  },
-  {
-    name: "workflow_move_saved",
-    description: "Move or rename an explicitly selected saved definition. Existing runs are kept.",
-    inputSchema: {
-      type: "object",
-      properties: { ...savedSelectionFields, to_scope: savedScopeField, target_name: str("Optional new definition name.") },
-      required: ["name", "scope", "expected_id", "expected_revision", "to_scope"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_delete_saved",
-    description: "Delete an explicitly selected saved definition after the user asks. Existing runs are kept.",
-    inputSchema: {
-      type: "object",
-      properties: savedSelectionFields,
-      required: ["name", "scope", "expected_id", "expected_revision"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_import_saved",
-    description: "Save a portable definition bundle in the chosen scope. Import never starts a run.",
-    inputSchema: {
-      type: "object",
-      properties: { ...savedSelectionFields, bundle: { type: "object" }, overwrite: { type: "boolean" } },
-      required: ["scope", "bundle"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "workflow_export_saved",
-    description: "Read a portable definition bundle containing the script and argument declarations.",
-    inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false }
-  },
-  {
-    name: "workflow_list_models",
-    description: "List the models this codex install can use, for free: read from codex's own local registry (~/.codex/models_cache.json), with the config.toml default marked. Use it before writing model routing tables \u2014 the slugs here are exactly what `-m` and model() accept.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false }
-  },
-  {
-    name: "workflow_list_runs",
-    description: "List persistent and legacy runs newest first. Filter by project, name or status and pass the previous nextCursor to page results.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workspace: historyWorkspaceField,
-        project: str("Absolute path to filter the history to one project."),
-        name: str("Case-insensitive part of the run name."),
-        status: str("Exact stored run status."),
-        saved_workflow_id: str("Stable id of the saved workflow that the run was created from."),
-        limit: int2("Number of rows, 1\u2013200."),
-        after: str("Cursor from the previous page.")
-      },
-      additionalProperties: false
-    }
-  }
-];
+import * as fs15 from "node:fs";
+import * as path16 from "node:path";
+import * as vm2 from "node:vm";
+import { createHmac, randomBytes as randomBytes3 } from "node:crypto";
 async function callTool(ctx, name, args) {
   const { engine, store } = ctx;
   try {
@@ -240810,7 +238337,7 @@ async function callTool(ctx, name, args) {
         if (!ctx.mcpAppEnabled)
           throw new Error("Workflow inspection is disabled. Use workflow_view.");
         const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
-        if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path15.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+        if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path16.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
           throw new Error("Workspace does not match the caller project.");
         }
         const workspace2 = caller ?? await selectWorkspace(ctx, args);
@@ -240858,6 +238385,12 @@ async function callTool(ctx, name, args) {
         return await evalSnippet(ctx, args);
       case "workflow_save":
         return await saveWorkflow(ctx, args);
+      case "workflow_schedule_saved":
+        return await scheduleSavedWorkflow(ctx, args);
+      case "workflow_list_schedules":
+        return { text: json({ schedules: new ScheduleStore(engine).list() }) };
+      case "workflow_disable_schedule":
+        return { text: json({ schedule: new ScheduleStore(engine).disable(String(args.schedule_id ?? "")) }) };
       case "workflow_list_saved": {
         const scope = args.scope === void 0 || args.scope === "all" ? args.scope : requireSavedScope(args.scope);
         return { text: json(new Store(await selectWorkspace(ctx, args)).list(scope)) };
@@ -240919,6 +238452,33 @@ function getSavedDefinition(store, args) {
   const scope = pinned || args.scope !== void 0 ? requireSavedScope(args.scope) : void 0;
   return store.get(requiredSavedName(args.name), scope, pinned ? savedExpectation(args) : void 0);
 }
+async function scheduleSavedWorkflow(ctx, args) {
+  requireWorkflowsEnabled();
+  const workspace2 = await selectWorkspace(ctx, args);
+  const catalog = new Store(workspace2);
+  const workflow = catalog.get(requiredSavedName(args.name), requireSavedScope(args.scope), savedExpectation(args));
+  if (args.args !== void 0 && (typeof args.args !== "object" || args.args === null || Array.isArray(args.args))) {
+    throw new Error("args must be an object");
+  }
+  const schedule = prepareSchedule({
+    workspace: workspace2,
+    savedWorkflow: savedIdentity(workflow),
+    script: workflow.script,
+    scriptPath: workflow.file,
+    args: catalog.validateArgs(workflow, args.args ?? {}),
+    startAt: args.start_at,
+    everyMinutes: args.every_minutes,
+    model: args.model,
+    maxTokens: args.max_tokens
+  });
+  const confirmation = createHmac("sha256", confirmationKey).update("schedule:" + schedule.id).digest("hex");
+  if (args.confirmation === void 0) {
+    return { text: json({ prepared: true, schedule: schedulePreview(schedule), confirmation }) };
+  }
+  if (args.confirmation !== confirmation)
+    throw new Error("Schedule confirmation does not match the current plan. Prepare it again.");
+  return { text: json({ schedule: new ScheduleStore(ctx.engine).save(schedule) }) };
+}
 function savedWriteOptions(args) {
   const pinned = args.overwrite === true || args.expected_id !== void 0 || args.expected_revision !== void 0;
   return {
@@ -240948,7 +238508,7 @@ async function saveWorkflow(ctx, args) {
   }
   const workspace2 = await selectWorkspace(ctx, sourceRun && args.workspace === void 0 ? { workspace: sourceRun.meta.workspace } : args);
   const catalog = new Store(workspace2);
-  const script = sourceRun ? fs14.readFileSync(sourceRun.meta.scriptPath, "utf8") : oneOf(args, "script", "script_path", (value) => fs14.readFileSync(path15.resolve(workspace2, String(value)), "utf8"));
+  const script = sourceRun ? fs15.readFileSync(sourceRun.meta.scriptPath, "utf8") : oneOf(args, "script", "script_path", (value) => fs15.readFileSync(path16.resolve(workspace2, String(value)), "utf8"));
   if (script === void 0)
     throw new Error("a saved workflow script is required");
   if (sourceRun?.meta.scriptDigest && sourceRun.meta.scriptDigest !== sha256(script)) {
@@ -240968,7 +238528,7 @@ async function saveWorkflow(ctx, args) {
   if (args.preview === true) {
     if (options.expectedId)
       catalog.get(draft.name, options.scope, options);
-    const compiled = compileWorkflow(path15.join(workspace2, draft.name + ".ts"), script, "run");
+    const compiled = compileWorkflow(path16.join(workspace2, draft.name + ".ts"), script, "run");
     if (!compiled.ok)
       return { text: json({ prepared: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
     return { text: json({
@@ -240980,7 +238540,6 @@ async function saveWorkflow(ctx, args) {
   }
   return { text: json({ saved: savedSummary(catalog.save({ ...draft, ...options })), form }) };
 }
-var draftSessions = /* @__PURE__ */ new WeakMap();
 function workflowMode() {
   const mode = process.env.CODEX_WF_MODE ?? "explicit";
   if (mode === "explicit" || mode === "off" || mode === "auto")
@@ -241005,7 +238564,7 @@ function preparedScript(run) {
   if (run.meta.status !== "awaiting_confirmation") {
     throw new Error("run " + run.id + " is " + run.meta.status + ", not awaiting confirmation");
   }
-  const script = fs14.readFileSync(run.meta.scriptPath, "utf8");
+  const script = fs15.readFileSync(run.meta.scriptPath, "utf8");
   if (run.meta.scriptDigest && sha256(script) !== run.meta.scriptDigest) {
     throw new Error("Workflow script changed after preparation. Prepare the current script for confirmation again.");
   }
@@ -241127,8 +238686,8 @@ async function workflowCreate(ctx, args) {
     name = name ?? wf.name;
   } else if (source === "path") {
     const p = String(args.path);
-    const resolved = path15.resolve(workspace2, p);
-    script = fs14.readFileSync(resolved, "utf8");
+    const resolved = path16.resolve(workspace2, p);
+    script = fs15.readFileSync(resolved, "utf8");
     name = name ?? path2name(resolved);
   } else {
     script = String(args.script);
@@ -241191,8 +238750,8 @@ function workflowAmend(ctx, args) {
     old.assertWritable();
     if (old.meta.supersededBy)
       throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
-    const before = fs14.readFileSync(old.meta.scriptPath, "utf8");
-    const script = oneOf(args, "script", "path", (value) => fs14.readFileSync(path15.resolve(old.meta.workspace, String(value)), "utf8"));
+    const before = fs15.readFileSync(old.meta.scriptPath, "utf8");
+    const script = oneOf(args, "script", "path", (value) => fs15.readFileSync(path16.resolve(old.meta.workspace, String(value)), "utf8"));
     if (script === before)
       throw new Error("script_unchanged: the proposed script equals the one used by the run");
     const after = script ?? before;
@@ -241224,7 +238783,7 @@ function workflowFillHole(ctx, args) {
   const run = ctx.engine.getRun(reqRunId(args));
   const prepare = () => {
     run.assertWritable();
-    const fill = oneOf(args, "script", "path", (value) => fs14.readFileSync(path15.resolve(run.meta.workspace, String(value)), "utf8"));
+    const fill = oneOf(args, "script", "path", (value) => fs15.readFileSync(path16.resolve(run.meta.workspace, String(value)), "utf8"));
     if (fill === void 0)
       throw new Error("pass the fill body as script or path");
     const holeKey = String(args.hole ?? "");
@@ -241232,7 +238791,7 @@ function workflowFillHole(ctx, args) {
     if (!hole) {
       throw new Error(`run ${run.id} is ${run.meta.status} and waits at no hole "${holeKey}"; holes: ${[...run.holesPending.values()].map((item) => item.name).join(", ") || "none"}`);
     }
-    const before = fs14.readFileSync(run.meta.scriptPath, "utf8");
+    const before = fs15.readFileSync(run.meta.scriptPath, "utf8");
     const { source: after, spliced } = spliceHoleFills(before, { [hole.name]: fill });
     if (!spliced.includes(hole.name))
       throw new Error(`no unfilled hole named "${hole.name}" in this run's script`);
@@ -241339,9 +238898,9 @@ async function evalSnippet(ctx, args) {
   const workspace2 = await selectWorkspace(ctx, args);
   if (args.code === void 0 === (args.path === void 0))
     throw new Error("pass exactly one of code / path");
-  const code = args.code !== void 0 ? String(args.code) : fs14.readFileSync(path15.resolve(workspace2, String(args.path)), "utf8");
+  const code = args.code !== void 0 ? String(args.code) : fs15.readFileSync(path16.resolve(workspace2, String(args.path)), "utf8");
   const timeoutMs = clamp(Number(args.timeout_ms ?? 6e4), 1e3, 6e5);
-  const snippetPath = path15.join(workspace2, ".codex-workflow", "drafts", "snippet.ts");
+  const snippetPath = path16.join(workspace2, ".codex-workflow", "drafts", "snippet.ts");
   const compiled = compileWorkflow(snippetPath, code, "snippet");
   if (!compiled.ok) {
     return { text: json({ compiled: false, diagnostics: formatDiagnostics(compiled.diagnostics) }) };
@@ -241408,13 +238967,13 @@ async function callerWorkspace(ctx, args, required2 = false) {
   if (value === void 0)
     return void 0;
   try {
-    if (typeof value !== "string" || !path15.isAbsolute(value) || !fs14.existsSync(value) || !fs14.statSync(value).isDirectory()) {
+    if (typeof value !== "string" || !path16.isAbsolute(value) || !fs15.existsSync(value) || !fs15.statSync(value).isDirectory()) {
       throw new Error("workspace must be an existing absolute working directory");
     }
-    const workspace2 = fs14.realpathSync(value);
+    const workspace2 = fs15.realpathSync(value);
     if (!explicit && ctx.pluginRoot) {
-      const relative8 = path15.relative(fs14.realpathSync(ctx.pluginRoot), workspace2);
-      if (relative8 === "" || !relative8.startsWith(".." + path15.sep) && relative8 !== ".." && !path15.isAbsolute(relative8)) {
+      const relative8 = path16.relative(fs15.realpathSync(ctx.pluginRoot), workspace2);
+      if (relative8 === "" || !relative8.startsWith(".." + path16.sep) && relative8 !== ".." && !path16.isAbsolute(relative8)) {
         throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory, not the plugin directory");
       }
     }
@@ -241439,10 +238998,2814 @@ function path2name(p) {
 function json(v) {
   return JSON.stringify(v, null, 2);
 }
+var confirmationKey, str, int2, workspaceField, historyWorkspaceField, savedScopeField, savedExpectedFields, savedSelectionFields, TOOLS, draftSessions;
+var init_tools = __esm({
+  "dist/tools.js"() {
+    "use strict";
+    init_engine();
+    init_store();
+    init_compiler();
+    init_transform();
+    init_world();
+    init_models();
+    init_viewer();
+    init_history();
+    init_mcp_app();
+    init_schedules();
+    init_util2();
+    confirmationKey = randomBytes3(32);
+    str = (description) => ({ type: "string", description });
+    int2 = (description) => ({ type: "integer", description });
+    workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
+    historyWorkspaceField = str("Optional absolute project directory for discovering read-only legacy project-local history. Does not change a run's recorded workspace.");
+    savedScopeField = { type: "string", enum: ["project", "global"], description: "Library scope." };
+    savedExpectedFields = {
+      expected_id: str("Stable id of the selected definition."),
+      expected_revision: int2("Revision of the selected definition.")
+    };
+    savedSelectionFields = {
+      workspace: workspaceField,
+      name: str("Saved workflow name."),
+      scope: savedScopeField,
+      ...savedExpectedFields
+    };
+    TOOLS = [
+      {
+        name: "workflow_create",
+        description: "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). The script is TypeScript orchestrating subagents: agent().ask<T>(), phase(), world.run() gates, files/git reads, channels, holes. Returns compile diagnostics (with the draft file path to Edit and resubmit via `path`) or a run summary for confirmation. Pass exactly one source: `script` (inline; saved to a draft file the result names), `saved` (a saved workflow by name), or `path` (a script file).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            workspace: workspaceField,
+            name: str("Short run label in the user's language. Always pass it for an inline script."),
+            script: str("The whole workflow script, inline. Exactly one of script/saved/path."),
+            path: str("A script file on disk (relative or absolute), usually the draft a previous result named. Exactly one of script/saved/path."),
+            saved: {
+              type: "object",
+              description: "A saved workflow to run. Exactly one of script/saved/path.",
+              properties: {
+                name: str("Saved workflow name (see workflow_list_saved)."),
+                scope: { type: "string", enum: ["project", "global"], description: "Which archive to take it from; omit for the normal lookup order." },
+                ...savedExpectedFields,
+                args: { type: "object", description: "Values for the arguments the workflow declares.", additionalProperties: true }
+              },
+              required: ["name"]
+            },
+            args: { type: "object", description: "Values for arguments a `path` script reads off `args`.", additionalProperties: true },
+            max_concurrency: int2("Upper bound on subagents working at once. Only when the user asks to limit parallelism."),
+            max_tokens: int2("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
+            model: str("Model for the subagents, the name the user used. Only when the user asks."),
+            sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
+            world_commands: { type: "string", enum: ["allow", "deny"], description: "Whether the workflow may run the external commands shown in the plan." },
+            invocation: { type: "string", enum: ["explicit", "auto"], description: "Mark an automatic draft proposal as auto. Omit for an explicit request." },
+            use_session_consent: { type: "boolean", description: "Use a matching exact-draft session grant if the user requested it." },
+            auto_confirm: { type: "boolean", description: "Explicit mode only. Already approved this exact script and settings in chat." }
+          },
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_preferences",
+        description: "Read this MCP server's CODEX_WF_MODE and whether automatic draft proposals are enabled.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false }
+      },
+      {
+        name: "workflow_draft",
+        description: "Read the full script, phases, roles and effective settings of a prepared run. No execution.",
+        inputSchema: { type: "object", properties: { run_id: str("Prepared run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_configure_draft",
+        description: "Change a prepared run's model or concurrency and return a new preview. Does not start execution.",
+        inputSchema: { type: "object", properties: {
+          run_id: str("Prepared run id."),
+          model: { type: ["string", "null"], description: "Explicit model, or null to use the configured default." },
+          max_concurrency: int2("New upper bound, 1\u201364."),
+          workspace: historyWorkspaceField
+        }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_allow_session",
+        description: "After the user explicitly approves repeated runs of this exact draft, grant consent limited to its script, project, arguments and settings in this MCP session.",
+        inputSchema: { type: "object", properties: {
+          run_id: str("Prepared run id."),
+          confirmation: str("Current draft confirmation. Supply only after the user approves session consent."),
+          workspace: historyWorkspaceField
+        }, required: ["run_id", "confirmation"], additionalProperties: false }
+      },
+      {
+        name: "workflow_start",
+        description: "Start a prepared run after the user confirmed it. Takes the run_id from workflow_create.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            run_id: str("Run id from workflow_create."),
+            confirmation: str("Current draft confirmation after user approval."),
+            use_session_consent: { type: "boolean" }
+          },
+          required: ["run_id"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_status",
+        description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
+        inputSchema: { type: "object", properties: { run_id: str("Run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_view",
+        description: "Open the read-only local viewer for a run: returns a private loopback link with automatic agent activity/public output, its phase dependency graph and optional report dashboards. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
+        inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical)."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_wait",
+        description: "Wait for something to change in a run (status transition, a new hole or question), then return a snapshot. Returns timedOut: true when the timeout elapses with no change \u2014 call again. This is the replacement for push notifications: after workflow_start, loop on this.",
+        inputSchema: {
+          type: "object",
+          properties: { run_id: str("Run id."), timeout_ms: int2("Wall clock to wait, ms. Default 120000, max 600000.") },
+          required: ["run_id"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_stop",
+        description: "Stop a running or waiting run. It becomes `stopped` and can be resumed with workflow_resume or revised with workflow_amend.",
+        inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_resume",
+        description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
+        inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_retune",
+        description: "Change the current run's concurrency without restarting it. Running agents continue and the new limit applies to the queue.",
+        inputSchema: {
+          type: "object",
+          properties: { run_id: str("Run id."), max_concurrency: int2("New upper bound, 1\u201364.") },
+          required: ["run_id", "max_concurrency"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_amend",
+        description: "Prepare a revision without interrupting the run. Show the user the changes, then repeat the exact call with its confirmation only after approval. The confirmed revision starts a successor and imports compatible journal entries. Pass script or path, or omit both to change only settings.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            run_id: str("Run to revise."),
+            confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
+            script: str("The whole revised script, inline. This OR path, never both."),
+            path: str("The revised script's file, usually the run's own script file edited in place. This OR script, never both."),
+            name: str("Display label for the new run."),
+            max_concurrency: int2("New concurrency limit; omit to keep."),
+            max_tokens: { type: ["integer", "null"], description: "New total token budget. Omit to keep the cap, pass null to remove it." },
+            model: str("New subagent model; omit to keep."),
+            completed_steps: { type: "string", enum: ["reuse", "recompute"], description: "Preserve compatible completed steps or rerun steps using the default model. Default reuse." },
+            sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "New sandbox; omit to keep." },
+            world_commands: { type: "string", enum: ["allow", "deny"], description: "External command policy, omit to keep." }
+          },
+          required: ["run_id"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_fill_hole",
+        description: "Supply the body of a hole a run is waiting at. Write ONLY the statements of the hole's function (no hole() call, no arrow); they are compiled WHERE THE HOLE STANDS and see every binding declared before it. The first call previews the fill. After the user approves it, repeat the exact call with its confirmation. A supported live fill continues the waiting branch. A cold or unsupported fill replays settled steps from the journal.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            run_id: str("Run waiting at the hole."),
+            confirmation: str("Confirmation from a matching preview. Supply only after the user approves."),
+            hole: str("The hole's name or id (hole#\u2026), from the notification or workflow_status)."),
+            script: str("The statements, inline. This OR path."),
+            path: str("A file holding the statements. This OR script.")
+          },
+          required: ["run_id", "hole"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_answer_question",
+        description: "Answer a blocking question a subagent escalated (id looks like dwfq-\u2026, from workflow_status). The answer becomes the result of that ask, verbatim; only the asking subagent was parked, the rest of the run kept going.",
+        inputSchema: {
+          type: "object",
+          properties: { question_id: str("Question id from workflow_status."), answer: str("The answer text, delivered verbatim.") },
+          required: ["question_id", "answer"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_eval_snippet",
+        description: "Compile and run a small snippet synchronously against the same compiler and sandbox a run uses: files.*, git.*, world.run and log only \u2014 no agent(). The test bench for workflow authoring: check what a glob returns, how a command's output parses, whether a gate predicate works. Nothing persists.",
+        inputSchema: {
+          type: "object",
+          properties: { workspace: workspaceField, code: str("The snippet, inline. This OR path."), path: str("A file holding the snippet. This OR code. Relative to workspace."), timeout_ms: int2("Default 60000, max 600000."), allow_commands: { type: "boolean", description: "Allow confirmed external commands. Omit for read-only inspection." } },
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_save",
+        description: "Save an authored script or the script from a selected run in Project or Global. Set preview to validate without saving. Save only on user request.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            workspace: workspaceField,
+            name: str("File-safe identifier: letters, digits, dot, dash, underscore."),
+            description: str("One line saying what the workflow does."),
+            whenToUse: str("When this workflow is the right answer."),
+            scope: { type: "string", enum: ["project", "global"], description: '"project" depends on this repository; "global" depends on nothing in it. Required.' },
+            args: {
+              type: "object",
+              description: "Argument declarations the script reads off `args`.",
+              additionalProperties: {
+                type: "object",
+                properties: {
+                  type: { type: "string", enum: ["string", "number", "boolean", "json"] },
+                  description: str("What this argument means."),
+                  required: { type: "boolean" },
+                  default: {}
+                },
+                required: ["type", "description"]
+              }
+            },
+            script: str("Inline script. Exactly one of script, script_path or run_id."),
+            script_path: str("Authored file. Exactly one of script, script_path or run_id."),
+            run_id: str("Save the script recorded for this run as-is."),
+            preview: { type: "boolean", description: "Validate and return a draft and argument form without saving." },
+            overwrite: { type: "boolean", description: "Replace only the selected definition. Supply its id and revision." },
+            ...savedExpectedFields
+          },
+          required: ["name", "description", "scope"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_schedule_saved",
+        description: "Preview a recurring schedule for a saved revision. Repeat the exact call with its confirmation only after user approval.",
+        inputSchema: { type: "object", properties: {
+          ...savedSelectionFields,
+          args: { type: "object", description: "Values for the saved workflow arguments." },
+          start_at: str("First eligible occurrence in UTC, for example 2026-12-04T12:00:00Z."),
+          every_minutes: int2("Recurring interval in minutes."),
+          model: str("Optional Codex default model for this schedule."),
+          max_tokens: int2("Token budget per run. Default 10000."),
+          confirmation: str("Confirmation from a matching preview. Supply only after the user approves.")
+        }, required: ["name", "scope", "expected_id", "expected_revision", "start_at", "every_minutes"], additionalProperties: false }
+      },
+      {
+        name: "workflow_list_schedules",
+        description: "List durable local schedules and their next due times.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false }
+      },
+      {
+        name: "workflow_disable_schedule",
+        description: "Disable a local schedule after the user requests it. Existing runs remain available.",
+        inputSchema: {
+          type: "object",
+          properties: { schedule_id: str("The id from workflow_list_schedules.") },
+          required: ["schedule_id"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_list_saved",
+        description: "List saved workflow definitions. With scope all, project and global are listed separately. Otherwise the default lookup lets project shadow global.",
+        inputSchema: { type: "object", properties: {
+          workspace: workspaceField,
+          scope: { type: "string", enum: ["project", "global", "all"] }
+        }, additionalProperties: false }
+      },
+      {
+        name: "workflow_get_saved",
+        description: "Read a saved definition and its argument form. Pass scope, expected_id and expected_revision to check a catalog selection.",
+        inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false }
+      },
+      {
+        name: "workflow_move_saved",
+        description: "Move or rename an explicitly selected saved definition. Existing runs are kept.",
+        inputSchema: {
+          type: "object",
+          properties: { ...savedSelectionFields, to_scope: savedScopeField, target_name: str("Optional new definition name.") },
+          required: ["name", "scope", "expected_id", "expected_revision", "to_scope"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_delete_saved",
+        description: "Delete an explicitly selected saved definition after the user asks. Existing runs are kept.",
+        inputSchema: {
+          type: "object",
+          properties: savedSelectionFields,
+          required: ["name", "scope", "expected_id", "expected_revision"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_import_saved",
+        description: "Save a portable definition bundle in the chosen scope. Import never starts a run.",
+        inputSchema: {
+          type: "object",
+          properties: { ...savedSelectionFields, bundle: { type: "object" }, overwrite: { type: "boolean" } },
+          required: ["scope", "bundle"],
+          additionalProperties: false
+        }
+      },
+      {
+        name: "workflow_export_saved",
+        description: "Read a portable definition bundle containing the script and argument declarations.",
+        inputSchema: { type: "object", properties: savedSelectionFields, required: ["name"], additionalProperties: false }
+      },
+      {
+        name: "workflow_list_models",
+        description: "List the models this codex install can use, for free: read from codex's own local registry (~/.codex/models_cache.json), with the config.toml default marked. Use it before writing model routing tables \u2014 the slugs here are exactly what `-m` and model() accept.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false }
+      },
+      {
+        name: "workflow_list_runs",
+        description: "List persistent and legacy runs newest first. Filter by project, name or status and pass the previous nextCursor to page results.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            workspace: historyWorkspaceField,
+            project: str("Absolute path to filter the history to one project."),
+            name: str("Case-insensitive part of the run name."),
+            status: str("Exact stored run status."),
+            saved_workflow_id: str("Stable id of the saved workflow that the run was created from."),
+            limit: int2("Number of rows, 1\u2013200."),
+            after: str("Cursor from the previous page.")
+          },
+          additionalProperties: false
+        }
+      }
+    ];
+    draftSessions = /* @__PURE__ */ new WeakMap();
+  }
+});
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/client.js
+var ExperimentalClientTasks;
+var init_client = __esm({
+  "node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/client.js"() {
+    init_types();
+    ExperimentalClientTasks = class {
+      constructor(_client) {
+        this._client = _client;
+      }
+      /**
+       * Calls a tool and returns an AsyncGenerator that yields response messages.
+       * The generator is guaranteed to end with either a 'result' or 'error' message.
+       *
+       * This method provides streaming access to tool execution, allowing you to
+       * observe intermediate task status updates for long-running tool calls.
+       * Automatically validates structured output if the tool has an outputSchema.
+       *
+       * @example
+       * ```typescript
+       * const stream = client.experimental.tasks.callToolStream({ name: 'myTool', arguments: {} });
+       * for await (const message of stream) {
+       *   switch (message.type) {
+       *     case 'taskCreated':
+       *       console.log('Tool execution started:', message.task.taskId);
+       *       break;
+       *     case 'taskStatus':
+       *       console.log('Tool status:', message.task.status);
+       *       break;
+       *     case 'result':
+       *       console.log('Tool result:', message.result);
+       *       break;
+       *     case 'error':
+       *       console.error('Tool error:', message.error);
+       *       break;
+       *   }
+       * }
+       * ```
+       *
+       * @param params - Tool call parameters (name and arguments)
+       * @param resultSchema - Zod schema for validating the result (defaults to CallToolResultSchema)
+       * @param options - Optional request options (timeout, signal, task creation params, etc.)
+       * @returns AsyncGenerator that yields ResponseMessage objects
+       *
+       * @experimental
+       */
+      async *callToolStream(params, resultSchema = CallToolResultSchema, options) {
+        const clientInternal = this._client;
+        const optionsWithTask = {
+          ...options,
+          // We check if the tool is known to be a task during auto-configuration, but assume
+          // the caller knows what they're doing if they pass this explicitly
+          task: options?.task ?? (clientInternal.isToolTask(params.name) ? {} : void 0)
+        };
+        const stream = clientInternal.requestStream({ method: "tools/call", params }, resultSchema, optionsWithTask);
+        const validator = clientInternal.getToolOutputValidator(params.name);
+        for await (const message of stream) {
+          if (message.type === "result" && validator) {
+            const result = message.result;
+            if (!result.structuredContent && !result.isError) {
+              yield {
+                type: "error",
+                error: new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`)
+              };
+              return;
+            }
+            if (result.structuredContent) {
+              try {
+                const validationResult = validator(result.structuredContent);
+                if (!validationResult.valid) {
+                  yield {
+                    type: "error",
+                    error: new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`)
+                  };
+                  return;
+                }
+              } catch (error2) {
+                if (error2 instanceof McpError) {
+                  yield { type: "error", error: error2 };
+                  return;
+                }
+                yield {
+                  type: "error",
+                  error: new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error2 instanceof Error ? error2.message : String(error2)}`)
+                };
+                return;
+              }
+            }
+          }
+          yield message;
+        }
+      }
+      /**
+       * Gets the current status of a task.
+       *
+       * @param taskId - The task identifier
+       * @param options - Optional request options
+       * @returns The task status
+       *
+       * @experimental
+       */
+      async getTask(taskId, options) {
+        return this._client.getTask({ taskId }, options);
+      }
+      /**
+       * Retrieves the result of a completed task.
+       *
+       * @param taskId - The task identifier
+       * @param resultSchema - Zod schema for validating the result
+       * @param options - Optional request options
+       * @returns The task result
+       *
+       * @experimental
+       */
+      async getTaskResult(taskId, resultSchema, options) {
+        return this._client.getTaskResult({ taskId }, resultSchema, options);
+      }
+      /**
+       * Lists tasks with optional pagination.
+       *
+       * @param cursor - Optional pagination cursor
+       * @param options - Optional request options
+       * @returns List of tasks with optional next cursor
+       *
+       * @experimental
+       */
+      async listTasks(cursor, options) {
+        return this._client.listTasks(cursor ? { cursor } : void 0, options);
+      }
+      /**
+       * Cancels a running task.
+       *
+       * @param taskId - The task identifier
+       * @param options - Optional request options
+       *
+       * @experimental
+       */
+      async cancelTask(taskId, options) {
+        return this._client.cancelTask({ taskId }, options);
+      }
+      /**
+       * Sends a request and returns an AsyncGenerator that yields response messages.
+       * The generator is guaranteed to end with either a 'result' or 'error' message.
+       *
+       * This method provides streaming access to request processing, allowing you to
+       * observe intermediate task status updates for task-augmented requests.
+       *
+       * @param request - The request to send
+       * @param resultSchema - Zod schema for validating the result
+       * @param options - Optional request options (timeout, signal, task creation params, etc.)
+       * @returns AsyncGenerator that yields ResponseMessage objects
+       *
+       * @experimental
+       */
+      requestStream(request, resultSchema, options) {
+        return this._client.requestStream(request, resultSchema, options);
+      }
+    };
+  }
+});
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js
+function applyElicitationDefaults(schema, data) {
+  if (!schema || data === null || typeof data !== "object")
+    return;
+  if (schema.type === "object" && schema.properties && typeof schema.properties === "object") {
+    const obj = data;
+    const props = schema.properties;
+    for (const key of Object.keys(props)) {
+      const propSchema = props[key];
+      if (obj[key] === void 0 && Object.prototype.hasOwnProperty.call(propSchema, "default")) {
+        obj[key] = propSchema.default;
+      }
+      if (obj[key] !== void 0) {
+        applyElicitationDefaults(propSchema, obj[key]);
+      }
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    for (const sub of schema.anyOf) {
+      if (typeof sub !== "boolean") {
+        applyElicitationDefaults(sub, data);
+      }
+    }
+  }
+  if (Array.isArray(schema.oneOf)) {
+    for (const sub of schema.oneOf) {
+      if (typeof sub !== "boolean") {
+        applyElicitationDefaults(sub, data);
+      }
+    }
+  }
+}
+function getSupportedElicitationModes(capabilities) {
+  if (!capabilities) {
+    return { supportsFormMode: false, supportsUrlMode: false };
+  }
+  const hasFormCapability = capabilities.form !== void 0;
+  const hasUrlCapability = capabilities.url !== void 0;
+  const supportsFormMode = hasFormCapability || !hasFormCapability && !hasUrlCapability;
+  const supportsUrlMode = hasUrlCapability;
+  return { supportsFormMode, supportsUrlMode };
+}
+var Client;
+var init_client2 = __esm({
+  "node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js"() {
+    init_protocol();
+    init_types();
+    init_ajv_provider();
+    init_zod_compat();
+    init_client();
+    init_helpers();
+    Client = class extends Protocol {
+      /**
+       * Initializes this client with the given name and version information.
+       */
+      constructor(_clientInfo, options) {
+        super(options);
+        this._clientInfo = _clientInfo;
+        this._cachedToolOutputValidators = /* @__PURE__ */ new Map();
+        this._cachedKnownTaskTools = /* @__PURE__ */ new Set();
+        this._cachedRequiredTaskTools = /* @__PURE__ */ new Set();
+        this._listChangedDebounceTimers = /* @__PURE__ */ new Map();
+        this._capabilities = options?.capabilities ?? {};
+        this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
+        if (options?.listChanged) {
+          this._pendingListChangedConfig = options.listChanged;
+        }
+      }
+      /**
+       * Set up handlers for list changed notifications based on config and server capabilities.
+       * This should only be called after initialization when server capabilities are known.
+       * Handlers are silently skipped if the server doesn't advertise the corresponding listChanged capability.
+       * @internal
+       */
+      _setupListChangedHandlers(config2) {
+        if (config2.tools && this._serverCapabilities?.tools?.listChanged) {
+          this._setupListChangedHandler("tools", ToolListChangedNotificationSchema, config2.tools, async () => {
+            const result = await this.listTools();
+            return result.tools;
+          });
+        }
+        if (config2.prompts && this._serverCapabilities?.prompts?.listChanged) {
+          this._setupListChangedHandler("prompts", PromptListChangedNotificationSchema, config2.prompts, async () => {
+            const result = await this.listPrompts();
+            return result.prompts;
+          });
+        }
+        if (config2.resources && this._serverCapabilities?.resources?.listChanged) {
+          this._setupListChangedHandler("resources", ResourceListChangedNotificationSchema, config2.resources, async () => {
+            const result = await this.listResources();
+            return result.resources;
+          });
+        }
+      }
+      /**
+       * Access experimental features.
+       *
+       * WARNING: These APIs are experimental and may change without notice.
+       *
+       * @experimental
+       */
+      get experimental() {
+        if (!this._experimental) {
+          this._experimental = {
+            tasks: new ExperimentalClientTasks(this)
+          };
+        }
+        return this._experimental;
+      }
+      /**
+       * Registers new capabilities. This can only be called before connecting to a transport.
+       *
+       * The new capabilities will be merged with any existing capabilities previously given (e.g., at initialization).
+       */
+      registerCapabilities(capabilities) {
+        if (this.transport) {
+          throw new Error("Cannot register capabilities after connecting to transport");
+        }
+        this._capabilities = mergeCapabilities(this._capabilities, capabilities);
+      }
+      /**
+       * Override request handler registration to enforce client-side validation for elicitation.
+       */
+      setRequestHandler(requestSchema, handler) {
+        const shape = getObjectShape(requestSchema);
+        const methodSchema = shape?.method;
+        if (!methodSchema) {
+          throw new Error("Schema is missing a method literal");
+        }
+        const methodValue = getLiteralValue(methodSchema);
+        if (typeof methodValue !== "string") {
+          throw new Error("Schema method literal must be a string");
+        }
+        const method = methodValue;
+        if (method === "elicitation/create") {
+          const wrappedHandler = async (request, extra) => {
+            const validatedRequest = safeParse2(ElicitRequestSchema, request);
+            if (!validatedRequest.success) {
+              const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
+              throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation request: ${errorMessage}`);
+            }
+            const { params } = validatedRequest.data;
+            params.mode = params.mode ?? "form";
+            const { supportsFormMode, supportsUrlMode } = getSupportedElicitationModes(this._capabilities.elicitation);
+            if (params.mode === "form" && !supportsFormMode) {
+              throw new McpError(ErrorCode.InvalidParams, "Client does not support form-mode elicitation requests");
+            }
+            if (params.mode === "url" && !supportsUrlMode) {
+              throw new McpError(ErrorCode.InvalidParams, "Client does not support URL-mode elicitation requests");
+            }
+            const result = await Promise.resolve(handler(request, extra));
+            if (params.task) {
+              const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
+              if (!taskValidationResult.success) {
+                const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
+                throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
+              }
+              return taskValidationResult.data;
+            }
+            const validationResult = safeParse2(ElicitResultSchema, result);
+            if (!validationResult.success) {
+              const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+              throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation result: ${errorMessage}`);
+            }
+            const validatedResult = validationResult.data;
+            const requestedSchema = params.mode === "form" ? params.requestedSchema : void 0;
+            if (params.mode === "form" && validatedResult.action === "accept" && validatedResult.content && requestedSchema) {
+              if (this._capabilities.elicitation?.form?.applyDefaults) {
+                try {
+                  applyElicitationDefaults(requestedSchema, validatedResult.content);
+                } catch {
+                }
+              }
+            }
+            return validatedResult;
+          };
+          return super.setRequestHandler(requestSchema, wrappedHandler);
+        }
+        if (method === "sampling/createMessage") {
+          const wrappedHandler = async (request, extra) => {
+            const validatedRequest = safeParse2(CreateMessageRequestSchema, request);
+            if (!validatedRequest.success) {
+              const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
+              throw new McpError(ErrorCode.InvalidParams, `Invalid sampling request: ${errorMessage}`);
+            }
+            const { params } = validatedRequest.data;
+            const result = await Promise.resolve(handler(request, extra));
+            if (params.task) {
+              const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
+              if (!taskValidationResult.success) {
+                const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
+                throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
+              }
+              return taskValidationResult.data;
+            }
+            const hasTools = params.tools || params.toolChoice;
+            const resultSchema = hasTools ? CreateMessageResultWithToolsSchema : CreateMessageResultSchema;
+            const validationResult = safeParse2(resultSchema, result);
+            if (!validationResult.success) {
+              const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+              throw new McpError(ErrorCode.InvalidParams, `Invalid sampling result: ${errorMessage}`);
+            }
+            return validationResult.data;
+          };
+          return super.setRequestHandler(requestSchema, wrappedHandler);
+        }
+        return super.setRequestHandler(requestSchema, handler);
+      }
+      assertCapability(capability, method) {
+        if (!this._serverCapabilities?.[capability]) {
+          throw new Error(`Server does not support ${capability} (required for ${method})`);
+        }
+      }
+      async connect(transport, options) {
+        await super.connect(transport);
+        if (transport.sessionId !== void 0) {
+          return;
+        }
+        try {
+          const result = await this.request({
+            method: "initialize",
+            params: {
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+              capabilities: this._capabilities,
+              clientInfo: this._clientInfo
+            }
+          }, InitializeResultSchema, options);
+          if (result === void 0) {
+            throw new Error(`Server sent invalid initialize result: ${result}`);
+          }
+          if (!SUPPORTED_PROTOCOL_VERSIONS.includes(result.protocolVersion)) {
+            throw new Error(`Server's protocol version is not supported: ${result.protocolVersion}`);
+          }
+          this._serverCapabilities = result.capabilities;
+          this._serverVersion = result.serverInfo;
+          if (transport.setProtocolVersion) {
+            transport.setProtocolVersion(result.protocolVersion);
+          }
+          this._instructions = result.instructions;
+          await this.notification({
+            method: "notifications/initialized"
+          });
+          if (this._pendingListChangedConfig) {
+            this._setupListChangedHandlers(this._pendingListChangedConfig);
+            this._pendingListChangedConfig = void 0;
+          }
+        } catch (error2) {
+          void this.close();
+          throw error2;
+        }
+      }
+      /**
+       * After initialization has completed, this will be populated with the server's reported capabilities.
+       */
+      getServerCapabilities() {
+        return this._serverCapabilities;
+      }
+      /**
+       * After initialization has completed, this will be populated with information about the server's name and version.
+       */
+      getServerVersion() {
+        return this._serverVersion;
+      }
+      /**
+       * After initialization has completed, this may be populated with information about the server's instructions.
+       */
+      getInstructions() {
+        return this._instructions;
+      }
+      assertCapabilityForMethod(method) {
+        switch (method) {
+          case "logging/setLevel":
+            if (!this._serverCapabilities?.logging) {
+              throw new Error(`Server does not support logging (required for ${method})`);
+            }
+            break;
+          case "prompts/get":
+          case "prompts/list":
+            if (!this._serverCapabilities?.prompts) {
+              throw new Error(`Server does not support prompts (required for ${method})`);
+            }
+            break;
+          case "resources/list":
+          case "resources/templates/list":
+          case "resources/read":
+          case "resources/subscribe":
+          case "resources/unsubscribe":
+            if (!this._serverCapabilities?.resources) {
+              throw new Error(`Server does not support resources (required for ${method})`);
+            }
+            if (method === "resources/subscribe" && !this._serverCapabilities.resources.subscribe) {
+              throw new Error(`Server does not support resource subscriptions (required for ${method})`);
+            }
+            break;
+          case "tools/call":
+          case "tools/list":
+            if (!this._serverCapabilities?.tools) {
+              throw new Error(`Server does not support tools (required for ${method})`);
+            }
+            break;
+          case "completion/complete":
+            if (!this._serverCapabilities?.completions) {
+              throw new Error(`Server does not support completions (required for ${method})`);
+            }
+            break;
+          case "initialize":
+            break;
+          case "ping":
+            break;
+        }
+      }
+      assertNotificationCapability(method) {
+        switch (method) {
+          case "notifications/roots/list_changed":
+            if (!this._capabilities.roots?.listChanged) {
+              throw new Error(`Client does not support roots list changed notifications (required for ${method})`);
+            }
+            break;
+          case "notifications/initialized":
+            break;
+          case "notifications/cancelled":
+            break;
+          case "notifications/progress":
+            break;
+        }
+      }
+      assertRequestHandlerCapability(method) {
+        if (!this._capabilities) {
+          return;
+        }
+        switch (method) {
+          case "sampling/createMessage":
+            if (!this._capabilities.sampling) {
+              throw new Error(`Client does not support sampling capability (required for ${method})`);
+            }
+            break;
+          case "elicitation/create":
+            if (!this._capabilities.elicitation) {
+              throw new Error(`Client does not support elicitation capability (required for ${method})`);
+            }
+            break;
+          case "roots/list":
+            if (!this._capabilities.roots) {
+              throw new Error(`Client does not support roots capability (required for ${method})`);
+            }
+            break;
+          case "tasks/get":
+          case "tasks/list":
+          case "tasks/result":
+          case "tasks/cancel":
+            if (!this._capabilities.tasks) {
+              throw new Error(`Client does not support tasks capability (required for ${method})`);
+            }
+            break;
+          case "ping":
+            break;
+        }
+      }
+      assertTaskCapability(method) {
+        assertToolsCallTaskCapability(this._serverCapabilities?.tasks?.requests, method, "Server");
+      }
+      assertTaskHandlerCapability(method) {
+        if (!this._capabilities) {
+          return;
+        }
+        assertClientRequestTaskCapability(this._capabilities.tasks?.requests, method, "Client");
+      }
+      async ping(options) {
+        return this.request({ method: "ping" }, EmptyResultSchema, options);
+      }
+      async complete(params, options) {
+        return this.request({ method: "completion/complete", params }, CompleteResultSchema, options);
+      }
+      async setLoggingLevel(level, options) {
+        return this.request({ method: "logging/setLevel", params: { level } }, EmptyResultSchema, options);
+      }
+      async getPrompt(params, options) {
+        return this.request({ method: "prompts/get", params }, GetPromptResultSchema, options);
+      }
+      async listPrompts(params, options) {
+        return this.request({ method: "prompts/list", params }, ListPromptsResultSchema, options);
+      }
+      async listResources(params, options) {
+        return this.request({ method: "resources/list", params }, ListResourcesResultSchema, options);
+      }
+      async listResourceTemplates(params, options) {
+        return this.request({ method: "resources/templates/list", params }, ListResourceTemplatesResultSchema, options);
+      }
+      async readResource(params, options) {
+        return this.request({ method: "resources/read", params }, ReadResourceResultSchema, options);
+      }
+      async subscribeResource(params, options) {
+        return this.request({ method: "resources/subscribe", params }, EmptyResultSchema, options);
+      }
+      async unsubscribeResource(params, options) {
+        return this.request({ method: "resources/unsubscribe", params }, EmptyResultSchema, options);
+      }
+      /**
+       * Calls a tool and waits for the result. Automatically validates structured output if the tool has an outputSchema.
+       *
+       * For task-based execution with streaming behavior, use client.experimental.tasks.callToolStream() instead.
+       */
+      async callTool(params, resultSchema = CallToolResultSchema, options) {
+        if (this.isToolTaskRequired(params.name)) {
+          throw new McpError(ErrorCode.InvalidRequest, `Tool "${params.name}" requires task-based execution. Use client.experimental.tasks.callToolStream() instead.`);
+        }
+        const result = await this.request({ method: "tools/call", params }, resultSchema, options);
+        const validator = this.getToolOutputValidator(params.name);
+        if (validator) {
+          if (!result.structuredContent && !result.isError) {
+            throw new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`);
+          }
+          if (result.structuredContent) {
+            try {
+              const validationResult = validator(result.structuredContent);
+              if (!validationResult.valid) {
+                throw new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`);
+              }
+            } catch (error2) {
+              if (error2 instanceof McpError) {
+                throw error2;
+              }
+              throw new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error2 instanceof Error ? error2.message : String(error2)}`);
+            }
+          }
+        }
+        return result;
+      }
+      isToolTask(toolName) {
+        if (!this._serverCapabilities?.tasks?.requests?.tools?.call) {
+          return false;
+        }
+        return this._cachedKnownTaskTools.has(toolName);
+      }
+      /**
+       * Check if a tool requires task-based execution.
+       * Unlike isToolTask which includes 'optional' tools, this only checks for 'required'.
+       */
+      isToolTaskRequired(toolName) {
+        return this._cachedRequiredTaskTools.has(toolName);
+      }
+      /**
+       * Cache validators for tool output schemas.
+       * Called after listTools() to pre-compile validators for better performance.
+       */
+      cacheToolMetadata(tools) {
+        this._cachedToolOutputValidators.clear();
+        this._cachedKnownTaskTools.clear();
+        this._cachedRequiredTaskTools.clear();
+        for (const tool of tools) {
+          if (tool.outputSchema) {
+            const toolValidator = this._jsonSchemaValidator.getValidator(tool.outputSchema);
+            this._cachedToolOutputValidators.set(tool.name, toolValidator);
+          }
+          const taskSupport = tool.execution?.taskSupport;
+          if (taskSupport === "required" || taskSupport === "optional") {
+            this._cachedKnownTaskTools.add(tool.name);
+          }
+          if (taskSupport === "required") {
+            this._cachedRequiredTaskTools.add(tool.name);
+          }
+        }
+      }
+      /**
+       * Get cached validator for a tool
+       */
+      getToolOutputValidator(toolName) {
+        return this._cachedToolOutputValidators.get(toolName);
+      }
+      async listTools(params, options) {
+        const result = await this.request({ method: "tools/list", params }, ListToolsResultSchema, options);
+        this.cacheToolMetadata(result.tools);
+        return result;
+      }
+      /**
+       * Set up a single list changed handler.
+       * @internal
+       */
+      _setupListChangedHandler(listType, notificationSchema, options, fetcher) {
+        const parseResult = ListChangedOptionsBaseSchema.safeParse(options);
+        if (!parseResult.success) {
+          throw new Error(`Invalid ${listType} listChanged options: ${parseResult.error.message}`);
+        }
+        if (typeof options.onChanged !== "function") {
+          throw new Error(`Invalid ${listType} listChanged options: onChanged must be a function`);
+        }
+        const { autoRefresh, debounceMs } = parseResult.data;
+        const { onChanged } = options;
+        const refresh = async () => {
+          if (!autoRefresh) {
+            onChanged(null, null);
+            return;
+          }
+          try {
+            const items = await fetcher();
+            onChanged(null, items);
+          } catch (e) {
+            const error2 = e instanceof Error ? e : new Error(String(e));
+            onChanged(error2, null);
+          }
+        };
+        const handler = () => {
+          if (debounceMs) {
+            const existingTimer = this._listChangedDebounceTimers.get(listType);
+            if (existingTimer) {
+              clearTimeout(existingTimer);
+            }
+            const timer = setTimeout(refresh, debounceMs);
+            this._listChangedDebounceTimers.set(listType, timer);
+          } else {
+            refresh();
+          }
+        };
+        this.setNotificationHandler(notificationSchema, handler);
+      }
+      async sendRootsListChanged() {
+        return this.notification({ method: "notifications/roots/list_changed" });
+      }
+    };
+  }
+});
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js
+import process3 from "node:process";
+import { PassThrough } from "node:stream";
+function getDefaultEnvironment() {
+  const env = {};
+  for (const key of DEFAULT_INHERITED_ENV_VARS) {
+    const value = process3.env[key];
+    if (value === void 0) {
+      continue;
+    }
+    if (value.startsWith("()")) {
+      continue;
+    }
+    env[key] = value;
+  }
+  return env;
+}
+var import_cross_spawn3, DEFAULT_INHERITED_ENV_VARS, StdioClientTransport;
+var init_stdio2 = __esm({
+  "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js"() {
+    import_cross_spawn3 = __toESM(require_cross_spawn(), 1);
+    init_stdio();
+    DEFAULT_INHERITED_ENV_VARS = process3.platform === "win32" ? [
+      "APPDATA",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "LOCALAPPDATA",
+      "PATH",
+      "PROCESSOR_ARCHITECTURE",
+      "SYSTEMDRIVE",
+      "SYSTEMROOT",
+      "TEMP",
+      "USERNAME",
+      "USERPROFILE",
+      "PROGRAMFILES"
+    ] : (
+      /* list inspired by the default env inheritance of sudo */
+      ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"]
+    );
+    StdioClientTransport = class {
+      constructor(server2) {
+        this._stderrStream = null;
+        this._serverParams = server2;
+        this._readBuffer = new ReadBuffer({ maxBufferSize: server2.maxBufferSize });
+        if (server2.stderr === "pipe" || server2.stderr === "overlapped") {
+          this._stderrStream = new PassThrough();
+        }
+      }
+      /**
+       * Starts the server process and prepares to communicate with it.
+       */
+      async start() {
+        if (this._process) {
+          throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
+        }
+        return new Promise((resolve11, reject) => {
+          this._process = (0, import_cross_spawn3.default)(this._serverParams.command, this._serverParams.args ?? [], {
+            // merge default env with server env because mcp server needs some env vars
+            env: {
+              ...getDefaultEnvironment(),
+              ...this._serverParams.env
+            },
+            stdio: ["pipe", "pipe", this._serverParams.stderr ?? "inherit"],
+            shell: false,
+            windowsHide: process3.platform === "win32",
+            cwd: this._serverParams.cwd
+          });
+          this._process.on("error", (error2) => {
+            reject(error2);
+            this.onerror?.(error2);
+          });
+          this._process.on("spawn", () => {
+            resolve11();
+          });
+          this._process.on("close", (_code) => {
+            this._process = void 0;
+            this.onclose?.();
+          });
+          this._process.stdin?.on("error", (error2) => {
+            this.onerror?.(error2);
+          });
+          this._process.stdout?.on("data", (chunk) => {
+            try {
+              this._readBuffer.append(chunk);
+              this.processReadBuffer();
+            } catch (error2) {
+              this.onerror?.(error2);
+              this.close().catch(() => {
+              });
+            }
+          });
+          this._process.stdout?.on("error", (error2) => {
+            this.onerror?.(error2);
+          });
+          if (this._stderrStream && this._process.stderr) {
+            this._process.stderr.pipe(this._stderrStream);
+          }
+        });
+      }
+      /**
+       * The stderr stream of the child process, if `StdioServerParameters.stderr` was set to "pipe" or "overlapped".
+       *
+       * If stderr piping was requested, a PassThrough stream is returned _immediately_, allowing callers to
+       * attach listeners before the start method is invoked. This prevents loss of any early
+       * error output emitted by the child process.
+       */
+      get stderr() {
+        if (this._stderrStream) {
+          return this._stderrStream;
+        }
+        return this._process?.stderr ?? null;
+      }
+      /**
+       * The child process pid spawned by this transport.
+       *
+       * This is only available after the transport has been started.
+       */
+      get pid() {
+        return this._process?.pid ?? null;
+      }
+      processReadBuffer() {
+        while (true) {
+          try {
+            const message = this._readBuffer.readMessage();
+            if (message === null) {
+              break;
+            }
+            this.onmessage?.(message);
+          } catch (error2) {
+            this.onerror?.(error2);
+          }
+        }
+      }
+      async close() {
+        if (this._process) {
+          const processToClose = this._process;
+          this._process = void 0;
+          const closePromise = new Promise((resolve11) => {
+            processToClose.once("close", () => {
+              resolve11();
+            });
+          });
+          try {
+            processToClose.stdin?.end();
+          } catch {
+          }
+          await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+          if (processToClose.exitCode === null) {
+            try {
+              processToClose.kill("SIGTERM");
+            } catch {
+            }
+            await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+          }
+          if (processToClose.exitCode === null) {
+            try {
+              processToClose.kill("SIGKILL");
+            } catch {
+            }
+          }
+        }
+        this._readBuffer.clear();
+      }
+      send(message) {
+        return new Promise((resolve11) => {
+          if (!this._process?.stdin) {
+            throw new Error("Not connected");
+          }
+          const json2 = serializeMessage(message);
+          if (this._process.stdin.write(json2)) {
+            resolve11();
+          } else {
+            this._process.stdin.once("drain", resolve11);
+          }
+        });
+      }
+    };
+  }
+});
+
+// dist/doctor.js
+var doctor_exports = {};
+__export(doctor_exports, {
+  demo: () => demo,
+  doctor: () => doctor
+});
+import * as fs16 from "node:fs";
+import * as os5 from "node:os";
+import * as path17 from "node:path";
+function directoryCheck(directory, forStorage = false) {
+  try {
+    let candidate = directory;
+    let stat = fs16.statSync(candidate, { throwIfNoEntry: false });
+    while (forStorage && !stat) {
+      candidate = path17.dirname(candidate);
+      stat = fs16.statSync(candidate, { throwIfNoEntry: false });
+    }
+    if (!stat?.isDirectory())
+      throw new Error(candidate + " is not a directory");
+    fs16.accessSync(candidate, fs16.constants.R_OK | fs16.constants.X_OK | fs16.constants.W_OK);
+    return { ok: true, path: directory };
+  } catch (error2) {
+    return { ok: false, path: directory, error: error2.message };
+  }
+}
+async function withMcp(entry, env, action) {
+  const client = new Client({ name: "workflow-local-check", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry],
+    env,
+    stderr: "ignore"
+  });
+  try {
+    await client.connect(transport, { timeout: MCP_TIMEOUT });
+    return await action(client);
+  } finally {
+    await client.close();
+  }
+}
+async function checkCodex() {
+  try {
+    const { version: version3, source, launcher } = await prepareCodexRuntime();
+    return { ok: true, version: version3, source, launcher };
+  } catch (error2) {
+    return { ok: false, error: error2.message };
+  }
+}
+async function checkMcp(entry, env) {
+  try {
+    const tools = await withMcp(entry, env, async (client) => {
+      const listing = await client.listTools(void 0, { timeout: MCP_TIMEOUT });
+      return listing.tools.map((tool) => tool.name);
+    });
+    if (!tools.includes("workflow_create") || !tools.includes("workflow_status")) {
+      throw new Error("The server does not expose the expected workflow tools");
+    }
+    return { ok: true, entry, tools };
+  } catch (error2) {
+    return { ok: false, entry, error: error2.message };
+  }
+}
+async function doctor(entry, pluginRoot2, workspace2) {
+  const runsRoot = new Engine(workspace2, storageOptions(workspace2, pluginRoot2)).runsDir();
+  const env = {
+    CODEX_WF_ROOT: workspace2,
+    CODEX_HOME: process.env.CODEX_HOME ?? "",
+    CODEX_WF_DATA_DIR: process.env.CODEX_WF_DATA_DIR ?? ""
+  };
+  const [codex, mcp] = await Promise.all([checkCodex(), checkMcp(entry, env)]);
+  const version3 = process.versions.node;
+  const checks = {
+    node: { ok: Number(version3.split(".")[0]) >= 22, version: version3, minimum: 22 },
+    codex,
+    workspace: directoryCheck(workspace2),
+    storage: directoryCheck(runsRoot, true),
+    mcp
+  };
+  return { ok: Object.values(checks).every((check) => check.ok), checks };
+}
+async function demo(entry) {
+  const root = fs16.mkdtempSync(path17.join(os5.tmpdir(), "workflow-demo-"));
+  try {
+    const workspace2 = path17.join(root, "project");
+    fs16.mkdirSync(workspace2);
+    fs16.writeFileSync(path17.join(workspace2, "sample.txt"), "First line\nSecond line\n", "utf8");
+    const env = {
+      CODEX_WF_ROOT: workspace2,
+      CODEX_HOME: path17.join(root, "codex-home"),
+      CODEX_WF_DATA_DIR: path17.join(root, "state"),
+      CODEX_BIN: path17.join(root, "no-codex-in-demo")
+    };
+    return await withMcp(entry, env, async (client) => {
+      const signal = AbortSignal.timeout(17e3);
+      const call = async (name, args2) => {
+        const response = await client.callTool({ name, arguments: args2 }, void 0, { signal, timeout: MCP_TIMEOUT });
+        const content = response.content;
+        const text = Array.isArray(content) ? content.find((item) => item.type === "text")?.text : void 0;
+        if (typeof text !== "string" || response.isError)
+          throw new Error(text ?? "Missing result from " + name);
+        return JSON.parse(text);
+      };
+      const created = await call("workflow_create", {
+        workspace: workspace2,
+        name: "Local workflow demo",
+        sandbox: "read-only",
+        auto_confirm: true,
+        script: [
+          'phase("Read sample");',
+          'const sample = await files.read("sample.txt");',
+          'phase("Report result");',
+          'report({ lines: sample.trimEnd().split("\\n").length });',
+          'return "Local workflow completed.";'
+        ].join("\n")
+      });
+      if (typeof created.run_id !== "string")
+        throw new Error("The built-in workflow did not compile");
+      const args = { run_id: created.run_id };
+      let snapshot = await call("workflow_status", args);
+      while (snapshot.status === "running") {
+        snapshot = await call("workflow_wait", { ...args, timeout_ms: 1e3 });
+      }
+      if (snapshot.status !== "completed")
+        throw new Error("The demo did not complete: " + JSON.stringify(snapshot.error ?? snapshot.status));
+      const { status: status2, phases, reports, result } = snapshot;
+      return { status: status2, phases, reports, result };
+    });
+  } finally {
+    fs16.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+var MCP_TIMEOUT;
+var init_doctor = __esm({
+  "dist/doctor.js"() {
+    "use strict";
+    init_client2();
+    init_stdio2();
+    init_engine();
+    init_launcher();
+    init_storage();
+    MCP_TIMEOUT = 12e3;
+  }
+});
+
+// dist/maintenance.js
+import * as fs17 from "node:fs";
+import * as path18 from "node:path";
+function runLogs(dir) {
+  const root = fs17.realpathSync(dir);
+  return LOGS.flatMap((name) => {
+    const file = path18.join(root, name);
+    const stat = fs17.lstatSync(file, { throwIfNoEntry: false });
+    return stat?.isFile() ? [{ name, bytes: stat.size, mtime: stat.mtimeMs, inode: stat.ino }] : [];
+  });
+}
+function pruneRunLogs(engine, options) {
+  if (!path18.isAbsolute(options.project))
+    throw new Error("Log retention requires an absolute project path.");
+  const threshold = Date.parse(options.before);
+  if (!Number.isFinite(threshold))
+    throw new Error("Log retention requires a valid cutoff date.");
+  const project = projectKey(options.project);
+  const runs = engine.listRuns().filter(({ meta: meta2, readOnly }) => !readOnly && RETAINED_STATUSES.has(meta2.status) && projectKey(meta2.workspace) === project && Date.parse(meta2.finishedAt ?? meta2.createdAt) < threshold).flatMap(({ id: id2, dir }) => {
+    const files = runLogs(dir);
+    return files.length > 0 ? [{ run_id: id2, files, bytes: files.reduce((total, file) => total + file.bytes, 0) }] : [];
+  });
+  const confirmation = sha256(JSON.stringify([project, threshold, runs]));
+  if (options.confirmation === void 0)
+    return { runs, confirmation, removed: 0 };
+  if (options.confirmation !== confirmation)
+    throw new Error("The removal confirmation is stale. Review a new preview.");
+  let removed = 0;
+  for (const candidate of runs) {
+    const run = engine.getRun(candidate.run_id);
+    run.withOwnership(() => {
+      const root = fs17.realpathSync(run.dir);
+      const store = fs17.realpathSync(engine.runsDir());
+      if (path18.dirname(root) !== store || path18.basename(root) !== run.id || !RETAINED_STATUSES.has(run.meta.status) || JSON.stringify(runLogs(root)) !== JSON.stringify(candidate.files)) {
+        throw new Error("Logs for " + run.id + " changed. Review a new preview.");
+      }
+      for (const file of candidate.files)
+        fs17.unlinkSync(path18.join(root, file.name));
+      run.meta.logsPruned = true;
+      run.saveMeta();
+      removed++;
+    });
+  }
+  return { runs, confirmation, removed };
+}
+var LOGS, RETAINED_STATUSES;
+var init_maintenance = __esm({
+  "dist/maintenance.js"() {
+    "use strict";
+    init_history();
+    init_util2();
+    LOGS = ["live.log", "agent-output.jsonl"];
+    RETAINED_STATUSES = /* @__PURE__ */ new Set(["completed", "errored", "superseded"]);
+  }
+});
+
+// dist/run-publish.js
+import { createHash as createHash5 } from "node:crypto";
+import * as fs18 from "node:fs";
+import * as os6 from "node:os";
+import * as path19 from "node:path";
+function destinationPath(destination, run) {
+  if (!path19.isAbsolute(destination))
+    throw new Error("The publication destination must be an absolute path.");
+  const resolved = path19.resolve(destination);
+  let parent;
+  try {
+    parent = fs18.realpathSync(path19.dirname(resolved));
+    if (!fs18.statSync(parent).isDirectory())
+      throw new Error("Not a directory.");
+  } catch (error2) {
+    throw new Error("The publication destination parent must be an existing directory.", { cause: error2 });
+  }
+  const target = path19.join(parent, path19.basename(resolved));
+  const history = fs18.realpathSync(path19.dirname(run.dir));
+  const relative8 = path19.relative(history, target);
+  if (!relative8 || !path19.isAbsolute(relative8) && relative8 !== ".." && !relative8.startsWith(".." + path19.sep)) {
+    throw new Error("The publication destination cannot be inside run history.");
+  }
+  if (fs18.lstatSync(target, { throwIfNoEntry: false }))
+    throw new Error("The publication destination already exists.");
+  return target;
+}
+function shareableReport(run, include, attachments) {
+  const original = exportRun(run, false);
+  const { id: id2, status: status2, createdAt, startedAt, finishedAt, durationMs } = original.run;
+  const roots = [run.meta.workspace, path19.dirname(path19.dirname(run.dir)), run.dir];
+  const paths = [...new Set(roots.flatMap((root) => [root, root.replaceAll("\\", "/")]))].filter((root) => root.length > 1).sort((a, b) => b.length - a.length);
+  const escape3 = (text2) => text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const localPaths = new RegExp(paths.map(escape3).join("|"), process.platform === "win32" ? "gi" : "g");
+  const text = (value) => value.replace(localPaths, "[local path]").replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]");
+  const sanitize = (value) => {
+    if (typeof value === "string")
+      return text(value);
+    if (Array.isArray(value))
+      return value.map(sanitize);
+    if (!value || typeof value !== "object")
+      return value;
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [
+      text(key),
+      /password|passwd|secret|token|credential|api[-_]?key|authorization|cookie/i.test(key) ? "[redacted]" : sanitize(child)
+    ]));
+  };
+  return {
+    run: { id: id2, status: status2, createdAt, startedAt, finishedAt, durationMs },
+    ...include.includes("result") && original.result !== void 0 ? { result: sanitize(original.result) } : {},
+    ...include.includes("reports") ? { reports: sanitize(original.reports) } : {},
+    ...attachments.length ? { artifacts: attachments.map(({ path: path23, attachment }) => ({ path: path23, ...attachment })) } : {}
+  };
+}
+function hashAttachment(source, copy, id2) {
+  const hash = createHash5("sha256");
+  const buffer = Buffer.alloc(64 * 1024);
+  let bytes = 0;
+  let input;
+  let output;
+  try {
+    input = fs18.openSync(source, fs18.constants.O_RDONLY | (fs18.constants.O_NOFOLLOW ?? 0) | (fs18.constants.O_NONBLOCK ?? 0));
+    if (!fs18.fstatSync(input).isFile())
+      throw new Error("Not a regular file.");
+    if (copy)
+      output = fs18.openSync(copy, "wx", 384);
+    for (let count2 = fs18.readSync(input, buffer); count2 > 0; count2 = fs18.readSync(input, buffer)) {
+      const chunk = buffer.subarray(0, count2);
+      bytes += count2;
+      hash.update(chunk);
+      if (output !== void 0)
+        fs18.writeFileSync(output, chunk);
+    }
+  } catch (error2) {
+    throw new Error(`Attachment ${id2} is unavailable.`, { cause: error2 });
+  } finally {
+    if (input !== void 0)
+      fs18.closeSync(input);
+    if (output !== void 0)
+      fs18.closeSync(output);
+  }
+  return { bytes, sha256: hash.digest("hex") };
+}
+function attachmentFiles(run, selections, scratch) {
+  const records = publishedArtifacts(run);
+  const files = [];
+  const selected = /* @__PURE__ */ new Set();
+  for (const selection of selections) {
+    const versioned = /^(.*):([1-9]\d*)$/.exec(selection);
+    const id2 = versioned?.[1] ?? selection;
+    const version3 = versioned ? Number(versioned[2]) : void 0;
+    const artifact = records.findLast((record5) => record5.id === id2 && (version3 === void 0 || record5.version === version3));
+    if (!artifact)
+      throw new Error(`Attachment ${selection} was not published by this run.`);
+    if (selected.has(artifact))
+      continue;
+    selected.add(artifact);
+    const source = localArtifact(run, artifact);
+    if (!source)
+      throw new Error(`Attachment ${selection} is unavailable.`);
+    const extension = path19.extname(source.name).toLowerCase();
+    const relative8 = `attachments/${String(files.length + 1).padStart(3, "0")}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ".bin"}`;
+    const attachment = { id: id2, version: artifact.version };
+    files.push({ path: relative8, ...hashAttachment(source.file, scratch ? path19.join(scratch, relative8) : void 0, id2), attachment });
+  }
+  return files;
+}
+function removeTemp(parent, directory) {
+  if (fs18.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() && path19.dirname(fs18.realpathSync(directory)) === parent) {
+    fs18.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+}
+function setSharePermissions(directory, mode) {
+  for (const entry of fs18.readdirSync(directory, { withFileTypes: true })) {
+    const child = path19.join(directory, entry.name);
+    if (entry.isDirectory())
+      setSharePermissions(child, mode);
+    else
+      fs18.chmodSync(child, mode & 420);
+  }
+  fs18.chmodSync(directory, mode);
+}
+function installBundle(scratch, destination) {
+  const parent = path19.dirname(destination);
+  const mode = process.platform === "win32" ? void 0 : 448 | fs18.statSync(parent).mode & 1069;
+  const staged = fs18.mkdtempSync(path19.join(parent, ".workflow-publish-"));
+  try {
+    for (const name of fs18.readdirSync(scratch)) {
+      fs18.cpSync(path19.join(scratch, name), path19.join(staged, name), { recursive: true, force: false, errorOnExist: true });
+    }
+    if (mode !== void 0)
+      setSharePermissions(staged, mode);
+    try {
+      fs18.mkdirSync(destination);
+    } catch (error2) {
+      if (error2.code === "EEXIST")
+        throw new Error("The publication destination already exists.", { cause: error2 });
+      throw error2;
+    }
+    try {
+      if (mode !== void 0)
+        fs18.chmodSync(destination, mode);
+      fs18.renameSync(staged, path19.join(destination, "bundle"));
+    } catch (error2) {
+      try {
+        fs18.rmdirSync(destination);
+      } catch {
+      }
+      throw error2;
+    }
+  } finally {
+    removeTemp(parent, staged);
+  }
+}
+function publishRun(run, options) {
+  const { confirmation, format, include } = options;
+  if (format !== "json" && format !== "markdown")
+    throw new Error("Publication format must be json or markdown.");
+  if (include.some((name) => name !== "result" && name !== "reports"))
+    throw new Error("Publication --include must be result or reports.");
+  const destination = destinationPath(options.destination, run);
+  const temporary = fs18.realpathSync(os6.tmpdir());
+  const scratch = confirmation === void 0 ? void 0 : fs18.mkdtempSync(path19.join(temporary, "wf-publish-private-"));
+  try {
+    if (scratch && options.attachments.length)
+      fs18.mkdirSync(path19.join(scratch, "attachments"));
+    const attachments = attachmentFiles(run, options.attachments, scratch);
+    const data = shareableReport(run, include, attachments);
+    const report = format === "markdown" ? exportMarkdown(data) : JSON.stringify(data, null, 2) + "\n";
+    const reportPath = format === "markdown" ? "report.md" : "report.json";
+    const manifest = {
+      schemaVersion: 1,
+      runId: run.id,
+      format,
+      files: [{ path: reportPath, bytes: Buffer.byteLength(report), sha256: sha256(report) }, ...attachments]
+    };
+    const digest2 = sha256(JSON.stringify([destination, [...new Set(include)].sort(), manifest]));
+    if (scratch === void 0)
+      return { published: false, destination, manifest, report, confirmation: digest2 };
+    if (confirmation !== digest2)
+      throw new Error("The publication confirmation is stale. Review a new preview.");
+    fs18.writeFileSync(path19.join(scratch, reportPath), report);
+    fs18.writeFileSync(path19.join(scratch, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+    installBundle(scratch, destination);
+    return { published: true, destination, manifest, confirmation: digest2 };
+  } finally {
+    if (scratch)
+      removeTemp(temporary, scratch);
+  }
+}
+var init_run_publish = __esm({
+  "dist/run-publish.js"() {
+    "use strict";
+    init_run_export();
+    init_util2();
+  }
+});
+
+// dist/remote.js
+var remote_exports = {};
+__export(remote_exports, {
+  remoteCli: () => remoteCli,
+  remoteWorker: () => remoteWorker
+});
+import * as fs19 from "node:fs";
+import * as path20 from "node:path";
+import { parseArgs } from "node:util";
+function record4(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function validateRequest(value) {
+  if (!record4(value) || value.version !== 1 || typeof value.job !== "string" || !ALIAS.test(value.job)) {
+    throw new RemoteError("Expected a version 1 remote request with a job alias.");
+  }
+  const { op, job, args, confirmation, requestId } = value;
+  if (op !== "prepare" && op !== "run" && op !== "status")
+    throw new RemoteError("Invalid remote operation.");
+  const fields = [
+    "version",
+    "op",
+    "job",
+    ...op !== "status" ? ["args"] : [],
+    ...op !== "prepare" ? ["requestId"] : [],
+    ...op === "run" ? ["confirmation"] : []
+  ];
+  if (Object.keys(value).some((key) => !fields.includes(key)))
+    throw new RemoteError("Unexpected remote request field.");
+  if (args !== void 0 && !record4(args))
+    throw new RemoteError("Remote arguments must be a JSON object.");
+  if (op !== "prepare" && (typeof requestId !== "string" || !REQUEST_ID.test(requestId))) {
+    throw new RemoteError("A lowercase UUID request ID is required.");
+  }
+  if (op === "run" && (typeof confirmation !== "string" || !DIGEST.test(confirmation))) {
+    throw new RemoteError("A confirmation digest from remote prepare is required.");
+  }
+  return { op, job, args: args ?? {}, requestId, confirmation };
+}
+function loadJob(job) {
+  const file = process.env.CODEX_WF_REMOTE_CONFIG;
+  let config2;
+  try {
+    if (!file || !path20.isAbsolute(file))
+      throw new Error();
+    config2 = JSON.parse(fs19.readFileSync(file, "utf8"));
+  } catch {
+    throw new RemoteError("Worker configuration must be a readable JSON file at an absolute CODEX_WF_REMOTE_CONFIG path.");
+  }
+  if (!record4(config2) || config2.version !== 1 || !record4(config2.jobs))
+    throw new RemoteError("Invalid worker configuration.");
+  if (!Object.hasOwn(config2.jobs, job))
+    throw new RemoteError("Remote job is not enabled.");
+  const entry = config2.jobs[job];
+  if (!record4(entry) || typeof entry.workspace !== "string" || !path20.isAbsolute(entry.workspace) || typeof entry.workflow !== "string" || typeof entry.scriptDigest !== "string" || !DIGEST.test(entry.scriptDigest)) {
+    throw new RemoteError("Invalid remote job configuration.");
+  }
+  return { workspace: path20.resolve(entry.workspace), workflow: entry.workflow, scriptDigest: entry.scriptDigest };
+}
+function runStatus(job, requestId, run) {
+  const oversized = run.result !== void 0 && Buffer.byteLength(JSON.stringify(run.result)) > MAX_RESULT;
+  return {
+    version: 1,
+    job,
+    requestId,
+    runId: run.id,
+    status: run.meta.status,
+    execution: executionState(run.dir, run.meta.status, run.isLive(), run.readOnly),
+    pendingHoles: run.holesPending.size,
+    stopReason: run.meta.stopReason === "remote_interaction_required" || run.meta.stopReason === "remote_timeout" ? run.meta.stopReason : void 0,
+    result: oversized ? void 0 : run.result,
+    resultOmitted: oversized || void 0
+  };
+}
+async function handleRemote(input, pluginRoot2) {
+  const { op, job, args, requestId, confirmation } = validateRequest(input);
+  const target = loadJob(job);
+  const options = storageOptions(target.workspace, pluginRoot2);
+  const engine = new Engine(target.workspace, { runsRoot: options.runsRoot });
+  const receiptDir = path20.join(path20.dirname(engine.runsDir()), "remote-requests", sha256(job), requestId ?? "");
+  const claimFile = path20.join(receiptDir, "request.json");
+  const runFile = path20.join(receiptDir, "run-id");
+  const reserved = { version: 1, job, requestId, status: "reserved" };
+  const currentClaim = () => {
+    if (!fs19.existsSync(receiptDir))
+      throw new RemoteError("Unknown remote request.");
+    if (!fs19.existsSync(claimFile))
+      return void 0;
+    const claim3 = JSON.parse(fs19.readFileSync(claimFile, "utf8"));
+    if (claim3.workspace !== target.workspace || claim3.workflow !== target.workflow) {
+      throw new RemoteError("Remote request no longer belongs to this job.");
+    }
+    return claim3;
+  };
+  const status2 = (claim3) => {
+    if (!claim3)
+      return reserved;
+    if (!fs19.existsSync(runFile))
+      return reserved;
+    const run2 = engine.getRun(fs19.readFileSync(runFile, "utf8"));
+    if (run2.meta.workspace !== claim3.canonicalWorkspace || run2.meta.savedWorkflow?.name !== claim3.workflow) {
+      throw new RemoteError("Remote request no longer belongs to this job.");
+    }
+    return runStatus(job, requestId, run2);
+  };
+  if (op === "status")
+    return status2(currentClaim());
+  const requestDigest = sha256(JSON.stringify([confirmation, args]));
+  const repeat = () => {
+    const claim3 = currentClaim();
+    if (claim3 && claim3.requestDigest !== requestDigest)
+      throw new RemoteError("Remote request ID is already bound to another plan.");
+    return status2(claim3);
+  };
+  if (op === "run" && fs19.existsSync(receiptDir))
+    return repeat();
+  let canonicalWorkspace;
+  try {
+    canonicalWorkspace = fs19.realpathSync(target.workspace);
+    if (!fs19.statSync(canonicalWorkspace).isDirectory())
+      throw new Error();
+  } catch {
+    throw new RemoteError("Configured remote workspace is unavailable.");
+  }
+  const store = new Store(canonicalWorkspace);
+  let selected;
+  try {
+    selected = store.get(target.workflow, "project");
+  } catch {
+    throw new RemoteError("The pinned project workflow is unavailable.");
+  }
+  if (sha256(selected.script) !== target.scriptDigest)
+    throw new RemoteError("The saved script changed from its pinned digest.");
+  let normalized;
+  try {
+    normalized = store.validateArgs(selected, args);
+  } catch (error2) {
+    throw new RemoteError(error2.message);
+  }
+  const { id: id2, revision, name, scope } = selected;
+  const plan = {
+    version: 1,
+    job,
+    workspaceDigest: sha256(canonicalWorkspace),
+    savedWorkflow: { id: id2, revision, name, scope },
+    scriptDigest: target.scriptDigest,
+    args: normalized,
+    ...POLICY,
+    timeoutMs: RUN_TIMEOUT_MS
+  };
+  const approved = sha256(JSON.stringify(plan));
+  if (op === "prepare")
+    return { plan, confirmation: approved };
+  if (confirmation !== approved)
+    throw new RemoteError("Plan changed or confirmation does not match. Run remote prepare again.");
+  fs19.mkdirSync(path20.dirname(receiptDir), { recursive: true, mode: 448 });
+  try {
+    fs19.mkdirSync(receiptDir, { mode: 448 });
+  } catch (error2) {
+    if (error2.code !== "EEXIST")
+      throw error2;
+    return repeat();
+  }
+  const claim2 = { workspace: target.workspace, canonicalWorkspace, workflow: target.workflow, requestDigest };
+  writeFileAtomic(claimFile, JSON.stringify(claim2));
+  const run = engine.createRun({
+    name,
+    workspace: canonicalWorkspace,
+    script: selected.script,
+    args: normalized,
+    savedWorkflow: plan.savedWorkflow,
+    ...POLICY
+  });
+  writeFileAtomic(runFile, run.id);
+  const timeout = setTimeout(() => run.stop("remote_timeout"), RUN_TIMEOUT_MS);
+  const questions = setInterval(() => {
+    if (run.questionsPending.size)
+      run.stop("remote_interaction_required");
+  }, 100);
+  try {
+    await run.startExecution();
+  } finally {
+    clearTimeout(timeout);
+    clearInterval(questions);
+    run.journal.close();
+  }
+  return runStatus(job, requestId, run);
+}
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new RemoteError("Expected one JSON remote request.");
+  }
+}
+async function remoteWorker(pluginRoot2) {
+  try {
+    if (process.argv.length !== 3)
+      throw new RemoteError("remote-worker accepts a single request on stdin.");
+    const chunks = [];
+    let bytes = 0;
+    const timeout = setTimeout(() => process.stdin.destroy(new RemoteError("Remote request timed out.")), 1e4);
+    try {
+      for await (const chunk of process.stdin) {
+        bytes += chunk.length;
+        if (bytes > MAX_INPUT)
+          throw new RemoteError("Remote request exceeds 32 KiB.");
+        chunks.push(chunk);
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+    console.log(JSON.stringify(await handleRemote(parseJson(Buffer.concat(chunks).toString("utf8")), pluginRoot2)));
+  } catch (error2) {
+    console.log(JSON.stringify({ version: 1, error: error2 instanceof RemoteError ? error2.message : "Worker operation failed. Check worker state." }));
+    process.exitCode = 1;
+  }
+}
+function remoteCli(argv) {
+  if (argv.length === 0 || argv.includes("--help")) {
+    console.log(USAGE);
+    return;
+  }
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { args: STRING, "request-id": STRING, confirmation: STRING }
+  });
+  const [op, host, job] = positionals;
+  if (positionals.length !== 3)
+    throw new Error(USAGE);
+  if (!host || !ALIAS.test(host))
+    throw new Error("Provide a configured SSH host alias.");
+  const request = {
+    version: 1,
+    op,
+    job,
+    ...values.args !== void 0 ? { args: parseJson(values.args) } : {},
+    ...values["request-id"] !== void 0 ? { requestId: values["request-id"] } : {},
+    ...values.confirmation !== void 0 ? { confirmation: values.confirmation } : {}
+  };
+  validateRequest(request);
+  const input = JSON.stringify(request) + "\n";
+  if (Buffer.byteLength(input) > MAX_INPUT)
+    throw new Error("Remote request exceeds 32 KiB.");
+  const result = import_cross_spawn4.default.sync("ssh", [
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-s",
+    host,
+    "codex-dynamic-workflows"
+  ], { input, encoding: "utf8", timeout: RUN_TIMEOUT_MS + 3e4, maxBuffer: MAX_RESULT * 2 });
+  if (result.error)
+    throw new Error(`SSH transport failed: ${result.error.message}`);
+  let response;
+  try {
+    response = JSON.parse(result.stdout);
+  } catch {
+  }
+  if (result.status !== 0 || !record4(response)) {
+    const error2 = record4(response) && typeof response.error === "string" ? response.error : result.stderr.trim();
+    throw new Error(error2 || "SSH worker returned no valid response. Check the configured subsystem.");
+  }
+  console.log(JSON.stringify(response, null, 2));
+}
+var import_cross_spawn4, ALIAS, DIGEST, REQUEST_ID, MAX_INPUT, MAX_RESULT, RUN_TIMEOUT_MS, POLICY, STRING, RemoteError, USAGE;
+var init_remote = __esm({
+  "dist/remote.js"() {
+    "use strict";
+    import_cross_spawn4 = __toESM(require_cross_spawn(), 1);
+    init_engine();
+    init_storage();
+    init_store();
+    init_util2();
+    ALIAS = /^[a-z0-9][a-z0-9._-]{0,62}$/i;
+    DIGEST = /^[0-9a-f]{64}$/;
+    REQUEST_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+    MAX_INPUT = 32768;
+    MAX_RESULT = 65536;
+    RUN_TIMEOUT_MS = 15 * 6e4;
+    POLICY = { sandbox: "read-only", worldCommands: "deny", maxConcurrency: 4, maxTokens: 1e5 };
+    STRING = { type: "string" };
+    RemoteError = class extends Error {
+    };
+    USAGE = [
+      "remote prepare HOST_ALIAS JOB [--args JSON]",
+      "remote run HOST_ALIAS JOB --request-id UUID --confirmation SHA256 [--args JSON]",
+      "remote status HOST_ALIAS JOB --request-id UUID"
+    ].join("\n");
+  }
+});
+
+// dist/history-cli.js
+var history_cli_exports = {};
+__export(history_cli_exports, {
+  historyCli: () => historyCli
+});
+import * as path21 from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs as parseArgs2 } from "node:util";
+function integer3(value, flag, fallback, max) {
+  if (value === void 0)
+    return fallback;
+  const number3 = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number3) || number3 < 1 || number3 > max) {
+    throw new Error(flag + " must be an integer from 1 to " + max);
+  }
+  return number3;
+}
+function readHistory(workspace2, pluginRoot2, project) {
+  if (project !== void 0 && !path21.isAbsolute(project))
+    throw new Error("project must be an absolute workspace path");
+  const engine = new Engine(workspace2, storageOptions(workspace2, pluginRoot2));
+  if (project)
+    engine.includeWorkspaceHistory(project);
+  return engine;
+}
+function watchRecord(run) {
+  const snapshot = run.snapshot();
+  return {
+    id: run.id,
+    name: run.meta.name.slice(0, 256),
+    status: run.meta.status,
+    execution: snapshot.execution,
+    tokens: snapshot.tokens,
+    cachedTokens: snapshot.cachedTokens,
+    pendingHoles: run.holesPending.size,
+    pendingQuestions: run.questionsPending.size,
+    outputCursor: snapshot.monitor?.outputCursor,
+    stopReason: run.meta.stopReason?.slice(0, 256)
+  };
+}
+function outputLine(record5) {
+  return new Promise((resolve11, reject) => {
+    process.stdout.write(record5 + "\n", (error2) => error2 ? reject(error2) : resolve11());
+  });
+}
+async function watch(engine, id2, timeoutMs) {
+  const end = performance.now() + timeoutMs;
+  let frames = 0;
+  let previous;
+  for (; ; ) {
+    const current = watchRecord(engine.getRun(id2));
+    const terminal = TERMINAL.has(current.status);
+    const line = JSON.stringify(current);
+    if (line !== previous) {
+      frames++;
+      if (frames === MAX_WATCH_EVENTS && !terminal) {
+        await outputLine(JSON.stringify({ ...current, watchEnd: "event_limit" }));
+        return;
+      }
+      await outputLine(line);
+      previous = line;
+    }
+    if (terminal)
+      return;
+    const remaining = end - performance.now();
+    if (remaining <= 0) {
+      await outputLine(JSON.stringify({ ...current, watchEnd: "timeout", timedOut: true }));
+      return;
+    }
+    await delay(Math.min(250, remaining));
+  }
+}
+async function historyCli(argv, workspace2, pluginRoot2) {
+  const [command, ...args] = argv;
+  if (command === "remote" || command === "remote-worker") {
+    const { remoteCli: remoteCli2, remoteWorker: remoteWorker2 } = await Promise.resolve().then(() => (init_remote(), remote_exports));
+    if (command === "remote")
+      remoteCli2(args);
+    else
+      await remoteWorker2(pluginRoot2);
+    return;
+  }
+  if (command === "help" || command === "--help" || args.includes("--help")) {
+    console.log(USAGE2);
+    return;
+  }
+  if (command === "schedule") {
+    const store = new ScheduleStore(readHistory(workspace2, pluginRoot2));
+    if (args.length === 1 && args[0] === "list") {
+      console.log(JSON.stringify({ schedules: store.list() }, null, 2));
+    } else if (args.length === 2 && args[0] === "disable") {
+      console.log(JSON.stringify({ schedule: store.disable(args[1]) }, null, 2));
+    } else if (args.length === 1 && args[0] === "tick") {
+      requireWorkflowsEnabled();
+      const occurrences = await store.tick();
+      console.log(JSON.stringify({ occurrences }, null, 2));
+      if (occurrences.some(({ state, status: status2 }) => state === "error" || status2 === "errored"))
+        process.exitCode = 1;
+    } else {
+      throw new Error(USAGE2);
+    }
+    return;
+  }
+  if (command === "prune-logs") {
+    const { values: values2 } = parseArgs2({ args, options: { project: STRING2, before: STRING2, confirmation: STRING2 } });
+    if (!values2.project || !values2.before)
+      throw new Error("prune-logs requires --project and --before");
+    const engine2 = readHistory(workspace2, pluginRoot2, values2.project);
+    console.log(JSON.stringify(pruneRunLogs(engine2, { project: values2.project, before: values2.before, confirmation: values2.confirmation }), null, 2));
+    return;
+  }
+  if (command === "publish") {
+    const { values: values2, positionals: positionals2 } = parseArgs2({
+      args,
+      allowPositionals: true,
+      options: {
+        project: STRING2,
+        destination: STRING2,
+        format: STRING2,
+        confirmation: STRING2,
+        include: { type: "string", multiple: true },
+        attachment: { type: "string", multiple: true }
+      }
+    });
+    const [id3] = positionals2;
+    if (!id3 || positionals2.length !== 1 || !values2.destination)
+      throw new Error("publish requires exactly one RUN_ID and --destination.");
+    const run = readHistory(workspace2, pluginRoot2, values2.project).getRun(id3);
+    const result = publishRun(run, {
+      destination: values2.destination,
+      format: values2.format ?? "json",
+      include: values2.include ?? [],
+      attachments: values2.attachment ?? [],
+      confirmation: values2.confirmation
+    });
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (command === "list") {
+    const { values: values2, positionals: positionals2 } = parseArgs2({
+      args,
+      allowPositionals: true,
+      options: {
+        project: STRING2,
+        name: STRING2,
+        status: STRING2,
+        "saved-workflow-id": STRING2,
+        after: STRING2,
+        limit: STRING2
+      }
+    });
+    if (positionals2.length)
+      throw new Error("list takes options only");
+    if (values2.status !== void 0 && !STATUSES.has(values2.status))
+      throw new Error("unknown workflow status: " + values2.status);
+    const engine2 = readHistory(workspace2, pluginRoot2, values2.project);
+    console.log(JSON.stringify(listRunPage(engine2, {
+      project: values2.project,
+      name: values2.name,
+      status: values2.status,
+      after: values2.after,
+      limit: integer3(values2.limit, "--limit", 50, 200),
+      saved_workflow_id: values2["saved-workflow-id"]
+    }), null, 2));
+    return;
+  }
+  if (command !== "status" && command !== "watch" && command !== "export")
+    throw new Error(USAGE2);
+  const { values, positionals } = parseArgs2({
+    args,
+    allowPositionals: true,
+    options: {
+      project: STRING2,
+      ...command === "watch" ? { "timeout-ms": STRING2 } : {},
+      ...command === "export" ? { format: STRING2, "include-output": { type: "boolean" } } : {}
+    }
+  });
+  const [id2] = positionals;
+  if (!id2 || positionals.length !== 1)
+    throw new Error(command + " requires exactly one RUN_ID");
+  const engine = readHistory(workspace2, pluginRoot2, values.project);
+  if (command === "watch") {
+    const timeout = values["timeout-ms"];
+    await watch(engine, id2, integer3(typeof timeout === "string" ? timeout : void 0, "--timeout-ms", 6e4, 6e5));
+  } else if (command === "status") {
+    console.log(JSON.stringify(engine.getRun(id2).snapshot(), null, 2));
+  } else {
+    const format = values.format ?? "json";
+    if (format !== "json" && format !== "markdown")
+      throw new Error("format must be json or markdown");
+    const report = exportRun(engine.getRun(id2), values["include-output"] === true);
+    if (format === "markdown")
+      process.stdout.write(exportMarkdown(report));
+    else
+      console.log(JSON.stringify(report, null, 2));
+  }
+}
+var USAGE2, STATUSES, TERMINAL, MAX_WATCH_EVENTS, STRING2;
+var init_history_cli = __esm({
+  "dist/history-cli.js"() {
+    "use strict";
+    init_engine();
+    init_history();
+    init_maintenance();
+    init_run_export();
+    init_run_publish();
+    init_storage();
+    init_schedules();
+    init_tools();
+    USAGE2 = [
+      "Usage: codex-dynamic-workflows <command> [options]",
+      "  list [--project PATH] [--name TEXT] [--status STATUS] [--saved-workflow-id ID] [--after CURSOR] [--limit N]",
+      "  status RUN_ID [--project PATH]",
+      "  watch RUN_ID [--project PATH] [--timeout-ms N]",
+      "  export RUN_ID [--project PATH] [--format json|markdown] [--include-output]",
+      "  publish RUN_ID --destination PATH [--project PATH] [--format json|markdown] [--include result|reports] [--attachment ID[:VERSION]] [--confirmation DIGEST]",
+      "  prune-logs --project PATH --before DATE [--confirmation DIGEST]",
+      "  remote --help",
+      "  schedule list",
+      "  schedule disable SCHEDULE_ID",
+      "  schedule tick",
+      "With no arguments, start the stdio MCP server."
+    ].join("\n");
+    STATUSES = /* @__PURE__ */ new Set(["awaiting_confirmation", "running", "waiting_holes", "completed", "errored", "stopped", "superseded"]);
+    TERMINAL = /* @__PURE__ */ new Set(["completed", "errored", "stopped", "superseded"]);
+    MAX_WATCH_EVENTS = 200;
+    STRING2 = { type: "string" };
+  }
+});
 
 // dist/index.js
+import * as path22 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+init_protocol();
+init_types();
+init_ajv_provider();
+init_zod_compat();
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+init_types();
+var ExperimentalServerTasks = class {
+  constructor(_server) {
+    this._server = _server;
+  }
+  /**
+   * Sends a request and returns an AsyncGenerator that yields response messages.
+   * The generator is guaranteed to end with either a 'result' or 'error' message.
+   *
+   * This method provides streaming access to request processing, allowing you to
+   * observe intermediate task status updates for task-augmented requests.
+   *
+   * @param request - The request to send
+   * @param resultSchema - Zod schema for validating the result
+   * @param options - Optional request options (timeout, signal, task creation params, etc.)
+   * @returns AsyncGenerator that yields ResponseMessage objects
+   *
+   * @experimental
+   */
+  requestStream(request, resultSchema, options) {
+    return this._server.requestStream(request, resultSchema, options);
+  }
+  /**
+   * Sends a sampling request and returns an AsyncGenerator that yields response messages.
+   * The generator is guaranteed to end with either a 'result' or 'error' message.
+   *
+   * For task-augmented requests, yields 'taskCreated' and 'taskStatus' messages
+   * before the final result.
+   *
+   * @example
+   * ```typescript
+   * const stream = server.experimental.tasks.createMessageStream({
+   *     messages: [{ role: 'user', content: { type: 'text', text: 'Hello' } }],
+   *     maxTokens: 100
+   * }, {
+   *     onprogress: (progress) => {
+   *         // Handle streaming tokens via progress notifications
+   *         console.log('Progress:', progress.message);
+   *     }
+   * });
+   *
+   * for await (const message of stream) {
+   *     switch (message.type) {
+   *         case 'taskCreated':
+   *             console.log('Task created:', message.task.taskId);
+   *             break;
+   *         case 'taskStatus':
+   *             console.log('Task status:', message.task.status);
+   *             break;
+   *         case 'result':
+   *             console.log('Final result:', message.result);
+   *             break;
+   *         case 'error':
+   *             console.error('Error:', message.error);
+   *             break;
+   *     }
+   * }
+   * ```
+   *
+   * @param params - The sampling request parameters
+   * @param options - Optional request options (timeout, signal, task creation params, onprogress, etc.)
+   * @returns AsyncGenerator that yields ResponseMessage objects
+   *
+   * @experimental
+   */
+  createMessageStream(params, options) {
+    const clientCapabilities = this._server.getClientCapabilities();
+    if ((params.tools || params.toolChoice) && !clientCapabilities?.sampling?.tools) {
+      throw new Error("Client does not support sampling tools capability.");
+    }
+    if (params.messages.length > 0) {
+      const lastMessage = params.messages[params.messages.length - 1];
+      const lastContent = Array.isArray(lastMessage.content) ? lastMessage.content : [lastMessage.content];
+      const hasToolResults = lastContent.some((c) => c.type === "tool_result");
+      const previousMessage = params.messages.length > 1 ? params.messages[params.messages.length - 2] : void 0;
+      const previousContent = previousMessage ? Array.isArray(previousMessage.content) ? previousMessage.content : [previousMessage.content] : [];
+      const hasPreviousToolUse = previousContent.some((c) => c.type === "tool_use");
+      if (hasToolResults) {
+        if (lastContent.some((c) => c.type !== "tool_result")) {
+          throw new Error("The last message must contain only tool_result content if any is present");
+        }
+        if (!hasPreviousToolUse) {
+          throw new Error("tool_result blocks are not matching any tool_use from the previous message");
+        }
+      }
+      if (hasPreviousToolUse) {
+        const toolUseIds = new Set(previousContent.filter((c) => c.type === "tool_use").map((c) => c.id));
+        const toolResultIds = new Set(lastContent.filter((c) => c.type === "tool_result").map((c) => c.toolUseId));
+        if (toolUseIds.size !== toolResultIds.size || ![...toolUseIds].every((id2) => toolResultIds.has(id2))) {
+          throw new Error("ids of tool_result blocks and tool_use blocks from previous message do not match");
+        }
+      }
+    }
+    return this.requestStream({
+      method: "sampling/createMessage",
+      params
+    }, CreateMessageResultSchema, options);
+  }
+  /**
+   * Sends an elicitation request and returns an AsyncGenerator that yields response messages.
+   * The generator is guaranteed to end with either a 'result' or 'error' message.
+   *
+   * For task-augmented requests (especially URL-based elicitation), yields 'taskCreated'
+   * and 'taskStatus' messages before the final result.
+   *
+   * @example
+   * ```typescript
+   * const stream = server.experimental.tasks.elicitInputStream({
+   *     mode: 'url',
+   *     message: 'Please authenticate',
+   *     elicitationId: 'auth-123',
+   *     url: 'https://example.com/auth'
+   * }, {
+   *     task: { ttl: 300000 } // Task-augmented for long-running auth flow
+   * });
+   *
+   * for await (const message of stream) {
+   *     switch (message.type) {
+   *         case 'taskCreated':
+   *             console.log('Task created:', message.task.taskId);
+   *             break;
+   *         case 'taskStatus':
+   *             console.log('Task status:', message.task.status);
+   *             break;
+   *         case 'result':
+   *             console.log('User action:', message.result.action);
+   *             break;
+   *         case 'error':
+   *             console.error('Error:', message.error);
+   *             break;
+   *     }
+   * }
+   * ```
+   *
+   * @param params - The elicitation request parameters
+   * @param options - Optional request options (timeout, signal, task creation params, etc.)
+   * @returns AsyncGenerator that yields ResponseMessage objects
+   *
+   * @experimental
+   */
+  elicitInputStream(params, options) {
+    const clientCapabilities = this._server.getClientCapabilities();
+    const mode = params.mode ?? "form";
+    switch (mode) {
+      case "url": {
+        if (!clientCapabilities?.elicitation?.url) {
+          throw new Error("Client does not support url elicitation.");
+        }
+        break;
+      }
+      case "form": {
+        if (!clientCapabilities?.elicitation?.form) {
+          throw new Error("Client does not support form elicitation.");
+        }
+        break;
+      }
+    }
+    const normalizedParams = mode === "form" && params.mode === void 0 ? { ...params, mode: "form" } : params;
+    return this.requestStream({
+      method: "elicitation/create",
+      params: normalizedParams
+    }, ElicitResultSchema, options);
+  }
+  /**
+   * Gets the current status of a task.
+   *
+   * @param taskId - The task identifier
+   * @param options - Optional request options
+   * @returns The task status
+   *
+   * @experimental
+   */
+  async getTask(taskId, options) {
+    return this._server.getTask({ taskId }, options);
+  }
+  /**
+   * Retrieves the result of a completed task.
+   *
+   * @param taskId - The task identifier
+   * @param resultSchema - Zod schema for validating the result
+   * @param options - Optional request options
+   * @returns The task result
+   *
+   * @experimental
+   */
+  async getTaskResult(taskId, resultSchema, options) {
+    return this._server.getTaskResult({ taskId }, resultSchema, options);
+  }
+  /**
+   * Lists tasks with optional pagination.
+   *
+   * @param cursor - Optional pagination cursor
+   * @param options - Optional request options
+   * @returns List of tasks with optional next cursor
+   *
+   * @experimental
+   */
+  async listTasks(cursor, options) {
+    return this._server.listTasks(cursor ? { cursor } : void 0, options);
+  }
+  /**
+   * Cancels a running task.
+   *
+   * @param taskId - The task identifier
+   * @param options - Optional request options
+   *
+   * @experimental
+   */
+  async cancelTask(taskId, options) {
+    return this._server.cancelTask({ taskId }, options);
+  }
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+init_helpers();
+var Server = class extends Protocol {
+  /**
+   * Initializes this server with the given name and version information.
+   */
+  constructor(_serverInfo, options) {
+    super(options);
+    this._serverInfo = _serverInfo;
+    this._loggingLevels = /* @__PURE__ */ new Map();
+    this.LOG_LEVEL_SEVERITY = new Map(LoggingLevelSchema.options.map((level, index) => [level, index]));
+    this.isMessageIgnored = (level, sessionId) => {
+      const currentLevel = this._loggingLevels.get(sessionId);
+      return currentLevel ? this.LOG_LEVEL_SEVERITY.get(level) < this.LOG_LEVEL_SEVERITY.get(currentLevel) : false;
+    };
+    this._capabilities = options?.capabilities ?? {};
+    this._instructions = options?.instructions;
+    this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
+    this.setRequestHandler(InitializeRequestSchema, (request) => this._oninitialize(request));
+    this.setNotificationHandler(InitializedNotificationSchema, () => this.oninitialized?.());
+    if (this._capabilities.logging) {
+      this.setRequestHandler(SetLevelRequestSchema, async (request, extra) => {
+        const transportSessionId = extra.sessionId || extra.requestInfo?.headers["mcp-session-id"] || void 0;
+        const { level } = request.params;
+        const parseResult = LoggingLevelSchema.safeParse(level);
+        if (parseResult.success) {
+          this._loggingLevels.set(transportSessionId, parseResult.data);
+        }
+        return {};
+      });
+    }
+  }
+  /**
+   * Access experimental features.
+   *
+   * WARNING: These APIs are experimental and may change without notice.
+   *
+   * @experimental
+   */
+  get experimental() {
+    if (!this._experimental) {
+      this._experimental = {
+        tasks: new ExperimentalServerTasks(this)
+      };
+    }
+    return this._experimental;
+  }
+  /**
+   * Registers new capabilities. This can only be called before connecting to a transport.
+   *
+   * The new capabilities will be merged with any existing capabilities previously given (e.g., at initialization).
+   */
+  registerCapabilities(capabilities) {
+    if (this.transport) {
+      throw new Error("Cannot register capabilities after connecting to transport");
+    }
+    this._capabilities = mergeCapabilities(this._capabilities, capabilities);
+  }
+  /**
+   * Override request handler registration to enforce server-side validation for tools/call.
+   */
+  setRequestHandler(requestSchema, handler) {
+    const shape = getObjectShape(requestSchema);
+    const methodSchema = shape?.method;
+    if (!methodSchema) {
+      throw new Error("Schema is missing a method literal");
+    }
+    const methodValue = getLiteralValue(methodSchema);
+    if (typeof methodValue !== "string") {
+      throw new Error("Schema method literal must be a string");
+    }
+    const method = methodValue;
+    if (method === "tools/call") {
+      const wrappedHandler = async (request, extra) => {
+        const validatedRequest = safeParse2(CallToolRequestSchema, request);
+        if (!validatedRequest.success) {
+          const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call request: ${errorMessage}`);
+        }
+        const { params } = validatedRequest.data;
+        const result = await Promise.resolve(handler(request, extra));
+        if (params.task) {
+          const taskValidationResult = safeParse2(CreateTaskResultSchema, result);
+          if (!taskValidationResult.success) {
+            const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
+            throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
+          }
+          return taskValidationResult.data;
+        }
+        const validationResult = safeParse2(CallToolResultSchema, result);
+        if (!validationResult.success) {
+          const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call result: ${errorMessage}`);
+        }
+        return validationResult.data;
+      };
+      return super.setRequestHandler(requestSchema, wrappedHandler);
+    }
+    return super.setRequestHandler(requestSchema, handler);
+  }
+  assertCapabilityForMethod(method) {
+    switch (method) {
+      case "sampling/createMessage":
+        if (!this._clientCapabilities?.sampling) {
+          throw new Error(`Client does not support sampling (required for ${method})`);
+        }
+        break;
+      case "elicitation/create":
+        if (!this._clientCapabilities?.elicitation) {
+          throw new Error(`Client does not support elicitation (required for ${method})`);
+        }
+        break;
+      case "roots/list":
+        if (!this._clientCapabilities?.roots) {
+          throw new Error(`Client does not support listing roots (required for ${method})`);
+        }
+        break;
+      case "ping":
+        break;
+    }
+  }
+  assertNotificationCapability(method) {
+    switch (method) {
+      case "notifications/message":
+        if (!this._capabilities.logging) {
+          throw new Error(`Server does not support logging (required for ${method})`);
+        }
+        break;
+      case "notifications/resources/updated":
+      case "notifications/resources/list_changed":
+        if (!this._capabilities.resources) {
+          throw new Error(`Server does not support notifying about resources (required for ${method})`);
+        }
+        break;
+      case "notifications/tools/list_changed":
+        if (!this._capabilities.tools) {
+          throw new Error(`Server does not support notifying of tool list changes (required for ${method})`);
+        }
+        break;
+      case "notifications/prompts/list_changed":
+        if (!this._capabilities.prompts) {
+          throw new Error(`Server does not support notifying of prompt list changes (required for ${method})`);
+        }
+        break;
+      case "notifications/elicitation/complete":
+        if (!this._clientCapabilities?.elicitation?.url) {
+          throw new Error(`Client does not support URL elicitation (required for ${method})`);
+        }
+        break;
+      case "notifications/cancelled":
+        break;
+      case "notifications/progress":
+        break;
+    }
+  }
+  assertRequestHandlerCapability(method) {
+    if (!this._capabilities) {
+      return;
+    }
+    switch (method) {
+      case "completion/complete":
+        if (!this._capabilities.completions) {
+          throw new Error(`Server does not support completions (required for ${method})`);
+        }
+        break;
+      case "logging/setLevel":
+        if (!this._capabilities.logging) {
+          throw new Error(`Server does not support logging (required for ${method})`);
+        }
+        break;
+      case "prompts/get":
+      case "prompts/list":
+        if (!this._capabilities.prompts) {
+          throw new Error(`Server does not support prompts (required for ${method})`);
+        }
+        break;
+      case "resources/list":
+      case "resources/templates/list":
+      case "resources/read":
+        if (!this._capabilities.resources) {
+          throw new Error(`Server does not support resources (required for ${method})`);
+        }
+        break;
+      case "tools/call":
+      case "tools/list":
+        if (!this._capabilities.tools) {
+          throw new Error(`Server does not support tools (required for ${method})`);
+        }
+        break;
+      case "tasks/get":
+      case "tasks/list":
+      case "tasks/result":
+      case "tasks/cancel":
+        if (!this._capabilities.tasks) {
+          throw new Error(`Server does not support tasks capability (required for ${method})`);
+        }
+        break;
+      case "ping":
+      case "initialize":
+        break;
+    }
+  }
+  assertTaskCapability(method) {
+    assertClientRequestTaskCapability(this._clientCapabilities?.tasks?.requests, method, "Client");
+  }
+  assertTaskHandlerCapability(method) {
+    if (!this._capabilities) {
+      return;
+    }
+    assertToolsCallTaskCapability(this._capabilities.tasks?.requests, method, "Server");
+  }
+  async _oninitialize(request) {
+    const requestedVersion = request.params.protocolVersion;
+    this._clientCapabilities = request.params.capabilities;
+    this._clientVersion = request.params.clientInfo;
+    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion) ? requestedVersion : LATEST_PROTOCOL_VERSION;
+    return {
+      protocolVersion,
+      capabilities: this.getCapabilities(),
+      serverInfo: this._serverInfo,
+      ...this._instructions && { instructions: this._instructions }
+    };
+  }
+  /**
+   * After initialization has completed, this will be populated with the client's reported capabilities.
+   */
+  getClientCapabilities() {
+    return this._clientCapabilities;
+  }
+  /**
+   * After initialization has completed, this will be populated with information about the client's name and version.
+   */
+  getClientVersion() {
+    return this._clientVersion;
+  }
+  getCapabilities() {
+    return this._capabilities;
+  }
+  async ping() {
+    return this.request({ method: "ping" }, EmptyResultSchema);
+  }
+  // Implementation
+  async createMessage(params, options) {
+    if (params.tools || params.toolChoice) {
+      if (!this._clientCapabilities?.sampling?.tools) {
+        throw new Error("Client does not support sampling tools capability.");
+      }
+    }
+    if (params.messages.length > 0) {
+      const lastMessage = params.messages[params.messages.length - 1];
+      const lastContent = Array.isArray(lastMessage.content) ? lastMessage.content : [lastMessage.content];
+      const hasToolResults = lastContent.some((c) => c.type === "tool_result");
+      const previousMessage = params.messages.length > 1 ? params.messages[params.messages.length - 2] : void 0;
+      const previousContent = previousMessage ? Array.isArray(previousMessage.content) ? previousMessage.content : [previousMessage.content] : [];
+      const hasPreviousToolUse = previousContent.some((c) => c.type === "tool_use");
+      if (hasToolResults) {
+        if (lastContent.some((c) => c.type !== "tool_result")) {
+          throw new Error("The last message must contain only tool_result content if any is present");
+        }
+        if (!hasPreviousToolUse) {
+          throw new Error("tool_result blocks are not matching any tool_use from the previous message");
+        }
+      }
+      if (hasPreviousToolUse) {
+        const toolUseIds = new Set(previousContent.filter((c) => c.type === "tool_use").map((c) => c.id));
+        const toolResultIds = new Set(lastContent.filter((c) => c.type === "tool_result").map((c) => c.toolUseId));
+        if (toolUseIds.size !== toolResultIds.size || ![...toolUseIds].every((id2) => toolResultIds.has(id2))) {
+          throw new Error("ids of tool_result blocks and tool_use blocks from previous message do not match");
+        }
+      }
+    }
+    if (params.tools) {
+      return this.request({ method: "sampling/createMessage", params }, CreateMessageResultWithToolsSchema, options);
+    }
+    return this.request({ method: "sampling/createMessage", params }, CreateMessageResultSchema, options);
+  }
+  /**
+   * Creates an elicitation request for the given parameters.
+   * For backwards compatibility, `mode` may be omitted for form requests and will default to `'form'`.
+   * @param params The parameters for the elicitation request.
+   * @param options Optional request options.
+   * @returns The result of the elicitation request.
+   */
+  async elicitInput(params, options) {
+    const mode = params.mode ?? "form";
+    switch (mode) {
+      case "url": {
+        if (!this._clientCapabilities?.elicitation?.url) {
+          throw new Error("Client does not support url elicitation.");
+        }
+        const urlParams = params;
+        return this.request({ method: "elicitation/create", params: urlParams }, ElicitResultSchema, options);
+      }
+      case "form": {
+        if (!this._clientCapabilities?.elicitation?.form) {
+          throw new Error("Client does not support form elicitation.");
+        }
+        const formParams = params.mode === "form" ? params : { ...params, mode: "form" };
+        const result = await this.request({ method: "elicitation/create", params: formParams }, ElicitResultSchema, options);
+        if (result.action === "accept" && result.content && formParams.requestedSchema) {
+          try {
+            const validator = this._jsonSchemaValidator.getValidator(formParams.requestedSchema);
+            const validationResult = validator(result.content);
+            if (!validationResult.valid) {
+              throw new McpError(ErrorCode.InvalidParams, `Elicitation response content does not match requested schema: ${validationResult.errorMessage}`);
+            }
+          } catch (error2) {
+            if (error2 instanceof McpError) {
+              throw error2;
+            }
+            throw new McpError(ErrorCode.InternalError, `Error validating elicitation response: ${error2 instanceof Error ? error2.message : String(error2)}`);
+          }
+        }
+        return result;
+      }
+    }
+  }
+  /**
+   * Creates a reusable callback that, when invoked, will send a `notifications/elicitation/complete`
+   * notification for the specified elicitation ID.
+   *
+   * @param elicitationId The ID of the elicitation to mark as complete.
+   * @param options Optional notification options. Useful when the completion notification should be related to a prior request.
+   * @returns A function that emits the completion notification when awaited.
+   */
+  createElicitationCompletionNotifier(elicitationId, options) {
+    if (!this._clientCapabilities?.elicitation?.url) {
+      throw new Error("Client does not support URL elicitation (required for notifications/elicitation/complete)");
+    }
+    return () => this.notification({
+      method: "notifications/elicitation/complete",
+      params: {
+        elicitationId
+      }
+    }, options);
+  }
+  async listRoots(params, options) {
+    return this.request({ method: "roots/list", params }, ListRootsResultSchema, options);
+  }
+  /**
+   * Sends a logging message to the client, if connected.
+   * Note: You only need to send the parameters object, not the entire JSON RPC message
+   * @see LoggingMessageNotification
+   * @param params
+   * @param sessionId optional for stateless and backward compatibility
+   */
+  async sendLoggingMessage(params, sessionId) {
+    if (this._capabilities.logging) {
+      if (!this.isMessageIgnored(params.level, sessionId)) {
+        return this.notification({ method: "notifications/message", params });
+      }
+    }
+  }
+  async sendResourceUpdated(params) {
+    return this.notification({
+      method: "notifications/resources/updated",
+      params
+    });
+  }
+  async sendResourceListChanged() {
+    return this.notification({
+      method: "notifications/resources/list_changed"
+    });
+  }
+  async sendToolListChanged() {
+    return this.notification({ method: "notifications/tools/list_changed" });
+  }
+  async sendPromptListChanged() {
+    return this.notification({ method: "notifications/prompts/list_changed" });
+  }
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+init_stdio();
+import process2 from "node:process";
+var StdioServerTransport = class {
+  constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
+    this._stdin = _stdin;
+    this._stdout = _stdout;
+    this._started = false;
+    this._ondata = (chunk) => {
+      try {
+        this._readBuffer.append(chunk);
+        this.processReadBuffer();
+      } catch (error2) {
+        this.onerror?.(error2);
+        this.close().catch(() => {
+        });
+      }
+    };
+    this._onerror = (error2) => {
+      this.onerror?.(error2);
+    };
+    this._readBuffer = new ReadBuffer({ maxBufferSize: options?.maxBufferSize });
+  }
+  /**
+   * Starts listening for messages on stdin.
+   */
+  async start() {
+    if (this._started) {
+      throw new Error("StdioServerTransport already started! If using Server class, note that connect() calls start() automatically.");
+    }
+    this._started = true;
+    this._stdin.on("data", this._ondata);
+    this._stdin.on("error", this._onerror);
+  }
+  processReadBuffer() {
+    while (true) {
+      try {
+        const message = this._readBuffer.readMessage();
+        if (message === null) {
+          break;
+        }
+        this.onmessage?.(message);
+      } catch (error2) {
+        this.onerror?.(error2);
+      }
+    }
+  }
+  async close() {
+    this._stdin.off("data", this._ondata);
+    this._stdin.off("error", this._onerror);
+    const remainingDataListeners = this._stdin.listenerCount("data");
+    if (remainingDataListeners === 0) {
+      this._stdin.pause();
+    }
+    this._readBuffer.clear();
+    this.onclose?.();
+  }
+  send(message) {
+    return new Promise((resolve11) => {
+      const json2 = serializeMessage(message);
+      if (this._stdout.write(json2)) {
+        resolve11();
+      } else {
+        this._stdout.once("drain", resolve11);
+      }
+    });
+  }
+};
+
+// dist/index.js
+init_types();
+init_engine();
+init_store();
+init_storage();
+init_tools();
+init_mcp_app();
 var version2 = false ? "development" : "0.6.0";
-var workspace = path21.resolve(process.env.CODEX_WF_ROOT || process.cwd());
+var workspace = path22.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
   process.stderr.write(`[codex-dynamic-workflows] uncaught: ${err.stack ?? err.message}

@@ -191,7 +191,9 @@ export function executionState(dir, status, local, readOnly) {
         return "unknown";
     }
 }
-function acquireRunOwner(dir, id) {
+export class WorkflowOwnershipError extends Error {
+}
+export function acquireWorkflowOwner(dir, resource) {
     const marker = `.${newId(`owner-${process.pid}`)}`;
     const release = () => fs.rmSync(path.join(dir, marker), { force: true });
     // Publish a unique marker before scanning. Contenders may both back off, but cannot both enter.
@@ -210,7 +212,7 @@ function acquireRunOwner(dir, id) {
                     continue;
                 }
             }
-            throw new Error(`run ${id} is owned by another MCP session; retry after it releases the run`);
+            throw new WorkflowOwnershipError(`${resource} is owned by another MCP session; retry after it releases ownership`);
         }
         return release;
     }
@@ -308,7 +310,7 @@ export class WfRun {
     withOwnership(action) {
         this.assertWritable();
         if (!this.releaseOwner) {
-            const release = acquireRunOwner(this.dir, this.id);
+            const release = acquireWorkflowOwner(this.dir, `run ${this.id}`);
             try {
                 const stored = fs.readFileSync(path.join(this.dir, "meta.json"), "utf8");
                 const successor = committedAmendment(this.dir);
@@ -1801,31 +1803,43 @@ export class Engine {
             this.legacyRunDirs.add(dir);
     }
     createRun(opts) {
-        const id = newId("wf");
+        const id = opts.id ?? newId("wf");
+        if (!RUN_ID.test(id))
+            throw new Error("Invalid workflow run id.");
         const dir = path.join(this.runsDir(), id);
         fs.mkdirSync(dir, { recursive: true });
-        const scriptPath = path.join(dir, "script.ts");
-        fs.writeFileSync(scriptPath, opts.script, "utf8");
-        const meta = {
-            id,
-            name: opts.name,
-            status: "awaiting_confirmation",
-            createdAt: new Date().toISOString(),
-            workspace: opts.workspace ?? this.workspace,
-            workspaceFingerprint: world.gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
-            scriptPath,
-            maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
-            maxTokens: opts.maxTokens,
-            model: opts.model,
-            sandbox: opts.sandbox ?? "workspace-write",
-            scriptDigest: sha256(opts.script),
-            worldCommands: opts.worldCommands,
-            args: opts.args ?? {},
-            savedWorkflow: opts.savedWorkflow,
-        };
-        const run = new WfRun({ dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
-        run.saveMeta();
-        this.runs.set(id, run);
+        const release = opts.id === undefined ? undefined : acquireWorkflowOwner(dir, `run ${id}`);
+        let run;
+        try {
+            if (opts.id !== undefined && fs.existsSync(path.join(dir, "meta.json"))) {
+                throw new Error(`Workflow run "${id}" already exists.`);
+            }
+            const scriptPath = path.join(dir, "script.ts");
+            fs.writeFileSync(scriptPath, opts.script, "utf8");
+            const meta = {
+                id,
+                name: opts.name,
+                status: "awaiting_confirmation",
+                createdAt: new Date().toISOString(),
+                workspace: opts.workspace ?? this.workspace,
+                workspaceFingerprint: world.gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
+                scriptPath,
+                maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
+                maxTokens: opts.maxTokens,
+                model: opts.model,
+                sandbox: opts.sandbox ?? "workspace-write",
+                scriptDigest: sha256(opts.script),
+                worldCommands: opts.worldCommands,
+                args: opts.args ?? {},
+                savedWorkflow: opts.savedWorkflow,
+            };
+            run = new WfRun({ dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
+            run.saveMeta();
+            this.runs.set(id, run);
+        }
+        finally {
+            release?.();
+        }
         if (opts.autoStart)
             run.withOwnership(() => { void run.startExecution(); });
         return run;

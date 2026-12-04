@@ -284,6 +284,30 @@ with `world.run` disabled, up to four agents simultaneously per run and the
 engine's 100,000-token budget. Keep the pinned workflows and their input data
 under the worker operator's control.
 
+## Schedule a saved workflow
+
+Call `workflow_schedule_saved` with a saved definition's scope, id, revision,
+project workspace, and any arguments. Specify the first eligible time in UTC
+with `start_at` and the interval in minutes with `every_minutes`. Review the
+preview, then repeat the exact call with its `confirmation` after approval.
+The schedule retains that source revision and validated arguments. Scheduled
+runs use the read-only Codex sandbox, deny `world.run`, and have one worker and
+a default budget of 10,000 tracked tokens per run.
+
+```bash
+node dist/index.js schedule list
+node dist/index.js schedule tick
+node dist/index.js schedule disable <schedule-id>
+```
+
+A system scheduler can invoke `schedule tick` with the same `CODEX_HOME` and
+`CODEX_WF_DATA_DIR` as the MCP server. A late tick processes one due occurrence
+and advances to the next future boundary. Active runs defer overlapping
+occurrences of the same schedule. If a scheduled run asks a question, the tick
+stops it and records the question in the run journal. Resume that run with
+`workflow_resume` to continue interactively. Runs parked at holes can be filled
+through the usual workflow tools.
+
 ### Runtime settings
 
 Set `CODEX_WF_MODE` to `explicit` (default), `off`, or `auto` before
