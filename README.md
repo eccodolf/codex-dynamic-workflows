@@ -242,6 +242,48 @@ The share's filesystem permissions govern access. Each publication uses a new
 folder. If the publisher is interrupted, consumers should use folders only
 after `bundle/manifest.json` appears.
 
+### Run a saved workflow on an SSH worker
+
+The worker exposes one OpenSSH subsystem named `codex-dynamic-workflows`.
+Configure it to launch `node /absolute/plugin/dist/index.js remote-worker`
+under a dedicated account. In that account's launcher, set
+`CODEX_WF_REMOTE_CONFIG` to an absolute, operator-controlled JSON file and
+`CODEX_WF_DATA_DIR` to private, persistent worker storage. Limit subsystem
+access to people allowed to run every job and read its results. The plugin
+uses your existing SSH configuration and requires a known host key.
+
+```json
+{
+  "version": 1,
+  "jobs": {
+    "review": {
+      "workspace": "/srv/workflows/project",
+      "workflow": "review-changes",
+      "scriptDigest": "<sha256 of the UTF-8 script string in the saved definition>"
+    }
+  }
+}
+```
+
+```bash
+node dist/index.js remote prepare build-host review
+node dist/index.js remote run build-host review --request-id <lowercase-uuid> --confirmation <digest>
+node dist/index.js remote status build-host review --request-id <same-uuid>
+```
+
+Use the same `--args '{"key":"value"}'` with prepare and run for workflows with
+inputs. Approval covers the remote workspace identity, saved ID and revision,
+source digest, normalized arguments and execution limits. Use a new UUID for
+each intended run. Keep the original UUID if the connection drops. The worker
+reports the recorded status even after the checkout is archived, provided the
+job and worker storage are retained. It reports `reserved` if it stopped before
+recording a run ID. It holds the foreground request for up to 15 minutes. Interactive questions
+stop the run and holes remain available through local worker tools. Results
+above 64 KiB stay in worker history. Remote runs use read-only Codex sessions
+with `world.run` disabled, up to four agents simultaneously per run and the
+engine's 100,000-token budget. Keep the pinned workflows and their input data
+under the worker operator's control.
+
 ### Runtime settings
 
 Set `CODEX_WF_MODE` to `explicit` (default), `off`, or `auto` before
