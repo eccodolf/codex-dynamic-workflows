@@ -1,3 +1,4 @@
+import type { CodexRuntime } from "./launcher.js";
 import type { ChartSpec, ChartOptions } from "./dashboards.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -23,6 +24,7 @@ export type JournalEntry =
   | { k: "hole_filled"; id: string; name: string }
   | { k: "question"; id: string; agent: string; question: string; evidence?: string; key?: string }
   | { k: "question_answer"; id: string; answer: string }
+  | { k: "runtime"; runtime: CodexRuntime }
   | { k: "warning"; message: string }
   | { k: "status"; status: string; detail?: string };
 

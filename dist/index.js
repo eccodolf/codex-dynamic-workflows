@@ -2992,7 +2992,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve4.call(this, root, ref);
+      let _sch = resolve5.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a4 = root.localRefs) === null || _a4 === void 0 ? void 0 : _a4[ref];
         const { schemaId } = this.opts;
@@ -3019,7 +3019,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve4(root, ref) {
+    function resolve5(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3270,8 +3270,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path10) {
-      let input = path10;
+    function removeDotSegments(path11) {
+      let input = path11;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3345,11 +3345,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path10) {
-      if (path10 === "" || path10[0] === "/") {
-        return removeDotSegments(path10);
+    function removeDotSegmentsRelative(path11) {
+      if (path11 === "" || path11[0] === "/") {
+        return removeDotSegments(path11);
       }
-      const segments = path10.split("/");
+      const segments = path11.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3712,8 +3712,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
+        const path11 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path11 && path11 !== "/" ? path11 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -3883,7 +3883,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve4(baseURI, relativeURI, options) {
+    function resolve5(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -3919,50 +3919,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative2, options, skipNormalization) {
+    function resolveComponent(base, relative3, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative2 = parse3(serialize(relative2, options), options);
+        relative3 = parse3(serialize(relative3, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative2.scheme) {
-        target.scheme = relative2.scheme;
-        target.userinfo = relative2.userinfo;
-        target.host = relative2.host;
-        target.port = relative2.port;
-        target.path = removeDotSegments(relative2.path || "");
-        target.query = relative2.query;
+      if (!options.tolerant && relative3.scheme) {
+        target.scheme = relative3.scheme;
+        target.userinfo = relative3.userinfo;
+        target.host = relative3.host;
+        target.port = relative3.port;
+        target.path = removeDotSegments(relative3.path || "");
+        target.query = relative3.query;
       } else {
-        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
-          target.userinfo = relative2.userinfo;
-          target.host = relative2.host;
-          target.port = relative2.port;
-          target.path = removeDotSegments(relative2.path || "");
-          target.query = relative2.query;
+        if (relative3.userinfo !== void 0 || relative3.host !== void 0 || relative3.port !== void 0) {
+          target.userinfo = relative3.userinfo;
+          target.host = relative3.host;
+          target.port = relative3.port;
+          target.path = removeDotSegments(relative3.path || "");
+          target.query = relative3.query;
         } else {
-          if (!relative2.path) {
+          if (!relative3.path) {
             target.path = base.path;
-            if (relative2.query !== void 0) {
-              target.query = relative2.query;
+            if (relative3.query !== void 0) {
+              target.query = relative3.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative2.path[0] === "/") {
-              target.path = removeDotSegments(relative2.path);
+            if (relative3.path[0] === "/") {
+              target.path = removeDotSegments(relative3.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative2.path;
+                target.path = "/" + relative3.path;
               } else if (!base.path) {
-                target.path = relative2.path;
+                target.path = relative3.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative3.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative2.query;
+            target.query = relative3.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3970,7 +3970,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative2.fragment;
+      target.fragment = relative3.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4274,7 +4274,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve4,
+      resolve: resolve5,
       resolveComponent,
       equal,
       serialize,
@@ -7250,12 +7250,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs9, exportName) {
+    function addFormats(ajv, list, fs10, exportName) {
       var _a4;
       var _b;
       (_a4 = (_b = ajv.opts.code).formats) !== null && _a4 !== void 0 ? _a4 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs9[f]);
+        ajv.addFormat(f, fs10[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7409,16 +7409,16 @@ var require_util2 = __commonJS({
     }
     exports.urlGenerate = urlGenerate;
     function normalize(aPath) {
-      var path10 = aPath;
+      var path11 = aPath;
       var url = urlParse(aPath);
       if (url) {
         if (!url.path) {
           return aPath;
         }
-        path10 = url.path;
+        path11 = url.path;
       }
-      var isAbsolute2 = exports.isAbsolute(path10);
-      var parts = path10.split(/\/+/);
+      var isAbsolute3 = exports.isAbsolute(path11);
+      var parts = path11.split(/\/+/);
       for (var part, up = 0, i = parts.length - 1; i >= 0; i--) {
         part = parts[i];
         if (part === ".") {
@@ -7435,18 +7435,18 @@ var require_util2 = __commonJS({
           }
         }
       }
-      path10 = parts.join("/");
-      if (path10 === "") {
-        path10 = isAbsolute2 ? "/" : ".";
+      path11 = parts.join("/");
+      if (path11 === "") {
+        path11 = isAbsolute3 ? "/" : ".";
       }
       if (url) {
-        url.path = path10;
+        url.path = path11;
         return urlGenerate(url);
       }
-      return path10;
+      return path11;
     }
     exports.normalize = normalize;
-    function join8(aRoot, aPath) {
+    function join9(aRoot, aPath) {
       if (aRoot === "") {
         aRoot = ".";
       }
@@ -7478,11 +7478,11 @@ var require_util2 = __commonJS({
       }
       return joined;
     }
-    exports.join = join8;
+    exports.join = join9;
     exports.isAbsolute = function(aPath) {
       return aPath.charAt(0) === "/" || urlRegexp.test(aPath);
     };
-    function relative2(aRoot, aPath) {
+    function relative3(aRoot, aPath) {
       if (aRoot === "") {
         aRoot = ".";
       }
@@ -7501,7 +7501,7 @@ var require_util2 = __commonJS({
       }
       return Array(level + 1).join("../") + aPath.substr(aRoot.length + 1);
     }
-    exports.relative = relative2;
+    exports.relative = relative3;
     var supportsNullProto = (function() {
       var obj = /* @__PURE__ */ Object.create(null);
       return !("__proto__" in obj);
@@ -7651,7 +7651,7 @@ var require_util2 = __commonJS({
             parsed.path = parsed.path.substring(0, index + 1);
           }
         }
-        sourceURL = join8(urlGenerate(parsed), sourceURL);
+        sourceURL = join9(urlGenerate(parsed), sourceURL);
       }
       return normalize(sourceURL);
     }
@@ -9063,12 +9063,12 @@ var require_buffer_from = __commonJS({
 var require_source_map_support = __commonJS({
   "../../../../node_modules/source-map-support/source-map-support.js"(exports, module) {
     var SourceMapConsumer = require_source_map().SourceMapConsumer;
-    var path10 = __require("path");
-    var fs9;
+    var path11 = __require("path");
+    var fs10;
     try {
-      fs9 = __require("fs");
-      if (!fs9.existsSync || !fs9.readFileSync) {
-        fs9 = null;
+      fs10 = __require("fs");
+      if (!fs10.existsSync || !fs10.readFileSync) {
+        fs10 = null;
       }
     } catch (err) {
     }
@@ -9124,26 +9124,26 @@ var require_source_map_support = __commonJS({
       };
     }
     var retrieveFile = handlerExec(retrieveFileHandlers);
-    retrieveFileHandlers.push(function(path11) {
-      path11 = path11.trim();
-      if (/^file:/.test(path11)) {
-        path11 = path11.replace(/file:\/\/\/(\w:)?/, function(protocol, drive) {
+    retrieveFileHandlers.push(function(path12) {
+      path12 = path12.trim();
+      if (/^file:/.test(path12)) {
+        path12 = path12.replace(/file:\/\/\/(\w:)?/, function(protocol, drive) {
           return drive ? "" : (
             // file:///C:/dir/file -> C:/dir/file
             "/"
           );
         });
       }
-      if (path11 in fileContentsCache) {
-        return fileContentsCache[path11];
+      if (path12 in fileContentsCache) {
+        return fileContentsCache[path12];
       }
       var contents = "";
       try {
-        if (!fs9) {
+        if (!fs10) {
           var xhr = new XMLHttpRequest();
           xhr.open(
             "GET",
-            path11,
+            path12,
             /** async */
             false
           );
@@ -9151,24 +9151,24 @@ var require_source_map_support = __commonJS({
           if (xhr.readyState === 4 && xhr.status === 200) {
             contents = xhr.responseText;
           }
-        } else if (fs9.existsSync(path11)) {
-          contents = fs9.readFileSync(path11, "utf8");
+        } else if (fs10.existsSync(path12)) {
+          contents = fs10.readFileSync(path12, "utf8");
         }
       } catch (er) {
       }
-      return fileContentsCache[path11] = contents;
+      return fileContentsCache[path12] = contents;
     });
     function supportRelativeURL(file, url) {
       if (!file) return url;
-      var dir = path10.dirname(file);
+      var dir = path11.dirname(file);
       var match2 = /^\w+:\/\/[^\/]*/.exec(dir);
       var protocol = match2 ? match2[0] : "";
       var startPath = dir.slice(protocol.length);
       if (protocol && /^\/\w\:/.test(startPath)) {
         protocol += "/";
-        return protocol + path10.resolve(dir.slice(protocol.length), url).replace(/\\/g, "/");
+        return protocol + path11.resolve(dir.slice(protocol.length), url).replace(/\\/g, "/");
       }
-      return protocol + path10.resolve(dir.slice(protocol.length), url);
+      return protocol + path11.resolve(dir.slice(protocol.length), url);
     }
     function retrieveSourceMapURL(source) {
       var fileData;
@@ -9416,9 +9416,9 @@ var require_source_map_support = __commonJS({
         var line = +match2[2];
         var column = +match2[3];
         var contents = fileContentsCache[source];
-        if (!contents && fs9 && fs9.existsSync(source)) {
+        if (!contents && fs10 && fs10.existsSync(source)) {
           try {
-            contents = fs9.readFileSync(source, "utf8");
+            contents = fs10.readFileSync(source, "utf8");
           } catch (er) {
             contents = "";
           }
@@ -13185,10 +13185,10 @@ var require_typescript = __commonJS({
       function and(f, g) {
         return (arg) => f(arg) && g(arg);
       }
-      function or(...fs9) {
+      function or(...fs10) {
         return (...args) => {
           let lastResult;
-          for (const f of fs9) {
+          for (const f of fs10) {
             lastResult = f(...args);
             if (lastResult) {
               return lastResult;
@@ -14763,7 +14763,7 @@ ${lanes.join("\n")}
       var tracing;
       var tracingEnabled;
       ((tracingEnabled2) => {
-        let fs9;
+        let fs10;
         let traceCount = 0;
         let traceFd = 0;
         let mode;
@@ -14772,9 +14772,9 @@ ${lanes.join("\n")}
         const legend = [];
         function startTracing2(tracingMode, traceDir, configFilePath) {
           Debug.assert(!tracing, "Tracing already started");
-          if (fs9 === void 0) {
+          if (fs10 === void 0) {
             try {
-              fs9 = __require("fs");
+              fs10 = __require("fs");
             } catch (e) {
               throw new Error(`tracing requires having fs
 (original error: ${e.message || e})`);
@@ -14785,8 +14785,8 @@ ${lanes.join("\n")}
           if (legendPath === void 0) {
             legendPath = combinePaths(traceDir, "legend.json");
           }
-          if (!fs9.existsSync(traceDir)) {
-            fs9.mkdirSync(traceDir, { recursive: true });
+          if (!fs10.existsSync(traceDir)) {
+            fs10.mkdirSync(traceDir, { recursive: true });
           }
           const countPart = mode === "build" ? `.${process.pid}-${++traceCount}` : mode === "server" ? `.${process.pid}` : ``;
           const tracePath = combinePaths(traceDir, `trace${countPart}.json`);
@@ -14796,10 +14796,10 @@ ${lanes.join("\n")}
             tracePath,
             typesPath
           });
-          traceFd = fs9.openSync(tracePath, "w");
+          traceFd = fs10.openSync(tracePath, "w");
           tracing = tracingEnabled2;
           const meta2 = { cat: "__metadata", ph: "M", ts: 1e3 * timestamp(), pid: 1, tid: 1 };
-          fs9.writeSync(
+          fs10.writeSync(
             traceFd,
             "[\n" + [{ name: "process_name", args: { name: "tsc" }, ...meta2 }, { name: "thread_name", args: { name: "Main" }, ...meta2 }, { name: "TracingStartedInBrowser", ...meta2, cat: "disabled-by-default-devtools.timeline" }].map((v) => JSON.stringify(v)).join(",\n")
           );
@@ -14808,10 +14808,10 @@ ${lanes.join("\n")}
         function stopTracing() {
           Debug.assert(tracing, "Tracing is not in progress");
           Debug.assert(!!typeCatalog.length === (mode !== "server"));
-          fs9.writeSync(traceFd, `
+          fs10.writeSync(traceFd, `
 ]
 `);
-          fs9.closeSync(traceFd);
+          fs10.closeSync(traceFd);
           tracing = void 0;
           if (typeCatalog.length) {
             dumpTypes(typeCatalog);
@@ -14883,11 +14883,11 @@ ${lanes.join("\n")}
         function writeEvent(eventType, phase, name, args, extras, time3 = 1e3 * timestamp()) {
           if (mode === "server" && phase === "checkTypes") return;
           mark("beginTracing");
-          fs9.writeSync(traceFd, `,
+          fs10.writeSync(traceFd, `,
 {"pid":1,"tid":1,"ph":"${eventType}","cat":"${phase}","ts":${time3},"name":"${name}"`);
-          if (extras) fs9.writeSync(traceFd, `,${extras}`);
-          if (args) fs9.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
-          fs9.writeSync(traceFd, `}`);
+          if (extras) fs10.writeSync(traceFd, `,${extras}`);
+          if (args) fs10.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
+          fs10.writeSync(traceFd, `}`);
           mark("endTracing");
           measure("Tracing", "beginTracing", "endTracing");
         }
@@ -14909,9 +14909,9 @@ ${lanes.join("\n")}
           var _a4, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
           mark("beginDumpTypes");
           const typesPath = legend[legend.length - 1].typesPath;
-          const typesFd = fs9.openSync(typesPath, "w");
+          const typesFd = fs10.openSync(typesPath, "w");
           const recursionIdentityMap = /* @__PURE__ */ new Map();
-          fs9.writeSync(typesFd, "[");
+          fs10.writeSync(typesFd, "[");
           const numTypes = types2.length;
           for (let i = 0; i < numTypes; i++) {
             const type = types2[i];
@@ -15007,13 +15007,13 @@ ${lanes.join("\n")}
               flags: Debug.formatTypeFlags(type.flags).split("|"),
               display
             };
-            fs9.writeSync(typesFd, JSON.stringify(descriptor));
+            fs10.writeSync(typesFd, JSON.stringify(descriptor));
             if (i < numTypes - 1) {
-              fs9.writeSync(typesFd, ",\n");
+              fs10.writeSync(typesFd, ",\n");
             }
           }
-          fs9.writeSync(typesFd, "]\n");
-          fs9.closeSync(typesFd);
+          fs10.writeSync(typesFd, "]\n");
+          fs10.closeSync(typesFd);
           mark("endDumpTypes");
           measure("Dump types", "beginDumpTypes", "endDumpTypes");
         }
@@ -15021,7 +15021,7 @@ ${lanes.join("\n")}
           if (!legendPath) {
             return;
           }
-          fs9.writeFileSync(legendPath, JSON.stringify(legend));
+          fs10.writeFileSync(legendPath, JSON.stringify(legend));
         }
         tracingEnabled2.dumpLegend = dumpLegend;
       })(tracingEnabled || (tracingEnabled = {}));
@@ -17403,17 +17403,17 @@ ${lanes.join("\n")}
       }
       function createSingleWatcherPerName(cache, useCaseSensitiveFileNames2, name, callback, createWatcher) {
         const toCanonicalFileName = createGetCanonicalFileName(useCaseSensitiveFileNames2);
-        const path10 = toCanonicalFileName(name);
-        const existing = cache.get(path10);
+        const path11 = toCanonicalFileName(name);
+        const existing = cache.get(path11);
         if (existing) {
           existing.callbacks.push(callback);
         } else {
-          cache.set(path10, {
+          cache.set(path11, {
             watcher: createWatcher(
               // Cant infer types correctly so lets satisfy checker
               (param1, param2, param3) => {
                 var _a4;
-                return (_a4 = cache.get(path10)) == null ? void 0 : _a4.callbacks.slice().forEach((cb) => cb(param1, param2, param3));
+                return (_a4 = cache.get(path11)) == null ? void 0 : _a4.callbacks.slice().forEach((cb) => cb(param1, param2, param3));
               }
             ),
             callbacks: [callback]
@@ -17421,10 +17421,10 @@ ${lanes.join("\n")}
         }
         return {
           close: () => {
-            const watcher = cache.get(path10);
+            const watcher = cache.get(path11);
             if (!watcher) return;
             if (!orderedRemoveItem(watcher.callbacks, callback) || watcher.callbacks.length) return;
-            cache.delete(path10);
+            cache.delete(path11);
             closeFileWatcherOf(watcher);
           }
         };
@@ -17676,13 +17676,13 @@ ${lanes.join("\n")}
             (newChildWatches || (newChildWatches = [])).push(childWatcher);
           }
         }
-        function isIgnoredPath(path10, options) {
-          return some(ignoredPaths, (searchPath) => isInPath(path10, searchPath)) || isIgnoredByWatchOptions(path10, options, useCaseSensitiveFileNames2, getCurrentDirectory);
+        function isIgnoredPath(path11, options) {
+          return some(ignoredPaths, (searchPath) => isInPath(path11, searchPath)) || isIgnoredByWatchOptions(path11, options, useCaseSensitiveFileNames2, getCurrentDirectory);
         }
-        function isInPath(path10, searchPath) {
-          if (path10.includes(searchPath)) return true;
+        function isInPath(path11, searchPath) {
+          if (path11.includes(searchPath)) return true;
           if (useCaseSensitiveFileNames2) return false;
-          return toCanonicalFilePath(path10).includes(searchPath);
+          return toCanonicalFilePath(path11).includes(searchPath);
         }
       }
       var FileSystemEntryKind = /* @__PURE__ */ ((FileSystemEntryKind2) => {
@@ -18060,8 +18060,8 @@ ${lanes.join("\n")}
       }
       function patchWriteFileEnsuringDirectory(sys2) {
         const originalWriteFile = sys2.writeFile;
-        sys2.writeFile = (path10, data, writeBom) => writeFileEnsuringDirectories(
-          path10,
+        sys2.writeFile = (path11, data, writeBom) => writeFileEnsuringDirectories(
+          path11,
           data,
           !!writeBom,
           (path22, data2, writeByteOrderMark) => originalWriteFile.call(sys2, path22, data2, writeByteOrderMark),
@@ -18105,7 +18105,7 @@ ${lanes.join("\n")}
             // Node 4.0 `fs.watch` function supports the "recursive" option on both OSX and Windows
             // (ref: https://github.com/nodejs/node/pull/2649 and https://github.com/Microsoft/TypeScript/issues/4643)
             fsSupportsRecursiveFsWatch,
-            getAccessibleSortedChildDirectories: (path10) => getAccessibleFileSystemEntries(path10).directories,
+            getAccessibleSortedChildDirectories: (path11) => getAccessibleFileSystemEntries(path11).directories,
             realpath,
             tscWatchFile: process.env.TSC_WATCHFILE,
             useNonPollingWatchers: !!process.env.TSC_NONPOLLING_WATCHER,
@@ -18132,7 +18132,7 @@ ${lanes.join("\n")}
             watchFile: watchFile2,
             watchDirectory,
             preferNonRecursiveWatch: !fsSupportsRecursiveFsWatch,
-            resolvePath: (path10) => _path.resolve(path10),
+            resolvePath: (path11) => _path.resolve(path11),
             fileExists,
             directoryExists,
             getAccessibleFileSystemEntries,
@@ -18167,8 +18167,8 @@ ${lanes.join("\n")}
               }
               return process.memoryUsage().heapUsed;
             },
-            getFileSize(path10) {
-              const stat = statSync2(path10);
+            getFileSize(path11) {
+              const stat = statSync2(path11);
               if (stat == null ? void 0 : stat.isFile()) {
                 return stat.size;
               }
@@ -18212,14 +18212,14 @@ ${lanes.join("\n")}
             }
           };
           return nodeSystem;
-          function statSync2(path10) {
+          function statSync2(path11) {
             try {
-              return _fs.statSync(path10, statSyncOptions);
+              return _fs.statSync(path11, statSyncOptions);
             } catch {
               return void 0;
             }
           }
-          function enableCPUProfiler(path10, cb) {
+          function enableCPUProfiler(path11, cb) {
             if (activeSession) {
               cb();
               return false;
@@ -18234,7 +18234,7 @@ ${lanes.join("\n")}
             session.post("Profiler.enable", () => {
               session.post("Profiler.start", () => {
                 activeSession = session;
-                profilePath = path10;
+                profilePath = path11;
                 cb();
               });
             });
@@ -18378,9 +18378,9 @@ ${lanes.join("\n")}
               }
             }
           }
-          function getAccessibleFileSystemEntries(path10) {
+          function getAccessibleFileSystemEntries(path11) {
             try {
-              const entries = _fs.readdirSync(path10 || ".", { withFileTypes: true });
+              const entries = _fs.readdirSync(path11 || ".", { withFileTypes: true });
               const files = [];
               const directories = [];
               for (const dirent of entries) {
@@ -18390,7 +18390,7 @@ ${lanes.join("\n")}
                 }
                 let stat;
                 if (typeof dirent === "string" || dirent.isSymbolicLink()) {
-                  const name = combinePaths(path10, entry);
+                  const name = combinePaths(path11, entry);
                   stat = statSync2(name);
                   if (!stat) {
                     continue;
@@ -18411,11 +18411,11 @@ ${lanes.join("\n")}
               return emptyFileSystemEntries;
             }
           }
-          function readDirectory(path10, extensions, excludes, includes, depth) {
-            return matchFiles(path10, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
+          function readDirectory(path11, extensions, excludes, includes, depth) {
+            return matchFiles(path11, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
           }
-          function fileSystemEntryExists(path10, entryKind) {
-            const stat = statSync2(path10);
+          function fileSystemEntryExists(path11, entryKind) {
+            const stat = statSync2(path11);
             if (!stat) {
               return false;
             }
@@ -18428,47 +18428,47 @@ ${lanes.join("\n")}
                 return false;
             }
           }
-          function fileExists(path10) {
+          function fileExists(path11) {
             return fileSystemEntryExists(
-              path10,
+              path11,
               0
               /* File */
             );
           }
-          function directoryExists(path10) {
+          function directoryExists(path11) {
             return fileSystemEntryExists(
-              path10,
+              path11,
               1
               /* Directory */
             );
           }
-          function getDirectories(path10) {
-            return getAccessibleFileSystemEntries(path10).directories.slice();
+          function getDirectories(path11) {
+            return getAccessibleFileSystemEntries(path11).directories.slice();
           }
-          function fsRealPathHandlingLongPath(path10) {
-            return path10.length < 260 ? _fs.realpathSync.native(path10) : _fs.realpathSync(path10);
+          function fsRealPathHandlingLongPath(path11) {
+            return path11.length < 260 ? _fs.realpathSync.native(path11) : _fs.realpathSync(path11);
           }
-          function realpath(path10) {
+          function realpath(path11) {
             try {
-              return fsRealpath(path10);
+              return fsRealpath(path11);
             } catch {
-              return path10;
+              return path11;
             }
           }
-          function getModifiedTime3(path10) {
+          function getModifiedTime3(path11) {
             var _a4;
-            return (_a4 = statSync2(path10)) == null ? void 0 : _a4.mtime;
+            return (_a4 = statSync2(path11)) == null ? void 0 : _a4.mtime;
           }
-          function setModifiedTime(path10, time3) {
+          function setModifiedTime(path11, time3) {
             try {
-              _fs.utimesSync(path10, time3, time3);
+              _fs.utimesSync(path11, time3, time3);
             } catch {
               return;
             }
           }
-          function deleteFile(path10) {
+          function deleteFile(path11) {
             try {
-              return _fs.unlinkSync(path10);
+              return _fs.unlinkSync(path11);
             } catch {
               return;
             }
@@ -18508,41 +18508,41 @@ ${lanes.join("\n")}
       function isAnyDirectorySeparator(charCode) {
         return charCode === 47 || charCode === 92;
       }
-      function isUrl(path10) {
-        return getEncodedRootLength(path10) < 0;
+      function isUrl(path11) {
+        return getEncodedRootLength(path11) < 0;
       }
-      function isRootedDiskPath(path10) {
-        return getEncodedRootLength(path10) > 0;
+      function isRootedDiskPath(path11) {
+        return getEncodedRootLength(path11) > 0;
       }
-      function isDiskPathRoot(path10) {
-        const rootLength = getEncodedRootLength(path10);
-        return rootLength > 0 && rootLength === path10.length;
+      function isDiskPathRoot(path11) {
+        const rootLength = getEncodedRootLength(path11);
+        return rootLength > 0 && rootLength === path11.length;
       }
-      function pathIsAbsolute(path10) {
-        return getEncodedRootLength(path10) !== 0;
+      function pathIsAbsolute(path11) {
+        return getEncodedRootLength(path11) !== 0;
       }
-      function pathIsRelative(path10) {
-        return /^\.\.?(?:$|[\\/])/.test(path10);
+      function pathIsRelative(path11) {
+        return /^\.\.?(?:$|[\\/])/.test(path11);
       }
-      function pathIsBareSpecifier(path10) {
-        return !pathIsAbsolute(path10) && !pathIsRelative(path10);
+      function pathIsBareSpecifier(path11) {
+        return !pathIsAbsolute(path11) && !pathIsRelative(path11);
       }
       function hasExtension(fileName) {
         return getBaseFileName(fileName).includes(".");
       }
-      function fileExtensionIs(path10, extension) {
-        return path10.length > extension.length && endsWith(path10, extension);
+      function fileExtensionIs(path11, extension) {
+        return path11.length > extension.length && endsWith(path11, extension);
       }
-      function fileExtensionIsOneOf(path10, extensions) {
+      function fileExtensionIsOneOf(path11, extensions) {
         for (const extension of extensions) {
-          if (fileExtensionIs(path10, extension)) {
+          if (fileExtensionIs(path11, extension)) {
             return true;
           }
         }
         return false;
       }
-      function hasTrailingDirectorySeparator(path10) {
-        return path10.length > 0 && isAnyDirectorySeparator(path10.charCodeAt(path10.length - 1));
+      function hasTrailingDirectorySeparator(path11) {
+        return path11.length > 0 && isAnyDirectorySeparator(path11.charCodeAt(path11.length - 1));
       }
       function isVolumeCharacter(charCode) {
         return charCode >= 97 && charCode <= 122 || charCode >= 65 && charCode <= 90;
@@ -18556,111 +18556,111 @@ ${lanes.join("\n")}
         }
         return -1;
       }
-      function getEncodedRootLength(path10) {
-        if (!path10) return 0;
-        const ch0 = path10.charCodeAt(0);
+      function getEncodedRootLength(path11) {
+        if (!path11) return 0;
+        const ch0 = path11.charCodeAt(0);
         if (ch0 === 47 || ch0 === 92) {
-          if (path10.charCodeAt(1) !== ch0) return 1;
-          const p1 = path10.indexOf(ch0 === 47 ? directorySeparator : altDirectorySeparator, 2);
-          if (p1 < 0) return path10.length;
+          if (path11.charCodeAt(1) !== ch0) return 1;
+          const p1 = path11.indexOf(ch0 === 47 ? directorySeparator : altDirectorySeparator, 2);
+          if (p1 < 0) return path11.length;
           return p1 + 1;
         }
-        if (isVolumeCharacter(ch0) && path10.charCodeAt(1) === 58) {
-          const ch2 = path10.charCodeAt(2);
+        if (isVolumeCharacter(ch0) && path11.charCodeAt(1) === 58) {
+          const ch2 = path11.charCodeAt(2);
           if (ch2 === 47 || ch2 === 92) return 3;
-          if (path10.length === 2) return 2;
+          if (path11.length === 2) return 2;
         }
-        const schemeEnd = path10.indexOf(urlSchemeSeparator);
+        const schemeEnd = path11.indexOf(urlSchemeSeparator);
         if (schemeEnd !== -1) {
           const authorityStart = schemeEnd + urlSchemeSeparator.length;
-          const authorityEnd = path10.indexOf(directorySeparator, authorityStart);
+          const authorityEnd = path11.indexOf(directorySeparator, authorityStart);
           if (authorityEnd !== -1) {
-            const scheme = path10.slice(0, schemeEnd);
-            const authority = path10.slice(authorityStart, authorityEnd);
-            if (scheme === "file" && (authority === "" || authority === "localhost") && isVolumeCharacter(path10.charCodeAt(authorityEnd + 1))) {
-              const volumeSeparatorEnd = getFileUrlVolumeSeparatorEnd(path10, authorityEnd + 2);
+            const scheme = path11.slice(0, schemeEnd);
+            const authority = path11.slice(authorityStart, authorityEnd);
+            if (scheme === "file" && (authority === "" || authority === "localhost") && isVolumeCharacter(path11.charCodeAt(authorityEnd + 1))) {
+              const volumeSeparatorEnd = getFileUrlVolumeSeparatorEnd(path11, authorityEnd + 2);
               if (volumeSeparatorEnd !== -1) {
-                if (path10.charCodeAt(volumeSeparatorEnd) === 47) {
+                if (path11.charCodeAt(volumeSeparatorEnd) === 47) {
                   return ~(volumeSeparatorEnd + 1);
                 }
-                if (volumeSeparatorEnd === path10.length) {
+                if (volumeSeparatorEnd === path11.length) {
                   return ~volumeSeparatorEnd;
                 }
               }
             }
             return ~(authorityEnd + 1);
           }
-          return ~path10.length;
+          return ~path11.length;
         }
         return 0;
       }
-      function getRootLength(path10) {
-        const rootLength = getEncodedRootLength(path10);
+      function getRootLength(path11) {
+        const rootLength = getEncodedRootLength(path11);
         return rootLength < 0 ? ~rootLength : rootLength;
       }
-      function getDirectoryPath(path10) {
-        path10 = normalizeSlashes(path10);
-        const rootLength = getRootLength(path10);
-        if (rootLength === path10.length) return path10;
-        path10 = removeTrailingDirectorySeparator(path10);
-        return path10.slice(0, Math.max(rootLength, path10.lastIndexOf(directorySeparator)));
+      function getDirectoryPath(path11) {
+        path11 = normalizeSlashes(path11);
+        const rootLength = getRootLength(path11);
+        if (rootLength === path11.length) return path11;
+        path11 = removeTrailingDirectorySeparator(path11);
+        return path11.slice(0, Math.max(rootLength, path11.lastIndexOf(directorySeparator)));
       }
-      function getBaseFileName(path10, extensions, ignoreCase) {
-        path10 = normalizeSlashes(path10);
-        const rootLength = getRootLength(path10);
-        if (rootLength === path10.length) return "";
-        path10 = removeTrailingDirectorySeparator(path10);
-        const name = path10.slice(Math.max(getRootLength(path10), path10.lastIndexOf(directorySeparator) + 1));
+      function getBaseFileName(path11, extensions, ignoreCase) {
+        path11 = normalizeSlashes(path11);
+        const rootLength = getRootLength(path11);
+        if (rootLength === path11.length) return "";
+        path11 = removeTrailingDirectorySeparator(path11);
+        const name = path11.slice(Math.max(getRootLength(path11), path11.lastIndexOf(directorySeparator) + 1));
         const extension = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(name, extensions, ignoreCase) : void 0;
         return extension ? name.slice(0, name.length - extension.length) : name;
       }
-      function tryGetExtensionFromPath(path10, extension, stringEqualityComparer) {
+      function tryGetExtensionFromPath(path11, extension, stringEqualityComparer) {
         if (!startsWith(extension, ".")) extension = "." + extension;
-        if (path10.length >= extension.length && path10.charCodeAt(path10.length - extension.length) === 46) {
-          const pathExtension = path10.slice(path10.length - extension.length);
+        if (path11.length >= extension.length && path11.charCodeAt(path11.length - extension.length) === 46) {
+          const pathExtension = path11.slice(path11.length - extension.length);
           if (stringEqualityComparer(pathExtension, extension)) {
             return pathExtension;
           }
         }
       }
-      function getAnyExtensionFromPathWorker(path10, extensions, stringEqualityComparer) {
+      function getAnyExtensionFromPathWorker(path11, extensions, stringEqualityComparer) {
         if (typeof extensions === "string") {
-          return tryGetExtensionFromPath(path10, extensions, stringEqualityComparer) || "";
+          return tryGetExtensionFromPath(path11, extensions, stringEqualityComparer) || "";
         }
         for (const extension of extensions) {
-          const result = tryGetExtensionFromPath(path10, extension, stringEqualityComparer);
+          const result = tryGetExtensionFromPath(path11, extension, stringEqualityComparer);
           if (result) return result;
         }
         return "";
       }
-      function getAnyExtensionFromPath(path10, extensions, ignoreCase) {
+      function getAnyExtensionFromPath(path11, extensions, ignoreCase) {
         if (extensions) {
-          return getAnyExtensionFromPathWorker(removeTrailingDirectorySeparator(path10), extensions, ignoreCase ? equateStringsCaseInsensitive : equateStringsCaseSensitive);
+          return getAnyExtensionFromPathWorker(removeTrailingDirectorySeparator(path11), extensions, ignoreCase ? equateStringsCaseInsensitive : equateStringsCaseSensitive);
         }
-        const baseFileName = getBaseFileName(path10);
+        const baseFileName = getBaseFileName(path11);
         const extensionIndex = baseFileName.lastIndexOf(".");
         if (extensionIndex >= 0) {
           return baseFileName.substring(extensionIndex);
         }
         return "";
       }
-      function pathComponents(path10, rootLength) {
-        const root = path10.substring(0, rootLength);
-        const rest = path10.substring(rootLength).split(directorySeparator);
+      function pathComponents(path11, rootLength) {
+        const root = path11.substring(0, rootLength);
+        const rest = path11.substring(rootLength).split(directorySeparator);
         if (rest.length && !lastOrUndefined(rest)) rest.pop();
         return [root, ...rest];
       }
-      function getPathComponents(path10, currentDirectory = "") {
-        path10 = combinePaths(currentDirectory, path10);
-        return pathComponents(path10, getRootLength(path10));
+      function getPathComponents(path11, currentDirectory = "") {
+        path11 = combinePaths(currentDirectory, path11);
+        return pathComponents(path11, getRootLength(path11));
       }
       function getPathFromPathComponents(pathComponents2, length2) {
         if (pathComponents2.length === 0) return "";
         const root = pathComponents2[0] && ensureTrailingDirectorySeparator(pathComponents2[0]);
         return root + pathComponents2.slice(1, length2).join(directorySeparator);
       }
-      function normalizeSlashes(path10) {
-        return path10.includes("\\") ? path10.replace(backslashRegExp, directorySeparator) : path10;
+      function normalizeSlashes(path11) {
+        return path11.includes("\\") ? path11.replace(backslashRegExp, directorySeparator) : path11;
       }
       function reducePathComponents(components) {
         if (!some(components)) return [];
@@ -18681,39 +18681,39 @@ ${lanes.join("\n")}
         }
         return reduced;
       }
-      function combinePaths(path10, ...paths) {
-        if (path10) path10 = normalizeSlashes(path10);
+      function combinePaths(path11, ...paths) {
+        if (path11) path11 = normalizeSlashes(path11);
         for (let relativePath of paths) {
           if (!relativePath) continue;
           relativePath = normalizeSlashes(relativePath);
-          if (!path10 || getRootLength(relativePath) !== 0) {
-            path10 = relativePath;
+          if (!path11 || getRootLength(relativePath) !== 0) {
+            path11 = relativePath;
           } else {
-            path10 = ensureTrailingDirectorySeparator(path10) + relativePath;
+            path11 = ensureTrailingDirectorySeparator(path11) + relativePath;
           }
         }
-        return path10;
+        return path11;
       }
-      function resolvePath(path10, ...paths) {
-        return normalizePath(some(paths) ? combinePaths(path10, ...paths) : normalizeSlashes(path10));
+      function resolvePath(path11, ...paths) {
+        return normalizePath(some(paths) ? combinePaths(path11, ...paths) : normalizeSlashes(path11));
       }
-      function getNormalizedPathComponents(path10, currentDirectory) {
-        return reducePathComponents(getPathComponents(path10, currentDirectory));
+      function getNormalizedPathComponents(path11, currentDirectory) {
+        return reducePathComponents(getPathComponents(path11, currentDirectory));
       }
-      function getNormalizedAbsolutePath(path10, currentDirectory) {
-        let rootLength = getRootLength(path10);
+      function getNormalizedAbsolutePath(path11, currentDirectory) {
+        let rootLength = getRootLength(path11);
         if (rootLength === 0 && currentDirectory) {
-          path10 = combinePaths(currentDirectory, path10);
-          rootLength = getRootLength(path10);
+          path11 = combinePaths(currentDirectory, path11);
+          rootLength = getRootLength(path11);
         } else {
-          path10 = normalizeSlashes(path10);
+          path11 = normalizeSlashes(path11);
         }
-        const simpleNormalized = simpleNormalizePath(path10);
+        const simpleNormalized = simpleNormalizePath(path11);
         if (simpleNormalized !== void 0) {
           return simpleNormalized.length > rootLength ? removeTrailingDirectorySeparator(simpleNormalized) : simpleNormalized;
         }
-        const length2 = path10.length;
-        const root = path10.substring(0, rootLength);
+        const length2 = path11.length;
+        const root = path11.substring(0, rootLength);
         let normalized;
         let index = rootLength;
         let segmentStart = index;
@@ -18721,23 +18721,23 @@ ${lanes.join("\n")}
         let seenNonDotDotSegment = rootLength !== 0;
         while (index < length2) {
           segmentStart = index;
-          let ch = path10.charCodeAt(index);
+          let ch = path11.charCodeAt(index);
           while (ch === 47 && index + 1 < length2) {
             index++;
-            ch = path10.charCodeAt(index);
+            ch = path11.charCodeAt(index);
           }
           if (index > segmentStart) {
-            normalized ?? (normalized = path10.substring(0, segmentStart - 1));
+            normalized ?? (normalized = path11.substring(0, segmentStart - 1));
             segmentStart = index;
           }
-          let segmentEnd = path10.indexOf(directorySeparator, index + 1);
+          let segmentEnd = path11.indexOf(directorySeparator, index + 1);
           if (segmentEnd === -1) {
             segmentEnd = length2;
           }
           const segmentLength = segmentEnd - segmentStart;
-          if (segmentLength === 1 && path10.charCodeAt(index) === 46) {
-            normalized ?? (normalized = path10.substring(0, normalizedUpTo));
-          } else if (segmentLength === 2 && path10.charCodeAt(index) === 46 && path10.charCodeAt(index + 1) === 46) {
+          if (segmentLength === 1 && path11.charCodeAt(index) === 46) {
+            normalized ?? (normalized = path11.substring(0, normalizedUpTo));
+          } else if (segmentLength === 2 && path11.charCodeAt(index) === 46 && path11.charCodeAt(index + 1) === 46) {
             if (!seenNonDotDotSegment) {
               if (normalized !== void 0) {
                 normalized += normalized.length === rootLength ? ".." : "/..";
@@ -18746,9 +18746,9 @@ ${lanes.join("\n")}
               }
             } else if (normalized === void 0) {
               if (normalizedUpTo - 2 >= 0) {
-                normalized = path10.substring(0, Math.max(rootLength, path10.lastIndexOf(directorySeparator, normalizedUpTo - 2)));
+                normalized = path11.substring(0, Math.max(rootLength, path11.lastIndexOf(directorySeparator, normalizedUpTo - 2)));
               } else {
-                normalized = path10.substring(0, normalizedUpTo);
+                normalized = path11.substring(0, normalizedUpTo);
               }
             } else {
               const lastSlash = normalized.lastIndexOf(directorySeparator);
@@ -18766,36 +18766,36 @@ ${lanes.join("\n")}
               normalized += directorySeparator;
             }
             seenNonDotDotSegment = true;
-            normalized += path10.substring(segmentStart, segmentEnd);
+            normalized += path11.substring(segmentStart, segmentEnd);
           } else {
             seenNonDotDotSegment = true;
             normalizedUpTo = segmentEnd;
           }
           index = segmentEnd + 1;
         }
-        return normalized ?? (length2 > rootLength ? removeTrailingDirectorySeparator(path10) : path10);
+        return normalized ?? (length2 > rootLength ? removeTrailingDirectorySeparator(path11) : path11);
       }
-      function normalizePath(path10) {
-        path10 = normalizeSlashes(path10);
-        let normalized = simpleNormalizePath(path10);
+      function normalizePath(path11) {
+        path11 = normalizeSlashes(path11);
+        let normalized = simpleNormalizePath(path11);
         if (normalized !== void 0) {
           return normalized;
         }
-        normalized = getNormalizedAbsolutePath(path10, "");
-        return normalized && hasTrailingDirectorySeparator(path10) ? ensureTrailingDirectorySeparator(normalized) : normalized;
+        normalized = getNormalizedAbsolutePath(path11, "");
+        return normalized && hasTrailingDirectorySeparator(path11) ? ensureTrailingDirectorySeparator(normalized) : normalized;
       }
-      function simpleNormalizePath(path10) {
-        if (!relativePathSegmentRegExp.test(path10)) {
-          return path10;
+      function simpleNormalizePath(path11) {
+        if (!relativePathSegmentRegExp.test(path11)) {
+          return path11;
         }
-        let simplified = path10.replace(/\/\.\//g, "/");
+        let simplified = path11.replace(/\/\.\//g, "/");
         if (simplified.startsWith("./")) {
           simplified = simplified.slice(2);
         }
-        if (simplified !== path10) {
-          path10 = simplified;
-          if (!relativePathSegmentRegExp.test(path10)) {
-            return path10;
+        if (simplified !== path11) {
+          path11 = simplified;
+          if (!relativePathSegmentRegExp.test(path11)) {
+            return path11;
           }
         }
         return void 0;
@@ -18811,31 +18811,31 @@ ${lanes.join("\n")}
         const nonCanonicalizedPath = isRootedDiskPath(fileName) ? normalizePath(fileName) : getNormalizedAbsolutePath(fileName, basePath);
         return getCanonicalFileName(nonCanonicalizedPath);
       }
-      function removeTrailingDirectorySeparator(path10) {
-        if (hasTrailingDirectorySeparator(path10)) {
-          return path10.substr(0, path10.length - 1);
+      function removeTrailingDirectorySeparator(path11) {
+        if (hasTrailingDirectorySeparator(path11)) {
+          return path11.substr(0, path11.length - 1);
         }
-        return path10;
+        return path11;
       }
-      function ensureTrailingDirectorySeparator(path10) {
-        if (!hasTrailingDirectorySeparator(path10)) {
-          return path10 + directorySeparator;
+      function ensureTrailingDirectorySeparator(path11) {
+        if (!hasTrailingDirectorySeparator(path11)) {
+          return path11 + directorySeparator;
         }
-        return path10;
+        return path11;
       }
-      function ensurePathIsNonModuleName(path10) {
-        return !pathIsAbsolute(path10) && !pathIsRelative(path10) ? "./" + path10 : path10;
+      function ensurePathIsNonModuleName(path11) {
+        return !pathIsAbsolute(path11) && !pathIsRelative(path11) ? "./" + path11 : path11;
       }
-      function changeAnyExtension(path10, ext2, extensions, ignoreCase) {
-        const pathext = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(path10, extensions, ignoreCase) : getAnyExtensionFromPath(path10);
-        return pathext ? path10.slice(0, path10.length - pathext.length) + (startsWith(ext2, ".") ? ext2 : "." + ext2) : path10;
+      function changeAnyExtension(path11, ext2, extensions, ignoreCase) {
+        const pathext = extensions !== void 0 && ignoreCase !== void 0 ? getAnyExtensionFromPath(path11, extensions, ignoreCase) : getAnyExtensionFromPath(path11);
+        return pathext ? path11.slice(0, path11.length - pathext.length) + (startsWith(ext2, ".") ? ext2 : "." + ext2) : path11;
       }
-      function changeFullExtension(path10, newExtension) {
-        const declarationExtension = getDeclarationFileExtension(path10);
+      function changeFullExtension(path11, newExtension) {
+        const declarationExtension = getDeclarationFileExtension(path11);
         if (declarationExtension) {
-          return path10.slice(0, path10.length - declarationExtension.length) + (startsWith(newExtension, ".") ? newExtension : "." + newExtension);
+          return path11.slice(0, path11.length - declarationExtension.length) + (startsWith(newExtension, ".") ? newExtension : "." + newExtension);
         }
-        return changeAnyExtension(path10, newExtension);
+        return changeAnyExtension(path11, newExtension);
       }
       var relativePathSegmentRegExp = /\/\/|(?:^|\/)\.\.?(?:$|\/)/;
       function comparePathsWorker(a, b, componentComparer) {
@@ -18921,11 +18921,11 @@ ${lanes.join("\n")}
           return toComponents;
         }
         const components = toComponents.slice(start);
-        const relative2 = [];
+        const relative3 = [];
         for (; start < fromComponents.length; start++) {
-          relative2.push("..");
+          relative3.push("..");
         }
-        return ["", ...relative2, ...components];
+        return ["", ...relative3, ...components];
       }
       function getRelativePathFromDirectory(fromDirectory, to, getCanonicalFileNameOrIgnoreCase) {
         Debug.assert(getRootLength(fromDirectory) > 0 === getRootLength(to) > 0, "Paths must either both be absolute or both be relative");
@@ -30288,8 +30288,8 @@ ${lanes.join("\n")}
       function getResolvedExternalModuleName(host, file, referenceFile) {
         return file.moduleName || getExternalModuleNameFromPath(host, file.fileName, referenceFile && referenceFile.fileName);
       }
-      function getCanonicalAbsolutePath(host, path10) {
-        return host.getCanonicalFileName(getNormalizedAbsolutePath(path10, host.getCurrentDirectory()));
+      function getCanonicalAbsolutePath(host, path11) {
+        return host.getCanonicalFileName(getNormalizedAbsolutePath(path11, host.getCurrentDirectory()));
       }
       function getExternalModuleNameFromDeclaration(host, resolver, declaration) {
         const file = resolver.getExternalModuleFileFromDeclaration(declaration);
@@ -30332,20 +30332,20 @@ ${lanes.join("\n")}
       }
       function getDeclarationEmitOutputFilePathWorker(fileName, options, host) {
         const outputDir = options.declarationDir || options.outDir;
-        const path10 = outputDir ? getSourceFilePathInNewDirWorker(fileName, outputDir, host.getCurrentDirectory(), host.getCommonSourceDirectory(), (f) => host.getCanonicalFileName(f)) : fileName;
-        const declarationExtension = getDeclarationEmitExtensionForPath(path10);
-        return removeFileExtension(path10) + declarationExtension;
+        const path11 = outputDir ? getSourceFilePathInNewDirWorker(fileName, outputDir, host.getCurrentDirectory(), host.getCommonSourceDirectory(), (f) => host.getCanonicalFileName(f)) : fileName;
+        const declarationExtension = getDeclarationEmitExtensionForPath(path11);
+        return removeFileExtension(path11) + declarationExtension;
       }
-      function getDeclarationEmitExtensionForPath(path10) {
-        return fileExtensionIsOneOf(path10, [
+      function getDeclarationEmitExtensionForPath(path11) {
+        return fileExtensionIsOneOf(path11, [
           ".mjs",
           ".mts"
           /* Mts */
-        ]) ? ".d.mts" : fileExtensionIsOneOf(path10, [
+        ]) ? ".d.mts" : fileExtensionIsOneOf(path11, [
           ".cjs",
           ".cts"
           /* Cts */
-        ]) ? ".d.cts" : fileExtensionIsOneOf(path10, [
+        ]) ? ".d.cts" : fileExtensionIsOneOf(path11, [
           ".json"
           /* Json */
         ]) ? `.d.json.ts` : (
@@ -30353,8 +30353,8 @@ ${lanes.join("\n")}
           ".d.ts"
         );
       }
-      function getPossibleOriginalInputExtensionForExtension(path10) {
-        return fileExtensionIsOneOf(path10, [
+      function getPossibleOriginalInputExtensionForExtension(path11) {
+        return fileExtensionIsOneOf(path11, [
           ".d.mts",
           ".mjs",
           ".mts"
@@ -30363,7 +30363,7 @@ ${lanes.join("\n")}
           ".mts",
           ".mjs"
           /* Mjs */
-        ] : fileExtensionIsOneOf(path10, [
+        ] : fileExtensionIsOneOf(path11, [
           ".d.cts",
           ".cjs",
           ".cts"
@@ -30372,7 +30372,7 @@ ${lanes.join("\n")}
           ".cts",
           ".cjs"
           /* Cjs */
-        ] : fileExtensionIsOneOf(path10, [`.d.json.ts`]) ? [
+        ] : fileExtensionIsOneOf(path11, [`.d.json.ts`]) ? [
           ".json"
           /* Json */
         ] : [
@@ -30457,12 +30457,12 @@ ${lanes.join("\n")}
           createDirectory(directoryPath);
         }
       }
-      function writeFileEnsuringDirectories(path10, data, writeByteOrderMark, writeFile2, createDirectory, directoryExists) {
+      function writeFileEnsuringDirectories(path11, data, writeByteOrderMark, writeFile2, createDirectory, directoryExists) {
         try {
-          writeFile2(path10, data, writeByteOrderMark);
+          writeFile2(path11, data, writeByteOrderMark);
         } catch {
-          ensureDirectoriesExist(getDirectoryPath(normalizePath(path10)), createDirectory, directoryExists);
-          writeFile2(path10, data, writeByteOrderMark);
+          ensureDirectoriesExist(getDirectoryPath(normalizePath(path11)), createDirectory, directoryExists);
+          writeFile2(path11, data, writeByteOrderMark);
         }
       }
       function getLineOfLocalPosition(sourceFile, pos) {
@@ -31162,20 +31162,20 @@ ${lanes.join("\n")}
         }
         return getStringFromExpandedCharCodes(expandedCharCodes);
       }
-      function readJsonOrUndefined(path10, hostOrText) {
-        const jsonText = isString(hostOrText) ? hostOrText : hostOrText.readFile(path10);
+      function readJsonOrUndefined(path11, hostOrText) {
+        const jsonText = isString(hostOrText) ? hostOrText : hostOrText.readFile(path11);
         if (!jsonText) return void 0;
         let result = tryParseJson(jsonText);
         if (result === void 0) {
-          const looseResult = parseConfigFileTextToJson(path10, jsonText);
+          const looseResult = parseConfigFileTextToJson(path11, jsonText);
           if (!looseResult.error) {
             result = looseResult.config;
           }
         }
         return result;
       }
-      function readJson(path10, host) {
-        return readJsonOrUndefined(path10, host) || {};
+      function readJson(path11, host) {
+        return readJsonOrUndefined(path11, host) || {};
       }
       function tryParseJson(text) {
         try {
@@ -32325,7 +32325,7 @@ ${lanes.join("\n")}
           getSymlinkedFiles: () => symlinkedFiles,
           getSymlinkedDirectories: () => symlinkedDirectories,
           getSymlinkedDirectoriesByRealpath: () => symlinkedDirectoriesByRealpath,
-          setSymlinkedFile: (path10, real) => (symlinkedFiles || (symlinkedFiles = /* @__PURE__ */ new Map())).set(path10, real),
+          setSymlinkedFile: (path11, real) => (symlinkedFiles || (symlinkedFiles = /* @__PURE__ */ new Map())).set(path11, real),
           setSymlinkedDirectory: (symlink, real) => {
             let symlinkPath = toPath(symlink, cwd, getCanonicalFileName);
             if (!containsIgnoredPath(symlinkPath)) {
@@ -32385,8 +32385,8 @@ ${lanes.join("\n")}
       function stripLeadingDirectorySeparator(s) {
         return isAnyDirectorySeparator(s.charCodeAt(0)) ? s.slice(1) : void 0;
       }
-      function tryRemoveDirectoryPrefix(path10, dirPath, getCanonicalFileName) {
-        const withoutPrefix = tryRemovePrefix(path10, dirPath, getCanonicalFileName);
+      function tryRemoveDirectoryPrefix(path11, dirPath, getCanonicalFileName) {
+        const withoutPrefix = tryRemovePrefix(path11, dirPath, getCanonicalFileName);
         return withoutPrefix === void 0 ? void 0 : stripLeadingDirectorySeparator(withoutPrefix);
       }
       var reservedCharacterPattern = /[^\w\s/]/g;
@@ -32512,25 +32512,25 @@ ${lanes.join("\n")}
       function replaceWildcardCharacter(match2, singleAsteriskRegexFragment) {
         return match2 === "*" ? singleAsteriskRegexFragment : match2 === "?" ? "[^/]" : "\\" + match2;
       }
-      function getFileMatcherPatterns(path10, excludes, includes, useCaseSensitiveFileNames2, currentDirectory) {
-        path10 = normalizePath(path10);
+      function getFileMatcherPatterns(path11, excludes, includes, useCaseSensitiveFileNames2, currentDirectory) {
+        path11 = normalizePath(path11);
         currentDirectory = normalizePath(currentDirectory);
-        const absolutePath = combinePaths(currentDirectory, path10);
+        const absolutePath = combinePaths(currentDirectory, path11);
         return {
           includeFilePatterns: map(getRegularExpressionsForWildcards(includes, absolutePath, "files"), (pattern) => `^${pattern}$`),
           includeFilePattern: getRegularExpressionForWildcard(includes, absolutePath, "files"),
           includeDirectoryPattern: getRegularExpressionForWildcard(includes, absolutePath, "directories"),
           excludePattern: getRegularExpressionForWildcard(excludes, absolutePath, "exclude"),
-          basePaths: getBasePaths(path10, includes, useCaseSensitiveFileNames2)
+          basePaths: getBasePaths(path11, includes, useCaseSensitiveFileNames2)
         };
       }
       function getRegexFromPattern(pattern, useCaseSensitiveFileNames2) {
         return new RegExp(pattern, useCaseSensitiveFileNames2 ? "" : "i");
       }
-      function matchFiles(path10, extensions, excludes, includes, useCaseSensitiveFileNames2, currentDirectory, depth, getFileSystemEntries, realpath) {
-        path10 = normalizePath(path10);
+      function matchFiles(path11, extensions, excludes, includes, useCaseSensitiveFileNames2, currentDirectory, depth, getFileSystemEntries, realpath) {
+        path11 = normalizePath(path11);
         currentDirectory = normalizePath(currentDirectory);
-        const patterns = getFileMatcherPatterns(path10, excludes, includes, useCaseSensitiveFileNames2, currentDirectory);
+        const patterns = getFileMatcherPatterns(path11, excludes, includes, useCaseSensitiveFileNames2, currentDirectory);
         const includeFileRegexes = patterns.includeFilePatterns && patterns.includeFilePatterns.map((pattern) => getRegexFromPattern(pattern, useCaseSensitiveFileNames2));
         const includeDirectoryRegex = patterns.includeDirectoryPattern && getRegexFromPattern(patterns.includeDirectoryPattern, useCaseSensitiveFileNames2);
         const excludeRegex = patterns.excludePattern && getRegexFromPattern(patterns.excludePattern, useCaseSensitiveFileNames2);
@@ -32575,17 +32575,17 @@ ${lanes.join("\n")}
           }
         }
       }
-      function getBasePaths(path10, includes, useCaseSensitiveFileNames2) {
-        const basePaths = [path10];
+      function getBasePaths(path11, includes, useCaseSensitiveFileNames2) {
+        const basePaths = [path11];
         if (includes) {
           const includeBasePaths = [];
           for (const include of includes) {
-            const absolute = isRootedDiskPath(include) ? include : normalizePath(combinePaths(path10, include));
+            const absolute = isRootedDiskPath(include) ? include : normalizePath(combinePaths(path11, include));
             includeBasePaths.push(getIncludeBasePath(absolute));
           }
           includeBasePaths.sort(getStringComparer(!useCaseSensitiveFileNames2));
           for (const includeBasePath of includeBasePaths) {
-            if (every(basePaths, (basePath) => !containsPath(basePath, includeBasePath, path10, !useCaseSensitiveFileNames2))) {
+            if (every(basePaths, (basePath) => !containsPath(basePath, includeBasePath, path11, !useCaseSensitiveFileNames2))) {
               basePaths.push(includeBasePath);
             }
           }
@@ -32849,24 +32849,24 @@ ${lanes.join("\n")}
         ".json"
         /* Json */
       ];
-      function removeFileExtension(path10) {
+      function removeFileExtension(path11) {
         for (const ext2 of extensionsToRemove) {
-          const extensionless = tryRemoveExtension(path10, ext2);
+          const extensionless = tryRemoveExtension(path11, ext2);
           if (extensionless !== void 0) {
             return extensionless;
           }
         }
-        return path10;
+        return path11;
       }
-      function tryRemoveExtension(path10, extension) {
-        return fileExtensionIs(path10, extension) ? removeExtension(path10, extension) : void 0;
+      function tryRemoveExtension(path11, extension) {
+        return fileExtensionIs(path11, extension) ? removeExtension(path11, extension) : void 0;
       }
-      function removeExtension(path10, extension) {
-        return path10.substring(0, path10.length - extension.length);
+      function removeExtension(path11, extension) {
+        return path11.substring(0, path11.length - extension.length);
       }
-      function changeExtension(path10, newExtension) {
+      function changeExtension(path11, newExtension) {
         return changeAnyExtension(
-          path10,
+          path11,
           newExtension,
           extensionsToRemove,
           /*ignoreCase*/
@@ -32892,8 +32892,8 @@ ${lanes.join("\n")}
         let matchableStringSet;
         let patterns;
         const pathList = getOwnKeys(paths);
-        for (const path10 of pathList) {
-          const patternOrStr = tryParsePattern(path10);
+        for (const path11 of pathList) {
+          const patternOrStr = tryParsePattern(path11);
           if (patternOrStr === void 0) {
             continue;
           } else if (typeof patternOrStr === "string") {
@@ -32920,15 +32920,15 @@ ${lanes.join("\n")}
       function resolutionExtensionIsTSOrJson(ext2) {
         return extensionIsTS(ext2) || ext2 === ".json";
       }
-      function extensionFromPath(path10) {
-        const ext2 = tryGetExtensionFromPath2(path10);
-        return ext2 !== void 0 ? ext2 : Debug.fail(`File ${path10} has unknown extension.`);
+      function extensionFromPath(path11) {
+        const ext2 = tryGetExtensionFromPath2(path11);
+        return ext2 !== void 0 ? ext2 : Debug.fail(`File ${path11} has unknown extension.`);
       }
-      function isAnySupportedFileExtension(path10) {
-        return tryGetExtensionFromPath2(path10) !== void 0;
+      function isAnySupportedFileExtension(path11) {
+        return tryGetExtensionFromPath2(path11) !== void 0;
       }
-      function tryGetExtensionFromPath2(path10) {
-        return find(extensionsToRemove, (e) => fileExtensionIs(path10, e));
+      function tryGetExtensionFromPath2(path11) {
+        return find(extensionsToRemove, (e) => fileExtensionIs(path11, e));
       }
       function isCheckJsEnabledForFile(sourceFile, compilerOptions) {
         return sourceFile.checkJsDirective ? sourceFile.checkJsDirective.enabled : compilerOptions.checkJs;
@@ -33237,8 +33237,8 @@ ${lanes.join("\n")}
           return false;
         }
       }
-      function containsIgnoredPath(path10) {
-        return some(ignoredPaths, (p) => path10.includes(p));
+      function containsIgnoredPath(path11) {
+        return some(ignoredPaths, (p) => path11.includes(p));
       }
       function getContainingNodeArray(node2) {
         if (!node2.parent) return void 0;
@@ -53046,7 +53046,7 @@ ${lanes.join("\n")}
               const typeReferenceDirectives = context.typeReferenceDirectives;
               const libReferenceDirectives = context.libReferenceDirectives;
               forEach(toArray(entryOrList), (arg) => {
-                const { types: types2, lib, path: path10, ["resolution-mode"]: res, preserve: _preserve } = arg.arguments;
+                const { types: types2, lib, path: path11, ["resolution-mode"]: res, preserve: _preserve } = arg.arguments;
                 const preserve = _preserve === "true" ? true : void 0;
                 if (arg.arguments["no-default-lib"] === "true") {
                   context.hasNoDefaultLib = true;
@@ -53055,8 +53055,8 @@ ${lanes.join("\n")}
                   typeReferenceDirectives.push({ pos: types2.pos, end: types2.end, fileName: types2.value, ...parsed ? { resolutionMode: parsed } : {}, ...preserve ? { preserve } : {} });
                 } else if (lib) {
                   libReferenceDirectives.push({ pos: lib.pos, end: lib.end, fileName: lib.value, ...preserve ? { preserve } : {} });
-                } else if (path10) {
-                  referencedFiles.push({ pos: path10.pos, end: path10.end, fileName: path10.value, ...preserve ? { preserve } : {} });
+                } else if (path11) {
+                  referencedFiles.push({ pos: path11.pos, end: path11.end, fileName: path11.value, ...preserve ? { preserve } : {} });
                 } else {
                   reportDiagnostic(arg.range.pos, arg.range.end - arg.range.pos, Diagnostics.Invalid_reference_directive_syntax);
                 }
@@ -55485,9 +55485,9 @@ ${lanes.join("\n")}
         if (specs[0] === defaultIncludeSpec) return void 0;
         return specs;
       }
-      function matchesSpecs(path10, includeSpecs, excludeSpecs, host) {
+      function matchesSpecs(path11, includeSpecs, excludeSpecs, host) {
         if (!includeSpecs) return returnTrue;
-        const patterns = getFileMatcherPatterns(path10, excludeSpecs, includeSpecs, host.useCaseSensitiveFileNames, host.getCurrentDirectory());
+        const patterns = getFileMatcherPatterns(path11, excludeSpecs, includeSpecs, host.useCaseSensitiveFileNames, host.getCurrentDirectory());
         const excludeRe = patterns.excludePattern && getRegexFromPattern(patterns.excludePattern, host.useCaseSensitiveFileNames);
         const includeRe = patterns.includeFilePattern && getRegexFromPattern(patterns.includeFilePattern, host.useCaseSensitiveFileNames);
         if (includeRe) {
@@ -56132,9 +56132,9 @@ ${lanes.join("\n")}
             const setPropertyInResultIfNotUndefined = (propertyName) => {
               if (ownConfig.raw[propertyName]) return;
               if (extendsRaw[propertyName]) {
-                result[propertyName] = map(extendsRaw[propertyName], (path10) => startsWithConfigDirTemplate(path10) || isRootedDiskPath(path10) ? path10 : combinePaths(
+                result[propertyName] = map(extendsRaw[propertyName], (path11) => startsWithConfigDirTemplate(path11) || isRootedDiskPath(path11) ? path11 : combinePaths(
                   relativeDifference || (relativeDifference = convertToRelativePath(getDirectoryPath(extendedConfigPath), basePath, createGetCanonicalFileName(host.useCaseSensitiveFileNames))),
-                  path10
+                  path11
                 ));
               }
             };
@@ -56288,11 +56288,11 @@ ${lanes.join("\n")}
         return void 0;
       }
       function getExtendedConfig(sourceFile, extendedConfigPath, host, resolutionStack, errors, extendedConfigCache, result) {
-        const path10 = host.useCaseSensitiveFileNames ? extendedConfigPath : toFileNameLowerCase(extendedConfigPath);
+        const path11 = host.useCaseSensitiveFileNames ? extendedConfigPath : toFileNameLowerCase(extendedConfigPath);
         let value;
         let extendedResult;
         let extendedConfig;
-        if (extendedConfigCache && (value = extendedConfigCache.get(path10))) {
+        if (extendedConfigCache && (value = extendedConfigCache.get(path11))) {
           ({ extendedResult, extendedConfig } = value);
         } else {
           extendedResult = readJsonConfigFile(extendedConfigPath, (path22) => host.readFile(path22));
@@ -56310,7 +56310,7 @@ ${lanes.join("\n")}
             );
           }
           if (extendedConfigCache) {
-            extendedConfigCache.set(path10, { extendedResult, extendedConfig });
+            extendedConfigCache.set(path11, { extendedResult, extendedConfig });
           }
         }
         if (sourceFile) {
@@ -56578,24 +56578,24 @@ ${lanes.join("\n")}
             }
             const match2 = getWildcardDirectoryFromSpec(spec, useCaseSensitiveFileNames2);
             if (match2) {
-              const { key, path: path10, flags } = match2;
+              const { key, path: path11, flags } = match2;
               const existingPath = wildCardKeyToPath.get(key);
               const existingFlags = existingPath !== void 0 ? wildcardDirectories[existingPath] : void 0;
               if (existingFlags === void 0 || existingFlags < flags) {
-                wildcardDirectories[existingPath !== void 0 ? existingPath : path10] = flags;
-                if (existingPath === void 0) wildCardKeyToPath.set(key, path10);
+                wildcardDirectories[existingPath !== void 0 ? existingPath : path11] = flags;
+                if (existingPath === void 0) wildCardKeyToPath.set(key, path11);
                 if (flags === 1) {
                   recursiveKeys.push(key);
                 }
               }
             }
           }
-          for (const path10 in wildcardDirectories) {
-            if (hasProperty(wildcardDirectories, path10)) {
+          for (const path11 in wildcardDirectories) {
+            if (hasProperty(wildcardDirectories, path11)) {
               for (const recursiveKey of recursiveKeys) {
-                const key = toCanonicalKey(path10, useCaseSensitiveFileNames2);
+                const key = toCanonicalKey(path11, useCaseSensitiveFileNames2);
                 if (key !== recursiveKey && containsPath(recursiveKey, key, basePath, !useCaseSensitiveFileNames2)) {
-                  delete wildcardDirectories[path10];
+                  delete wildcardDirectories[path11];
                 }
               }
             }
@@ -56603,8 +56603,8 @@ ${lanes.join("\n")}
         }
         return wildcardDirectories;
       }
-      function toCanonicalKey(path10, useCaseSensitiveFileNames2) {
-        return useCaseSensitiveFileNames2 ? path10 : toFileNameLowerCase(path10);
+      function toCanonicalKey(path11, useCaseSensitiveFileNames2) {
+        return useCaseSensitiveFileNames2 ? path11 : toFileNameLowerCase(path11);
       }
       function getWildcardDirectoryFromSpec(spec, useCaseSensitiveFileNames2) {
         const match2 = wildcardDirectoryPattern.exec(spec);
@@ -56620,10 +56620,10 @@ ${lanes.join("\n")}
           };
         }
         if (isImplicitGlob(spec.substring(spec.lastIndexOf(directorySeparator) + 1))) {
-          const path10 = removeTrailingDirectorySeparator(spec);
+          const path11 = removeTrailingDirectorySeparator(spec);
           return {
-            key: toCanonicalKey(path10, useCaseSensitiveFileNames2),
-            path: path10,
+            key: toCanonicalKey(path11, useCaseSensitiveFileNames2),
+            path: path11,
             flags: 1
             /* Recursive */
           };
@@ -56862,11 +56862,11 @@ ${lanes.join("\n")}
           }
           return;
         }
-        const path10 = normalizePath(combinePaths(baseDirectory, fileName));
+        const path11 = normalizePath(combinePaths(baseDirectory, fileName));
         if (state.traceEnabled) {
-          trace(state.host, Diagnostics.package_json_has_0_field_1_that_references_2, fieldName, fileName, path10);
+          trace(state.host, Diagnostics.package_json_has_0_field_1_that_references_2, fieldName, fileName, path11);
         }
-        return path10;
+        return path11;
       }
       function readPackageJsonTypesFields(jsonContent, baseDirectory, state) {
         return readPackageJsonPathField(jsonContent, "typings", baseDirectory, state) || readPackageJsonPathField(jsonContent, "types", baseDirectory, state);
@@ -57380,13 +57380,13 @@ ${lanes.join("\n")}
           directoryToModuleNameMap.update(options2);
         }
         function getOrCreateCacheForDirectory(directoryName, redirectedReference) {
-          const path10 = toPath(directoryName, currentDirectory, getCanonicalFileName);
-          return getOrCreateCache(directoryToModuleNameMap, redirectedReference, path10, () => createModeAwareCache());
+          const path11 = toPath(directoryName, currentDirectory, getCanonicalFileName);
+          return getOrCreateCache(directoryToModuleNameMap, redirectedReference, path11, () => createModeAwareCache());
         }
         function getFromDirectoryCache(name, mode, directoryName, redirectedReference) {
           var _a4, _b;
-          const path10 = toPath(directoryName, currentDirectory, getCanonicalFileName);
-          return (_b = (_a4 = directoryToModuleNameMap.getMapOfCacheRedirects(redirectedReference)) == null ? void 0 : _a4.get(path10)) == null ? void 0 : _b.get(name, mode);
+          const path11 = toPath(directoryName, currentDirectory, getCanonicalFileName);
+          return (_b = (_a4 = directoryToModuleNameMap.getMapOfCacheRedirects(redirectedReference)) == null ? void 0 : _a4.get(path11)) == null ? void 0 : _b.get(name, mode);
         }
       }
       function createModeAwareCacheKey(specifier, mode) {
@@ -57463,14 +57463,14 @@ ${lanes.join("\n")}
             return directoryPathMap.get(toPath(directory, currentDirectory, getCanonicalFileName));
           }
           function set(directory, result) {
-            const path10 = toPath(directory, currentDirectory, getCanonicalFileName);
-            if (directoryPathMap.has(path10)) {
+            const path11 = toPath(directory, currentDirectory, getCanonicalFileName);
+            if (directoryPathMap.has(path11)) {
               return;
             }
-            directoryPathMap.set(path10, result);
+            directoryPathMap.set(path11, result);
             const resolvedFileName = getResolvedFileName(result);
-            const commonPrefix = resolvedFileName && getCommonPrefix(path10, resolvedFileName);
-            let current = path10;
+            const commonPrefix = resolvedFileName && getCommonPrefix(path11, resolvedFileName);
+            let current = path11;
             while (current !== commonPrefix) {
               const parent2 = getDirectoryPath(current);
               if (parent2 === current || directoryPathMap.has(parent2)) {
@@ -58034,16 +58034,16 @@ ${lanes.join("\n")}
         const combined = combinePaths(containingDirectory, moduleName);
         const parts = getPathComponents(combined);
         const lastPart = lastOrUndefined(parts);
-        const path10 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath(combined)) : normalizePath(combined);
-        return { path: path10, parts };
+        const path11 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath(combined)) : normalizePath(combined);
+        return { path: path11, parts };
       }
-      function realPath(path10, host, traceEnabled) {
+      function realPath(path11, host, traceEnabled) {
         if (!host.realpath) {
-          return path10;
+          return path11;
         }
-        const real = normalizePath(host.realpath(path10));
+        const real = normalizePath(host.realpath(path11));
         if (traceEnabled) {
-          trace(host, Diagnostics.Resolving_real_path_for_0_result_1, path10, real);
+          trace(host, Diagnostics.Resolving_real_path_for_0_result_1, path11, real);
         }
         return real;
       }
@@ -58088,25 +58088,25 @@ ${lanes.join("\n")}
         return void 0;
       }
       var nodeModulesPathPart = "/node_modules/";
-      function pathContainsNodeModules(path10) {
-        return path10.includes(nodeModulesPathPart);
+      function pathContainsNodeModules(path11) {
+        return path11.includes(nodeModulesPathPart);
       }
       function parseNodeModuleFromPath(resolved, isFolder) {
-        const path10 = normalizePath(resolved);
-        const idx = path10.lastIndexOf(nodeModulesPathPart);
+        const path11 = normalizePath(resolved);
+        const idx = path11.lastIndexOf(nodeModulesPathPart);
         if (idx === -1) {
           return void 0;
         }
         const indexAfterNodeModules = idx + nodeModulesPathPart.length;
-        let indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path10, indexAfterNodeModules, isFolder);
-        if (path10.charCodeAt(indexAfterNodeModules) === 64) {
-          indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path10, indexAfterPackageName, isFolder);
+        let indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path11, indexAfterNodeModules, isFolder);
+        if (path11.charCodeAt(indexAfterNodeModules) === 64) {
+          indexAfterPackageName = moveToNextDirectorySeparatorIfAvailable(path11, indexAfterPackageName, isFolder);
         }
-        return path10.slice(0, indexAfterPackageName);
+        return path11.slice(0, indexAfterPackageName);
       }
-      function moveToNextDirectorySeparatorIfAvailable(path10, prevSeparatorIndex, isFolder) {
-        const nextSeparatorIndex = path10.indexOf(directorySeparator, prevSeparatorIndex + 1);
-        return nextSeparatorIndex === -1 ? isFolder ? path10.length : prevSeparatorIndex : nextSeparatorIndex;
+      function moveToNextDirectorySeparatorIfAvailable(path11, prevSeparatorIndex, isFolder) {
+        const nextSeparatorIndex = path11.indexOf(directorySeparator, prevSeparatorIndex + 1);
+        return nextSeparatorIndex === -1 ? isFolder ? path11.length : prevSeparatorIndex : nextSeparatorIndex;
       }
       function loadModuleFromFileNoPackageId(extensions, candidate, onlyRecordFailures, state) {
         return noPackageId(loadModuleFromFile(extensions, candidate, onlyRecordFailures, state));
@@ -58248,8 +58248,8 @@ ${lanes.join("\n")}
             return extensions & 4 && !isDeclarationFileName(candidate + originalExtension) && tryExtension(`.d${originalExtension}.ts`) || void 0;
         }
         function tryExtension(ext2, resolvedUsingTsExtension) {
-          const path10 = tryFile(candidate + ext2, onlyRecordFailures, state);
-          return path10 === void 0 ? void 0 : { path: path10, ext: ext2, resolvedUsingTsExtension: !state.candidateIsFromPackageJsonField && resolvedUsingTsExtension };
+          const path11 = tryFile(candidate + ext2, onlyRecordFailures, state);
+          return path11 === void 0 ? void 0 : { path: path11, ext: ext2, resolvedUsingTsExtension: !state.candidateIsFromPackageJsonField && resolvedUsingTsExtension };
         }
       }
       function tryFile(fileName, onlyRecordFailures, state) {
@@ -58945,10 +58945,10 @@ ${lanes.join("\n")}
             /*value*/
             void 0
           );
-          function toAbsolutePath(path10) {
+          function toAbsolutePath(path11) {
             var _a22, _b2;
-            if (path10 === void 0) return path10;
-            return getNormalizedAbsolutePath(path10, (_b2 = (_a22 = state.host).getCurrentDirectory) == null ? void 0 : _b2.call(_a22));
+            if (path11 === void 0) return path11;
+            return getNormalizedAbsolutePath(path11, (_b2 = (_a22 = state.host).getCurrentDirectory) == null ? void 0 : _b2.call(_a22));
           }
           function combineDirectoryPath(root, dir) {
             return ensureTrailingDirectorySeparator(combinePaths(root, dir));
@@ -59199,10 +59199,10 @@ ${lanes.join("\n")}
             trace(state.host, Diagnostics.Module_name_0_matched_pattern_1, moduleName, matchedPatternText);
           }
           const resolved = forEach(paths[matchedPatternText], (subst) => {
-            const path10 = matchedStar ? replaceFirstStar(subst, matchedStar) : subst;
-            const candidate = normalizePath(combinePaths(baseDirectory, path10));
+            const path11 = matchedStar ? replaceFirstStar(subst, matchedStar) : subst;
+            const candidate = normalizePath(combinePaths(baseDirectory, path11));
             if (state.traceEnabled) {
-              trace(state.host, Diagnostics.Trying_substitution_0_candidate_module_location_Colon_1, subst, path10);
+              trace(state.host, Diagnostics.Trying_substitution_0_candidate_module_location_Colon_1, subst, path11);
             }
             const extension = tryGetExtensionFromPath2(subst);
             if (extension !== void 0) {
@@ -63355,10 +63355,10 @@ ${lanes.join("\n")}
         if (a === void 0 || b === void 0) return false;
         return comparePaths(a, b, ignoreCase) === 0;
       }
-      function countPathComponents(path10) {
+      function countPathComponents(path11) {
         let count = 0;
-        for (let i = startsWith(path10, "./") ? 2 : 0; i < path10.length; i++) {
-          if (path10.charCodeAt(i) === 47) count++;
+        for (let i = startsWith(path11, "./") ? 2 : 0; i < path11.length; i++) {
+          if (path11.charCodeAt(i) === 47) count++;
         }
         return count;
       }
@@ -63404,9 +63404,9 @@ ${lanes.join("\n")}
               if (!startsWithDirectory(target, realPathDirectory, getCanonicalFileName)) {
                 return;
               }
-              const relative2 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
+              const relative3 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
               for (const symlinkDirectory of symlinkDirectories) {
-                const option = resolvePath(symlinkDirectory, relative2);
+                const option = resolvePath(symlinkDirectory, relative3);
                 const result2 = cb(option, target === referenceRedirect);
                 shouldFilterIgnoredPaths = true;
                 if (result2) return result2;
@@ -63475,9 +63475,9 @@ ${lanes.join("\n")}
           host,
           /*preferSymlinks*/
           true,
-          (path10, isRedirect) => {
-            const isInNodeModules = pathContainsNodeModules(path10);
-            allFileNames.set(path10, { path: info.getCanonicalFileName(path10), isRedirect, isInNodeModules });
+          (path11, isRedirect) => {
+            const isInNodeModules = pathContainsNodeModules(path11);
+            allFileNames.set(path11, { path: info.getCanonicalFileName(path11), isRedirect, isInNodeModules });
             importedFileFromNodeModules = importedFileFromNodeModules || isInNodeModules;
           }
         );
@@ -63485,8 +63485,8 @@ ${lanes.join("\n")}
         for (let directory = info.canonicalSourceDirectory; allFileNames.size !== 0; ) {
           const directoryStart = ensureTrailingDirectorySeparator(directory);
           let pathsInDirectory;
-          allFileNames.forEach(({ path: path10, isRedirect, isInNodeModules }, fileName) => {
-            if (startsWith(path10, directoryStart)) {
+          allFileNames.forEach(({ path: path11, isRedirect, isInNodeModules }, fileName) => {
+            if (startsWith(path11, directoryStart)) {
               (pathsInDirectory || (pathsInDirectory = [])).push({ path: fileName, isRedirect, isInNodeModules });
               allFileNames.delete(fileName);
             }
@@ -63789,17 +63789,17 @@ ${lanes.join("\n")}
         }
         return processEnding(shortest, allowedEndings, compilerOptions);
       }
-      function tryGetModuleNameAsNodeModule({ path: path10, isRedirect }, { getCanonicalFileName, canonicalSourceDirectory }, importingSourceFile, host, options, userPreferences, packageNameOnly, overrideMode) {
+      function tryGetModuleNameAsNodeModule({ path: path11, isRedirect }, { getCanonicalFileName, canonicalSourceDirectory }, importingSourceFile, host, options, userPreferences, packageNameOnly, overrideMode) {
         if (!host.fileExists || !host.readFile) {
           return void 0;
         }
-        const parts = getNodeModulePathParts(path10);
+        const parts = getNodeModulePathParts(path11);
         if (!parts) {
           return void 0;
         }
         const preferences = getModuleSpecifierPreferences(userPreferences, host, options, importingSourceFile);
         const allowedEndings = preferences.getAllowedEndingsInPreferredOrder();
-        let moduleSpecifier = path10;
+        let moduleSpecifier = path11;
         let isPackageRootPath = false;
         if (!packageNameOnly) {
           let packageRootIndex = parts.packageRootIndex;
@@ -63820,7 +63820,7 @@ ${lanes.join("\n")}
               break;
             }
             if (!moduleFileName) moduleFileName = moduleFileToTry;
-            packageRootIndex = path10.indexOf(directorySeparator, packageRootIndex + 1);
+            packageRootIndex = path11.indexOf(directorySeparator, packageRootIndex + 1);
             if (packageRootIndex === -1) {
               moduleSpecifier = processEnding(moduleFileName, allowedEndings, options, host);
               break;
@@ -63840,9 +63840,9 @@ ${lanes.join("\n")}
         return getEmitModuleResolutionKind(options) === 1 && packageName === nodeModulesDirectoryName ? void 0 : packageName;
         function tryDirectoryWithPackageJson(packageRootIndex) {
           var _a4, _b;
-          const packageRootPath = path10.substring(0, packageRootIndex);
+          const packageRootPath = path11.substring(0, packageRootIndex);
           const packageJsonPath = combinePaths(packageRootPath, "package.json");
-          let moduleFileToTry = path10;
+          let moduleFileToTry = path11;
           let maybeBlockedByTypesVersions = false;
           const cachedPackageJson = (_b = (_a4 = host.getPackageJsonInfoCache) == null ? void 0 : _a4.call(host)) == null ? void 0 : _b.getPackageJsonInfo(packageJsonPath);
           if (isPackageJsonInfo(cachedPackageJson) || cachedPackageJson === void 0 && host.fileExists(packageJsonPath)) {
@@ -63855,7 +63855,7 @@ ${lanes.join("\n")}
               const fromExports = (packageJsonContent == null ? void 0 : packageJsonContent.exports) ? tryGetModuleNameFromExports(
                 options,
                 host,
-                path10,
+                path11,
                 packageRootPath,
                 packageName2,
                 packageJsonContent.exports,
@@ -63865,12 +63865,12 @@ ${lanes.join("\n")}
                 return { ...fromExports, verbatimFromExports: true };
               }
               if (packageJsonContent == null ? void 0 : packageJsonContent.exports) {
-                return { moduleFileToTry: path10, blockedByExports: true };
+                return { moduleFileToTry: path11, blockedByExports: true };
               }
             }
             const versionPaths = (packageJsonContent == null ? void 0 : packageJsonContent.typesVersions) ? getPackageJsonTypesVersionsPaths(packageJsonContent.typesVersions) : void 0;
             if (versionPaths) {
-              const subModuleName = path10.slice(packageRootPath.length + 1);
+              const subModuleName = path11.slice(packageRootPath.length + 1);
               const fromPaths = tryGetModuleNameFromPaths(
                 subModuleName,
                 versionPaths.paths,
@@ -63905,7 +63905,7 @@ ${lanes.join("\n")}
           return { moduleFileToTry };
         }
       }
-      function tryGetAnyFileFromPath(host, path10) {
+      function tryGetAnyFileFromPath(host, path11) {
         if (!host.fileExists) return;
         const extensions = flatten(getSupportedExtensions({ allowJs: true }, [{ extension: "node", isMixedContent: false }, {
           extension: "json",
@@ -63914,15 +63914,15 @@ ${lanes.join("\n")}
           /* JSON */
         }]));
         for (const e of extensions) {
-          const fullPath = path10 + e;
+          const fullPath = path11 + e;
           if (host.fileExists(fullPath)) {
             return fullPath;
           }
         }
       }
-      function getPathsRelativeToRootDirs(path10, rootDirs, getCanonicalFileName) {
+      function getPathsRelativeToRootDirs(path11, rootDirs, getCanonicalFileName) {
         return mapDefined(rootDirs, (rootDir) => {
-          const relativePath = getRelativePathIfInSameVolume(path10, rootDir, getCanonicalFileName);
+          const relativePath = getRelativePathIfInSameVolume(path11, rootDir, getCanonicalFileName);
           return relativePath !== void 0 && isPathRelativeToParent(relativePath) ? void 0 : relativePath;
         });
       }
@@ -64039,10 +64039,10 @@ ${lanes.join("\n")}
             return void 0;
         }
       }
-      function getRelativePathIfInSameVolume(path10, directoryPath, getCanonicalFileName) {
+      function getRelativePathIfInSameVolume(path11, directoryPath, getCanonicalFileName) {
         const relativePath = getRelativePathToDirectoryOrUrl(
           directoryPath,
-          path10,
+          path11,
           directoryPath,
           getCanonicalFileName,
           /*isAbsolutePathAnUrl*/
@@ -64050,8 +64050,8 @@ ${lanes.join("\n")}
         );
         return isRootedDiskPath(relativePath) ? void 0 : relativePath;
       }
-      function isPathRelativeToParent(path10) {
-        return startsWith(path10, "..");
+      function isPathRelativeToParent(path11) {
+        return startsWith(path11, "..");
       }
       function getDefaultResolutionModeForFile(file, host, compilerOptions) {
         return isFullSourceFile(file) ? host.getDefaultResolutionModeForFile(file) : getDefaultResolutionModeForFileWorker(file, compilerOptions);
@@ -79100,10 +79100,10 @@ ${lanes.join("\n")}
           const text = identifier.escapedText;
           if (text) {
             const parentSymbol = name.kind === 167 ? getUnresolvedSymbolForEntityName(name.left) : name.kind === 212 ? getUnresolvedSymbolForEntityName(name.expression) : void 0;
-            const path10 = parentSymbol ? `${getSymbolPath(parentSymbol)}.${text}` : text;
-            let result = unresolvedSymbols.get(path10);
+            const path11 = parentSymbol ? `${getSymbolPath(parentSymbol)}.${text}` : text;
+            let result = unresolvedSymbols.get(path11);
             if (!result) {
-              unresolvedSymbols.set(path10, result = createSymbol(
+              unresolvedSymbols.set(path11, result = createSymbol(
                 524288,
                 text,
                 1048576
@@ -83904,24 +83904,24 @@ ${lanes.join("\n")}
               }
               return;
             }
-            let path10 = "";
+            let path11 = "";
             const secondaryRootErrors = [];
             while (stack.length) {
               const [msg, ...args] = stack.pop();
               switch (msg.code) {
                 case Diagnostics.Types_of_property_0_are_incompatible.code: {
-                  if (path10.indexOf("new ") === 0) {
-                    path10 = `(${path10})`;
+                  if (path11.indexOf("new ") === 0) {
+                    path11 = `(${path11})`;
                   }
                   const str2 = "" + args[0];
-                  if (path10.length === 0) {
-                    path10 = `${str2}`;
+                  if (path11.length === 0) {
+                    path11 = `${str2}`;
                   } else if (isIdentifierText(str2, getEmitScriptTarget(compilerOptions))) {
-                    path10 = `${path10}.${str2}`;
+                    path11 = `${path11}.${str2}`;
                   } else if (str2[0] === "[" && str2[str2.length - 1] === "]") {
-                    path10 = `${path10}${str2}`;
+                    path11 = `${path11}${str2}`;
                   } else {
-                    path10 = `${path10}[${str2}]`;
+                    path11 = `${path11}[${str2}]`;
                   }
                   break;
                 }
@@ -83929,7 +83929,7 @@ ${lanes.join("\n")}
                 case Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible.code:
                 case Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code:
                 case Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code: {
-                  if (path10.length === 0) {
+                  if (path11.length === 0) {
                     let mappedMsg = msg;
                     if (msg.code === Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code) {
                       mappedMsg = Diagnostics.Call_signature_return_types_0_and_1_are_incompatible;
@@ -83940,7 +83940,7 @@ ${lanes.join("\n")}
                   } else {
                     const prefix = msg.code === Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible.code || msg.code === Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code ? "new " : "";
                     const params = msg.code === Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code || msg.code === Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1.code ? "" : "...";
-                    path10 = `${prefix}${path10}(${params})`;
+                    path11 = `${prefix}${path11}(${params})`;
                   }
                   break;
                 }
@@ -83956,10 +83956,10 @@ ${lanes.join("\n")}
                   return Debug.fail(`Unhandled Diagnostic: ${msg.code}`);
               }
             }
-            if (path10) {
+            if (path11) {
               reportError(
-                path10[path10.length - 1] === ")" ? Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types : Diagnostics.The_types_of_0_are_incompatible_between_these_types,
-                path10
+                path11[path11.length - 1] === ")" ? Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types : Diagnostics.The_types_of_0_are_incompatible_between_these_types,
+                path11
               );
             } else {
               secondaryRootErrors.shift();
@@ -133243,7 +133243,7 @@ ${lanes.join("\n")}
           }
         }
         function createImportCallExpressionAMD(arg, containsLexicalThis) {
-          const resolve4 = factory2.createUniqueName("resolve");
+          const resolve5 = factory2.createUniqueName("resolve");
           const reject = factory2.createUniqueName("reject");
           const parameters = [
             factory2.createParameterDeclaration(
@@ -133252,7 +133252,7 @@ ${lanes.join("\n")}
               /*dotDotDotToken*/
               void 0,
               /*name*/
-              resolve4
+              resolve5
             ),
             factory2.createParameterDeclaration(
               /*modifiers*/
@@ -133269,7 +133269,7 @@ ${lanes.join("\n")}
                 factory2.createIdentifier("require"),
                 /*typeArguments*/
                 void 0,
-                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve4, reject]
+                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve5, reject]
               )
             )
           ]);
@@ -139027,9 +139027,9 @@ ${lanes.join("\n")}
       function createAddOutput() {
         let outputs;
         return { addOutput, getOutputs };
-        function addOutput(path10) {
-          if (path10) {
-            (outputs || (outputs = [])).push(path10);
+        function addOutput(path11) {
+          if (path11) {
+            (outputs || (outputs = [])).push(path11);
           }
         }
         function getOutputs() {
@@ -144255,7 +144255,7 @@ ${lanes.join("\n")}
         return {
           useCaseSensitiveFileNames: useCaseSensitiveFileNames2,
           fileExists,
-          readFile: (path10, encoding) => host.readFile(path10, encoding),
+          readFile: (path11, encoding) => host.readFile(path11, encoding),
           directoryExists: host.directoryExists && directoryExists,
           getDirectories,
           readDirectory,
@@ -144272,8 +144272,8 @@ ${lanes.join("\n")}
         function getCachedFileSystemEntries(rootDirPath) {
           return cachedReadDirectoryResult.get(ensureTrailingDirectorySeparator(rootDirPath));
         }
-        function getCachedFileSystemEntriesForBaseDir(path10) {
-          const entries = getCachedFileSystemEntries(getDirectoryPath(path10));
+        function getCachedFileSystemEntriesForBaseDir(path11) {
+          const entries = getCachedFileSystemEntries(getDirectoryPath(path11));
           if (!entries) {
             return entries;
           }
@@ -144328,8 +144328,8 @@ ${lanes.join("\n")}
           return index >= 0;
         }
         function writeFile2(fileName, data, writeByteOrderMark) {
-          const path10 = toPath3(fileName);
-          const result = getCachedFileSystemEntriesForBaseDir(path10);
+          const path11 = toPath3(fileName);
+          const result = getCachedFileSystemEntriesForBaseDir(path11);
           if (result) {
             updateFilesOfFileSystemEntry(
               result,
@@ -144341,17 +144341,17 @@ ${lanes.join("\n")}
           return host.writeFile(fileName, data, writeByteOrderMark);
         }
         function fileExists(fileName) {
-          const path10 = toPath3(fileName);
-          const result = getCachedFileSystemEntriesForBaseDir(path10);
+          const path11 = toPath3(fileName);
+          const result = getCachedFileSystemEntriesForBaseDir(path11);
           return result && hasEntry(result.sortedAndCanonicalizedFiles, getCanonicalFileName(getBaseNameOfFileName(fileName))) || host.fileExists(fileName);
         }
         function directoryExists(dirPath) {
-          const path10 = toPath3(dirPath);
-          return cachedReadDirectoryResult.has(ensureTrailingDirectorySeparator(path10)) || host.directoryExists(dirPath);
+          const path11 = toPath3(dirPath);
+          return cachedReadDirectoryResult.has(ensureTrailingDirectorySeparator(path11)) || host.directoryExists(dirPath);
         }
         function createDirectory(dirPath) {
-          const path10 = toPath3(dirPath);
-          const result = getCachedFileSystemEntriesForBaseDir(path10);
+          const path11 = toPath3(dirPath);
+          const result = getCachedFileSystemEntriesForBaseDir(path11);
           if (result) {
             const baseName = getBaseNameOfFileName(dirPath);
             const canonicalizedBaseName = getCanonicalFileName(baseName);
@@ -144379,15 +144379,15 @@ ${lanes.join("\n")}
           }
           return host.readDirectory(rootDir, extensions, excludes, includes, depth);
           function getFileSystemEntries(dir) {
-            const path10 = toPath3(dir);
-            if (path10 === rootDirPath) {
-              return rootResult || getFileSystemEntriesFromHost(dir, path10);
+            const path11 = toPath3(dir);
+            if (path11 === rootDirPath) {
+              return rootResult || getFileSystemEntriesFromHost(dir, path11);
             }
-            const result = tryReadDirectory2(dir, path10);
-            return result !== void 0 ? result || getFileSystemEntriesFromHost(dir, path10) : emptyFileSystemEntries;
+            const result = tryReadDirectory2(dir, path11);
+            return result !== void 0 ? result || getFileSystemEntriesFromHost(dir, path11) : emptyFileSystemEntries;
           }
-          function getFileSystemEntriesFromHost(dir, path10) {
-            if (rootSymLinkResult && path10 === rootDirPath) return rootSymLinkResult;
+          function getFileSystemEntriesFromHost(dir, path11) {
+            if (rootSymLinkResult && path11 === rootDirPath) return rootSymLinkResult;
             const result = {
               files: map(host.readDirectory(
                 dir,
@@ -144400,7 +144400,7 @@ ${lanes.join("\n")}
               ), getBaseNameOfFileName) || emptyArray,
               directories: host.getDirectories(dir) || emptyArray
             };
-            if (path10 === rootDirPath) rootSymLinkResult = result;
+            if (path11 === rootDirPath) rootSymLinkResult = result;
             return result;
           }
         }
@@ -144859,15 +144859,15 @@ ${lanes.join("\n")}
           return getDirectoryPath(normalizePath(system.getExecutingFilePath()));
         }
         const newLine = getNewLineCharacter(options);
-        const realpath = system.realpath && ((path10) => system.realpath(path10));
+        const realpath = system.realpath && ((path11) => system.realpath(path11));
         const compilerHost = {
           getSourceFile: createGetSourceFile((fileName) => compilerHost.readFile(fileName), setParentNodes),
           getDefaultLibLocation,
           getDefaultLibFileName: (options2) => combinePaths(getDefaultLibLocation(), getDefaultLibFileName(options2)),
           writeFile: createWriteFileMeasuringIO(
-            (path10, data, writeByteOrderMark) => system.writeFile(path10, data, writeByteOrderMark),
-            (path10) => (compilerHost.createDirectory || system.createDirectory)(path10),
-            (path10) => directoryExists(path10)
+            (path11, data, writeByteOrderMark) => system.writeFile(path11, data, writeByteOrderMark),
+            (path11) => (compilerHost.createDirectory || system.createDirectory)(path11),
+            (path11) => directoryExists(path11)
           ),
           getCurrentDirectory: memoize(() => system.getCurrentDirectory()),
           useCaseSensitiveFileNames: () => system.useCaseSensitiveFileNames,
@@ -144878,9 +144878,9 @@ ${lanes.join("\n")}
           trace: (s) => system.write(s + newLine),
           directoryExists: (directoryName) => system.directoryExists(directoryName),
           getEnvironmentVariable: (name) => system.getEnvironmentVariable ? system.getEnvironmentVariable(name) : "",
-          getDirectories: (path10) => system.getDirectories(path10),
+          getDirectories: (path11) => system.getDirectories(path11),
           realpath,
-          readDirectory: (path10, extensions, include, exclude, depth) => system.readDirectory(path10, extensions, include, exclude, depth),
+          readDirectory: (path11, extensions, include, exclude, depth) => system.readDirectory(path11, extensions, include, exclude, depth),
           createDirectory: (d) => system.createDirectory(d),
           createHash: maybeBind(system, system.createHash)
         };
@@ -145319,13 +145319,13 @@ ${lanes.join("\n")}
       }
       function getLibraryNameFromLibFileName(libFileName) {
         const components = libFileName.split(".");
-        let path10 = components[1];
+        let path11 = components[1];
         let i = 2;
         while (components[i] && components[i] !== "d") {
-          path10 += (i === 2 ? "/" : "-") + components[i];
+          path11 += (i === 2 ? "/" : "-") + components[i];
           i++;
         }
-        return "@typescript/lib-" + path10;
+        return "@typescript/lib-" + path11;
       }
       function isReferencedFile(reason) {
         switch (reason == null ? void 0 : reason.kind) {
@@ -146401,18 +146401,18 @@ ${lanes.join("\n")}
             filesByName.set(newSourceFile.path, newSourceFile);
           }
           const oldFilesByNameMap = oldProgram.getFilesByNameMap();
-          oldFilesByNameMap.forEach((oldFile, path10) => {
+          oldFilesByNameMap.forEach((oldFile, path11) => {
             if (!oldFile) {
-              filesByName.set(path10, oldFile);
+              filesByName.set(path11, oldFile);
               return;
             }
-            if (oldFile.path === path10) {
+            if (oldFile.path === path11) {
               if (oldProgram.isSourceFileFromExternalLibrary(oldFile)) {
                 sourceFilesFoundSearchingNodeModules.set(oldFile.path, true);
               }
               return;
             }
-            filesByName.set(path10, filesByName.get(oldFile.path));
+            filesByName.set(path11, filesByName.get(oldFile.path));
           });
           const isConfigIdentical = oldOptions.configFile && oldOptions.configFile === options.configFile || !oldOptions.configFile && !options.configFile && !optionsHaveChanges(oldOptions, options, optionDeclarations);
           programDiagnostics.reuseStateFromOldProgram(oldProgram.getProgramDiagnosticsContainer(), isConfigIdentical);
@@ -146450,9 +146450,9 @@ ${lanes.join("\n")}
             getModeForResolutionAtIndex: getModeForResolutionAtIndex2,
             readFile: (f) => host.readFile(f),
             fileExists: (f) => {
-              const path10 = toPath3(f);
-              if (getSourceFileByPath(path10)) return true;
-              if (missingFileNames.has(path10)) return false;
+              const path11 = toPath3(f);
+              if (getSourceFileByPath(path11)) return true;
+              if (missingFileNames.has(path11)) return false;
               return host.fileExists(f);
             },
             realpath: maybeBind(host, host.realpath),
@@ -146592,8 +146592,8 @@ ${lanes.join("\n")}
         function getSourceFile(fileName) {
           return getSourceFileByPath(toPath3(fileName));
         }
-        function getSourceFileByPath(path10) {
-          return filesByName.get(path10) || void 0;
+        function getSourceFileByPath(path11) {
+          return filesByName.get(path11) || void 0;
         }
         function getDiagnosticsHelper(sourceFile, getDiagnostics2, cancellationToken) {
           if (sourceFile) {
@@ -147236,16 +147236,16 @@ ${lanes.join("\n")}
             addFilePreprocessingFileExplainingDiagnostic(existingFile, reason, Diagnostics.File_name_0_differs_from_already_included_file_name_1_only_in_casing, [fileName, existingFile.fileName]);
           }
         }
-        function createRedirectedSourceFile(redirectTarget, unredirected, fileName, path10, resolvedPath, originalFileName, sourceFileOptions) {
+        function createRedirectedSourceFile(redirectTarget, unredirected, fileName, path11, resolvedPath, originalFileName, sourceFileOptions) {
           var _a22;
           const redirect = parseNodeFactory.createRedirectedSourceFile({ redirectTarget, unredirected });
           redirect.fileName = fileName;
-          redirect.path = path10;
+          redirect.path = path11;
           redirect.resolvedPath = resolvedPath;
           redirect.originalFileName = originalFileName;
           redirect.packageJsonLocations = ((_a22 = sourceFileOptions.packageJsonLocations) == null ? void 0 : _a22.length) ? sourceFileOptions.packageJsonLocations : void 0;
           redirect.packageJsonScope = sourceFileOptions.packageJsonScope;
-          sourceFilesFoundSearchingNodeModules.set(path10, currentNodeModulesDepth > 0);
+          sourceFilesFoundSearchingNodeModules.set(path11, currentNodeModulesDepth > 0);
           return redirect;
         }
         function findSourceFile(fileName, isDefaultLib, ignoreNoDefaultLib, reason, packageId) {
@@ -147267,18 +147267,18 @@ ${lanes.join("\n")}
         }
         function findSourceFileWorker(fileName, isDefaultLib, ignoreNoDefaultLib, reason, packageId) {
           var _a22, _b2;
-          const path10 = toPath3(fileName);
+          const path11 = toPath3(fileName);
           if (useSourceOfProjectReferenceRedirect) {
-            let source = getRedirectFromOutput(path10);
+            let source = getRedirectFromOutput(path11);
             if (!source && host.realpath && options.preserveSymlinks && isDeclarationFileName(fileName) && fileName.includes(nodeModulesPathPart)) {
               const realPath2 = toPath3(host.realpath(fileName));
-              if (realPath2 !== path10) source = getRedirectFromOutput(realPath2);
+              if (realPath2 !== path11) source = getRedirectFromOutput(realPath2);
             }
             if (source == null ? void 0 : source.source) {
               const file2 = findSourceFile(source.source, isDefaultLib, ignoreNoDefaultLib, reason, packageId);
               if (file2) addFileToFilesByName(
                 file2,
-                path10,
+                path11,
                 fileName,
                 /*redirectedPath*/
                 void 0
@@ -147287,8 +147287,8 @@ ${lanes.join("\n")}
             }
           }
           const originalFileName = fileName;
-          if (filesByName.has(path10)) {
-            const file2 = filesByName.get(path10);
+          if (filesByName.has(path11)) {
+            const file2 = filesByName.get(path11);
             const addedReason = addFileIncludeReason(
               file2 || void 0,
               reason,
@@ -147354,28 +147354,28 @@ ${lanes.join("\n")}
             const packageIdKey = packageIdToString(packageId);
             const fileFromPackageId = packageIdToSourceFile.get(packageIdKey);
             if (fileFromPackageId) {
-              const dupFile = createRedirectedSourceFile(fileFromPackageId, file, fileName, path10, toPath3(fileName), originalFileName, sourceFileOptions);
+              const dupFile = createRedirectedSourceFile(fileFromPackageId, file, fileName, path11, toPath3(fileName), originalFileName, sourceFileOptions);
               redirectTargetsMap.add(fileFromPackageId.path, fileName);
-              addFileToFilesByName(dupFile, path10, fileName, redirectedPath);
+              addFileToFilesByName(dupFile, path11, fileName, redirectedPath);
               addFileIncludeReason(
                 dupFile,
                 reason,
                 /*checkExisting*/
                 false
               );
-              sourceFileToPackageName.set(path10, packageIdToPackageName(packageId));
+              sourceFileToPackageName.set(path11, packageIdToPackageName(packageId));
               processingOtherFiles.push(dupFile);
               return dupFile;
             } else if (file) {
               packageIdToSourceFile.set(packageIdKey, file);
-              sourceFileToPackageName.set(path10, packageIdToPackageName(packageId));
+              sourceFileToPackageName.set(path11, packageIdToPackageName(packageId));
             }
           }
-          addFileToFilesByName(file, path10, fileName, redirectedPath);
+          addFileToFilesByName(file, path11, fileName, redirectedPath);
           if (file) {
-            sourceFilesFoundSearchingNodeModules.set(path10, currentNodeModulesDepth > 0);
+            sourceFilesFoundSearchingNodeModules.set(path11, currentNodeModulesDepth > 0);
             file.fileName = fileName;
-            file.path = path10;
+            file.path = path11;
             file.resolvedPath = toPath3(fileName);
             file.originalFileName = originalFileName;
             file.packageJsonLocations = ((_b2 = sourceFileOptions.packageJsonLocations) == null ? void 0 : _b2.length) ? sourceFileOptions.packageJsonLocations : void 0;
@@ -147387,7 +147387,7 @@ ${lanes.join("\n")}
               false
             );
             if (host.useCaseSensitiveFileNames()) {
-              const pathLowerCase = toFileNameLowerCase(path10);
+              const pathLowerCase = toFileNameLowerCase(path11);
               const existingFile = filesByNameIgnoreCase.get(pathLowerCase);
               if (existingFile) {
                 reportFileNamesDifferOnlyInCasingError(fileName, existingFile, reason);
@@ -147420,18 +147420,18 @@ ${lanes.join("\n")}
           }
           return false;
         }
-        function addFileToFilesByName(file, path10, fileName, redirectedPath) {
+        function addFileToFilesByName(file, path11, fileName, redirectedPath) {
           if (redirectedPath) {
             updateFilesByNameMap(fileName, redirectedPath, file);
-            updateFilesByNameMap(fileName, path10, file || false);
+            updateFilesByNameMap(fileName, path11, file || false);
           } else {
-            updateFilesByNameMap(fileName, path10, file);
+            updateFilesByNameMap(fileName, path11, file);
           }
         }
-        function updateFilesByNameMap(fileName, path10, file) {
-          filesByName.set(path10, file);
-          if (file !== void 0) missingFileNames.delete(path10);
-          else missingFileNames.set(path10, fileName);
+        function updateFilesByNameMap(fileName, path11, file) {
+          filesByName.set(path11, file);
+          if (file !== void 0) missingFileNames.delete(path11);
+          else missingFileNames.set(path11, fileName);
         }
         function getRedirectFromSourceFile(fileName) {
           return mapSourceFileToResolvedRef == null ? void 0 : mapSourceFileToResolvedRef.get(toPath3(fileName));
@@ -147439,8 +147439,8 @@ ${lanes.join("\n")}
         function forEachResolvedProjectReference2(cb) {
           return forEachResolvedProjectReference(resolvedProjectReferences, cb);
         }
-        function getRedirectFromOutput(path10) {
-          return mapOutputFileToResolvedRef == null ? void 0 : mapOutputFileToResolvedRef.get(path10);
+        function getRedirectFromOutput(path11) {
+          return mapOutputFileToResolvedRef == null ? void 0 : mapOutputFileToResolvedRef.get(path11);
         }
         function isSourceOfProjectReferenceRedirect(fileName) {
           return useSourceOfProjectReferenceRedirect && !!getRedirectFromSourceFile(fileName);
@@ -147739,7 +147739,7 @@ ${lanes.join("\n")}
             }
             const getCommonSourceDirectory3 = memoize(() => getCommonSourceDirectoryOfConfig(resolvedRef.commandLine, !host.useCaseSensitiveFileNames()));
             commandLine.fileNames.forEach((fileName) => {
-              const path10 = toPath3(fileName);
+              const path11 = toPath3(fileName);
               let outputDts;
               if (!isDeclarationFileName(fileName) && !fileExtensionIs(
                 fileName,
@@ -147753,7 +147753,7 @@ ${lanes.join("\n")}
                   outputDts = outDts;
                 }
               }
-              mapSourceFileToResolvedRef.set(path10, { resolvedRef, outputDts });
+              mapSourceFileToResolvedRef.set(path11, { resolvedRef, outputDts });
             });
           }
           if (commandLine.projectReferences) {
@@ -148441,9 +148441,9 @@ ${lanes.join("\n")}
         host.compilerHost.fileExists = fileExists;
         let directoryExists;
         if (originalDirectoryExists) {
-          directoryExists = host.compilerHost.directoryExists = (path10) => {
-            if (originalDirectoryExists.call(host.compilerHost, path10)) {
-              handleDirectoryCouldBeSymlink(path10);
+          directoryExists = host.compilerHost.directoryExists = (path11) => {
+            if (originalDirectoryExists.call(host.compilerHost, path11)) {
+              handleDirectoryCouldBeSymlink(path11);
               return true;
             }
             if (!host.getResolvedProjectReferences()) return false;
@@ -148462,14 +148462,14 @@ ${lanes.join("\n")}
               });
             }
             return fileOrDirectoryExistsUsingSource(
-              path10,
+              path11,
               /*isFile*/
               false
             );
           };
         }
         if (originalGetDirectories) {
-          host.compilerHost.getDirectories = (path10) => !host.getResolvedProjectReferences() || originalDirectoryExists && originalDirectoryExists.call(host.compilerHost, path10) ? originalGetDirectories.call(host.compilerHost, path10) : [];
+          host.compilerHost.getDirectories = (path11) => !host.getResolvedProjectReferences() || originalDirectoryExists && originalDirectoryExists.call(host.compilerHost, path11) ? originalGetDirectories.call(host.compilerHost, path11) : [];
         }
         if (originalRealpath) {
           host.compilerHost.realpath = (s) => {
@@ -149136,12 +149136,12 @@ ${lanes.join("\n")}
           state.allFileNames = void 0;
         }
         BuilderState2.releaseCache = releaseCache2;
-        function getFilesAffectedBy(state, programOfThisState, path10, cancellationToken, host) {
+        function getFilesAffectedBy(state, programOfThisState, path11, cancellationToken, host) {
           var _a4;
           const result = getFilesAffectedByWithOldState(
             state,
             programOfThisState,
-            path10,
+            path11,
             cancellationToken,
             host
           );
@@ -149149,8 +149149,8 @@ ${lanes.join("\n")}
           return result;
         }
         BuilderState2.getFilesAffectedBy = getFilesAffectedBy;
-        function getFilesAffectedByWithOldState(state, programOfThisState, path10, cancellationToken, host) {
-          const sourceFile = programOfThisState.getSourceFileByPath(path10);
+        function getFilesAffectedByWithOldState(state, programOfThisState, path11, cancellationToken, host) {
+          const sourceFile = programOfThisState.getSourceFileByPath(path11);
           if (!sourceFile) {
             return emptyArray;
           }
@@ -149160,9 +149160,9 @@ ${lanes.join("\n")}
           return (state.referencedMap ? getFilesAffectedByUpdatedShapeWhenModuleEmit : getFilesAffectedByUpdatedShapeWhenNonModuleEmit)(state, programOfThisState, sourceFile, cancellationToken, host);
         }
         BuilderState2.getFilesAffectedByWithOldState = getFilesAffectedByWithOldState;
-        function updateSignatureOfFile(state, signature, path10) {
-          state.fileInfos.get(path10).signature = signature;
-          (state.hasCalledUpdateShapeSignature || (state.hasCalledUpdateShapeSignature = /* @__PURE__ */ new Set())).add(path10);
+        function updateSignatureOfFile(state, signature, path11) {
+          state.fileInfos.get(path11).signature = signature;
+          (state.hasCalledUpdateShapeSignature || (state.hasCalledUpdateShapeSignature = /* @__PURE__ */ new Set())).add(path11);
         }
         BuilderState2.updateSignatureOfFile = updateSignatureOfFile;
         function computeDtsSignature(programOfThisState, sourceFile, cancellationToken, host, onNewSignature) {
@@ -149231,10 +149231,10 @@ ${lanes.join("\n")}
           const seenMap = /* @__PURE__ */ new Set();
           const queue = [sourceFile.resolvedPath];
           while (queue.length) {
-            const path10 = queue.pop();
-            if (!seenMap.has(path10)) {
-              seenMap.add(path10);
-              const references = state.referencedMap.getValues(path10);
+            const path11 = queue.pop();
+            if (!seenMap.has(path11)) {
+              seenMap.add(path11);
+              const references = state.referencedMap.getValues(path11);
               if (references) {
                 for (const key of references.keys()) {
                   queue.push(key);
@@ -149242,9 +149242,9 @@ ${lanes.join("\n")}
               }
             }
           }
-          return arrayFrom(mapDefinedIterator(seenMap.keys(), (path10) => {
+          return arrayFrom(mapDefinedIterator(seenMap.keys(), (path11) => {
             var _a4;
-            return ((_a4 = programOfThisState.getSourceFileByPath(path10)) == null ? void 0 : _a4.fileName) ?? path10;
+            return ((_a4 = programOfThisState.getSourceFileByPath(path11)) == null ? void 0 : _a4.fileName) ?? path11;
           }));
         }
         BuilderState2.getAllDependencies = getAllDependencies;
@@ -149423,7 +149423,7 @@ ${lanes.join("\n")}
           oldInfo.version !== info.version || // Implied formats dont match
           oldInfo.impliedFormat !== info.impliedFormat || // Referenced files changed
           !hasSameKeys(newReferences = referencedMap && referencedMap.getValues(sourceFilePath), oldReferencedMap && oldReferencedMap.getValues(sourceFilePath)) || // Referenced file was deleted in the new program
-          newReferences && forEachKey(newReferences, (path10) => !state.fileInfos.has(path10) && oldState.fileInfos.has(path10))) {
+          newReferences && forEachKey(newReferences, (path11) => !state.fileInfos.has(path11) && oldState.fileInfos.has(path11))) {
             addFileToChangeSet(sourceFilePath);
           } else {
             const sourceFile = newProgram.getSourceFileByPath(sourceFilePath);
@@ -149489,8 +149489,8 @@ ${lanes.join("\n")}
         }
         if (useOldState && state.semanticDiagnosticsPerFile.size !== state.fileInfos.size && oldState.checkPending !== state.checkPending) state.buildInfoEmitPending = true;
         return state;
-        function addFileToChangeSet(path10) {
-          state.changedFilesSet.add(path10);
+        function addFileToChangeSet(path11) {
+          state.changedFilesSet.add(path11);
           if (outFilePath) {
             canCopySemanticDiagnostics = false;
             canCopyEmitDiagnostics = false;
@@ -149554,9 +149554,9 @@ ${lanes.join("\n")}
           result.relatedInformation = relatedInformation ? relatedInformation.length ? relatedInformation.map((r) => convertToDiagnosticRelatedInformation(r, diagnosticFilePath, newProgram, toPathInBuildInfoDirectory)) : [] : void 0;
           return result;
         });
-        function toPathInBuildInfoDirectory(path10) {
+        function toPathInBuildInfoDirectory(path11) {
           buildInfoDirectory ?? (buildInfoDirectory = getDirectoryPath(getNormalizedAbsolutePath(getTsBuildInfoEmitOutputFilePath(newProgram.getCompilerOptions()), newProgram.getCurrentDirectory())));
-          return toPath(path10, buildInfoDirectory, newProgram.getCanonicalFileName);
+          return toPath(path11, buildInfoDirectory, newProgram.getCanonicalFileName);
         }
       }
       function convertToDiagnosticRelatedInformation(diagnostic, diagnosticFilePath, newProgram, toPath3) {
@@ -149631,10 +149631,10 @@ ${lanes.join("\n")}
           state.affectedFilesPendingEmit = void 0;
           state.programEmitPending = void 0;
         }
-        (_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.forEach((emitKind, path10) => {
+        (_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.forEach((emitKind, path11) => {
           const pending = !isForDtsErrors ? emitKind & 7 : emitKind & (7 | 48);
-          if (!pending) state.affectedFilesPendingEmit.delete(path10);
-          else state.affectedFilesPendingEmit.set(path10, pending);
+          if (!pending) state.affectedFilesPendingEmit.delete(path11);
+          else state.affectedFilesPendingEmit.set(path11, pending);
         });
         if (state.programEmitPending) {
           const pending = !isForDtsErrors ? state.programEmitPending & 7 : state.programEmitPending & (7 | 48);
@@ -149654,11 +149654,11 @@ ${lanes.join("\n")}
       function getNextAffectedFilePendingEmit(state, emitOnlyDtsFiles, isForDtsErrors) {
         var _a4;
         if (!((_a4 = state.affectedFilesPendingEmit) == null ? void 0 : _a4.size)) return void 0;
-        return forEachEntry(state.affectedFilesPendingEmit, (emitKind, path10) => {
+        return forEachEntry(state.affectedFilesPendingEmit, (emitKind, path11) => {
           var _a22;
-          const affectedFile = state.program.getSourceFileByPath(path10);
+          const affectedFile = state.program.getSourceFileByPath(path11);
           if (!affectedFile || !sourceFileMayBeEmitted(affectedFile, state.program)) {
-            state.affectedFilesPendingEmit.delete(path10);
+            state.affectedFilesPendingEmit.delete(path11);
             return void 0;
           }
           const seenKind = (_a22 = state.seenEmittedFiles) == null ? void 0 : _a22.get(affectedFile.resolvedPath);
@@ -149674,11 +149674,11 @@ ${lanes.join("\n")}
       function getNextPendingEmitDiagnosticsFile(state, isForDtsErrors) {
         var _a4;
         if (!((_a4 = state.emitDiagnosticsPerFile) == null ? void 0 : _a4.size)) return void 0;
-        return forEachEntry(state.emitDiagnosticsPerFile, (diagnostics, path10) => {
+        return forEachEntry(state.emitDiagnosticsPerFile, (diagnostics, path11) => {
           var _a22;
-          const affectedFile = state.program.getSourceFileByPath(path10);
+          const affectedFile = state.program.getSourceFileByPath(path11);
           if (!affectedFile || !sourceFileMayBeEmitted(affectedFile, state.program)) {
-            state.emitDiagnosticsPerFile.delete(path10);
+            state.emitDiagnosticsPerFile.delete(path11);
             return void 0;
           }
           const seenKind = ((_a22 = state.seenEmittedFiles) == null ? void 0 : _a22.get(affectedFile.resolvedPath)) || 0;
@@ -149713,10 +149713,10 @@ ${lanes.join("\n")}
           host
         );
       }
-      function handleDtsMayChangeOf(state, path10, invalidateJsFiles, cancellationToken, host) {
-        removeSemanticDiagnosticsOf(state, path10);
-        if (!state.changedFilesSet.has(path10)) {
-          const sourceFile = state.program.getSourceFileByPath(path10);
+      function handleDtsMayChangeOf(state, path11, invalidateJsFiles, cancellationToken, host) {
+        removeSemanticDiagnosticsOf(state, path11);
+        if (!state.changedFilesSet.has(path11)) {
+          const sourceFile = state.program.getSourceFileByPath(path11);
           if (sourceFile) {
             BuilderState.updateShapeSignature(
               state,
@@ -149730,13 +149730,13 @@ ${lanes.join("\n")}
             if (invalidateJsFiles) {
               addToAffectedFilesPendingEmit(
                 state,
-                path10,
+                path11,
                 getBuilderFileEmit(state.compilerOptions)
               );
             } else if (getEmitDeclarations(state.compilerOptions)) {
               addToAffectedFilesPendingEmit(
                 state,
-                path10,
+                path11,
                 state.compilerOptions.declarationMap ? 56 : 24
                 /* Dts */
               );
@@ -149744,17 +149744,17 @@ ${lanes.join("\n")}
           }
         }
       }
-      function removeSemanticDiagnosticsOf(state, path10) {
+      function removeSemanticDiagnosticsOf(state, path11) {
         if (!state.semanticDiagnosticsFromOldState) {
           return true;
         }
-        state.semanticDiagnosticsFromOldState.delete(path10);
-        state.semanticDiagnosticsPerFile.delete(path10);
+        state.semanticDiagnosticsFromOldState.delete(path11);
+        state.semanticDiagnosticsPerFile.delete(path11);
         return !state.semanticDiagnosticsFromOldState.size;
       }
-      function isChangedSignature(state, path10) {
-        const oldSignature = Debug.checkDefined(state.oldSignatures).get(path10) || void 0;
-        const newSignature = Debug.checkDefined(state.fileInfos.get(path10)).signature;
+      function isChangedSignature(state, path11) {
+        const oldSignature = Debug.checkDefined(state.oldSignatures).get(path11) || void 0;
+        const newSignature = Debug.checkDefined(state.fileInfos.get(path11)).signature;
         return newSignature !== oldSignature;
       }
       function handleDtsMayChangeOfGlobalScope(state, filePath, invalidateJsFiles, cancellationToken, host) {
@@ -149861,13 +149861,13 @@ ${lanes.join("\n")}
       }
       function getBinderAndCheckerDiagnosticsOfFile(state, sourceFile, cancellationToken, semanticDiagnosticsPerFile) {
         semanticDiagnosticsPerFile ?? (semanticDiagnosticsPerFile = state.semanticDiagnosticsPerFile);
-        const path10 = sourceFile.resolvedPath;
-        const cachedDiagnostics = semanticDiagnosticsPerFile.get(path10);
+        const path11 = sourceFile.resolvedPath;
+        const cachedDiagnostics = semanticDiagnosticsPerFile.get(path11);
         if (cachedDiagnostics) {
           return filterSemanticDiagnostics(cachedDiagnostics, state.compilerOptions);
         }
         const diagnostics = state.program.getBindAndCheckDiagnostics(sourceFile, cancellationToken);
-        semanticDiagnosticsPerFile.set(path10, diagnostics);
+        semanticDiagnosticsPerFile.set(path11, diagnostics);
         state.buildInfoEmitPending = true;
         return filterSemanticDiagnostics(diagnostics, state.compilerOptions);
       }
@@ -150015,11 +150015,11 @@ ${lanes.join("\n")}
         if ((_b = state.affectedFilesPendingEmit) == null ? void 0 : _b.size) {
           const fullEmitForOptions = getBuilderFileEmit(state.compilerOptions);
           const seenFiles = /* @__PURE__ */ new Set();
-          for (const path10 of arrayFrom(state.affectedFilesPendingEmit.keys()).sort(compareStringsCaseSensitive)) {
-            if (tryAddToSet(seenFiles, path10)) {
-              const file = state.program.getSourceFileByPath(path10);
+          for (const path11 of arrayFrom(state.affectedFilesPendingEmit.keys()).sort(compareStringsCaseSensitive)) {
+            if (tryAddToSet(seenFiles, path11)) {
+              const file = state.program.getSourceFileByPath(path11);
               if (!file || !sourceFileMayBeEmitted(file, state.program)) continue;
-              const fileId = toFileId(path10), pendingEmit = state.affectedFilesPendingEmit.get(path10);
+              const fileId = toFileId(path11), pendingEmit = state.affectedFilesPendingEmit.get(path11);
               affectedFilesPendingEmit = append(
                 affectedFilesPendingEmit,
                 pendingEmit === fullEmitForOptions ? fileId : (
@@ -150053,17 +150053,17 @@ ${lanes.join("\n")}
           version: version2
         };
         return buildInfo;
-        function relativeToBuildInfoEnsuringAbsolutePath(path10) {
-          return relativeToBuildInfo(getNormalizedAbsolutePath(path10, currentDirectory));
+        function relativeToBuildInfoEnsuringAbsolutePath(path11) {
+          return relativeToBuildInfo(getNormalizedAbsolutePath(path11, currentDirectory));
         }
-        function relativeToBuildInfo(path10) {
-          return ensurePathIsNonModuleName(getRelativePathFromDirectory(buildInfoDirectory, path10, state.program.getCanonicalFileName));
+        function relativeToBuildInfo(path11) {
+          return ensurePathIsNonModuleName(getRelativePathFromDirectory(buildInfoDirectory, path11, state.program.getCanonicalFileName));
         }
-        function toFileId(path10) {
-          let fileId = fileNameToFileId.get(path10);
+        function toFileId(path11) {
+          let fileId = fileNameToFileId.get(path11);
           if (fileId === void 0) {
-            fileNames.push(relativeToBuildInfo(path10));
-            fileNameToFileId.set(path10, fileId = fileNames.length);
+            fileNames.push(relativeToBuildInfo(path11));
+            fileNameToFileId.set(path11, fileId = fileNames.length);
           }
           return fileId;
         }
@@ -150077,8 +150077,8 @@ ${lanes.join("\n")}
           }
           return fileIdListId;
         }
-        function tryAddRoot(path10, fileId) {
-          const file = state.program.getSourceFile(path10);
+        function tryAddRoot(path11, fileId) {
+          const file = state.program.getSourceFile(path11);
           if (!state.program.getFileIncludeReasons().get(file.path).some(
             (r) => r.kind === 0
             /* RootFile */
@@ -150095,10 +150095,10 @@ ${lanes.join("\n")}
         }
         function toResolvedRoot() {
           let result;
-          rootFileNames.forEach((path10) => {
-            const file = state.program.getSourceFileByPath(path10);
-            if (file && path10 !== file.resolvedPath) {
-              result = append(result, [toFileId(file.resolvedPath), toFileId(path10)]);
+          rootFileNames.forEach((path11) => {
+            const file = state.program.getSourceFileByPath(path11);
+            if (file && path11 !== file.resolvedPath) {
+              result = append(result, [toFileId(file.resolvedPath), toFileId(path11)]);
             }
           });
           return result;
@@ -150206,8 +150206,8 @@ ${lanes.join("\n")}
         function toChangeFileSet() {
           let changeFileSet;
           if (state.changedFilesSet.size) {
-            for (const path10 of arrayFrom(state.changedFilesSet.keys()).sort(compareStringsCaseSensitive)) {
-              changeFileSet = append(changeFileSet, toFileId(path10));
+            for (const path11 of arrayFrom(state.changedFilesSet.keys()).sort(compareStringsCaseSensitive)) {
+              changeFileSet = append(changeFileSet, toFileId(path11));
             }
           }
           return changeFileSet;
@@ -150706,8 +150706,8 @@ ${lanes.join("\n")}
         const changedFilesSet = new Set(map(buildInfo.changeFileSet, toFilePath));
         if (isIncrementalBundleEmitBuildInfo(buildInfo)) {
           buildInfo.fileInfos.forEach((fileInfo, index) => {
-            const path10 = toFilePath(index + 1);
-            fileInfos.set(path10, isString(fileInfo) ? { version: fileInfo, signature: void 0, affectsGlobalScope: void 0, impliedFormat: void 0 } : fileInfo);
+            const path11 = toFilePath(index + 1);
+            fileInfos.set(path11, isString(fileInfo) ? { version: fileInfo, signature: void 0, affectsGlobalScope: void 0, impliedFormat: void 0 } : fileInfo);
           });
           state = {
             fileInfos,
@@ -150726,10 +150726,10 @@ ${lanes.join("\n")}
           filePathsSetList = (_b = buildInfo.fileIdsList) == null ? void 0 : _b.map((fileIds) => new Set(fileIds.map(toFilePath)));
           const emitSignatures = ((_c = buildInfo.options) == null ? void 0 : _c.composite) && !buildInfo.options.outFile ? /* @__PURE__ */ new Map() : void 0;
           buildInfo.fileInfos.forEach((fileInfo, index) => {
-            const path10 = toFilePath(index + 1);
+            const path11 = toFilePath(index + 1);
             const stateFileInfo = toBuilderStateFileInfoForMultiEmit(fileInfo);
-            fileInfos.set(path10, stateFileInfo);
-            if (emitSignatures && stateFileInfo.signature) emitSignatures.set(path10, stateFileInfo.signature);
+            fileInfos.set(path11, stateFileInfo);
+            if (emitSignatures && stateFileInfo.signature) emitSignatures.set(path11, stateFileInfo.signature);
           });
           (_d = buildInfo.emitSignatures) == null ? void 0 : _d.forEach((value) => {
             if (isNumber(value)) emitSignatures.delete(toFilePath(value));
@@ -150783,11 +150783,11 @@ ${lanes.join("\n")}
           close: noop,
           hasChangedEmitSignature: returnFalse
         };
-        function toPathInBuildInfoDirectory(path10) {
-          return toPath(path10, buildInfoDirectory, getCanonicalFileName);
+        function toPathInBuildInfoDirectory(path11) {
+          return toPath(path11, buildInfoDirectory, getCanonicalFileName);
         }
-        function toAbsolutePath(path10) {
-          return getNormalizedAbsolutePath(path10, buildInfoDirectory);
+        function toAbsolutePath(path11) {
+          return getNormalizedAbsolutePath(path11, buildInfoDirectory);
         }
         function toFilePath(fileId) {
           return filePaths[fileId - 1];
@@ -150826,30 +150826,30 @@ ${lanes.join("\n")}
         const roots = /* @__PURE__ */ new Map();
         const resolvedRoots = new Map(program.resolvedRoot);
         program.fileInfos.forEach((fileInfo, index) => {
-          const path10 = toPath(program.fileNames[index], buildInfoDirectory, getCanonicalFileName);
+          const path11 = toPath(program.fileNames[index], buildInfoDirectory, getCanonicalFileName);
           const version22 = isString(fileInfo) ? fileInfo : fileInfo.version;
-          fileInfos.set(path10, version22);
+          fileInfos.set(path11, version22);
           if (rootIndex < program.root.length) {
             const current = program.root[rootIndex];
             const fileId = index + 1;
             if (isArray(current)) {
               if (current[0] <= fileId && fileId <= current[1]) {
-                addRoot(fileId, path10);
+                addRoot(fileId, path11);
                 if (current[1] === fileId) rootIndex++;
               }
             } else if (current === fileId) {
-              addRoot(fileId, path10);
+              addRoot(fileId, path11);
               rootIndex++;
             }
           }
         });
         return { fileInfos, roots };
-        function addRoot(fileId, path10) {
+        function addRoot(fileId, path11) {
           const root = resolvedRoots.get(fileId);
           if (root) {
-            roots.set(toPath(program.fileNames[root - 1], buildInfoDirectory, getCanonicalFileName), path10);
+            roots.set(toPath(program.fileNames[root - 1], buildInfoDirectory, getCanonicalFileName), path11);
           } else {
-            roots.set(path10, void 0);
+            roots.set(path11, void 0);
           }
         }
       }
@@ -150924,11 +150924,11 @@ ${lanes.join("\n")}
           newConfigFileParsingDiagnostics
         );
       }
-      function removeIgnoredPath(path10) {
-        if (endsWith(path10, "/node_modules/.staging")) {
-          return removeSuffix(path10, "/.staging");
+      function removeIgnoredPath(path11) {
+        if (endsWith(path11, "/node_modules/.staging")) {
+          return removeSuffix(path11, "/.staging");
         }
-        return some(ignoredPaths, (searchPath) => path10.includes(searchPath)) ? void 0 : path10;
+        return some(ignoredPaths, (searchPath) => path11.includes(searchPath)) ? void 0 : path11;
       }
       function perceivedOsRootLengthForWatching(pathComponents2, length2) {
         if (length2 <= 1) return 1;
@@ -150954,8 +150954,8 @@ ${lanes.join("\n")}
         const perceivedOsRootLength = perceivedOsRootLengthForWatching(pathComponents2, length2);
         return length2 > perceivedOsRootLength + 1;
       }
-      function canWatchDirectoryOrFilePath(path10) {
-        return canWatchDirectoryOrFile(getPathComponents(path10));
+      function canWatchDirectoryOrFilePath(path11) {
+        return canWatchDirectoryOrFile(getPathComponents(path11));
       }
       function canWatchAtTypes(atTypes) {
         return canWatchAffectedPackageJsonOrNodeModulesOfAtTypes(getDirectoryPath(atTypes));
@@ -151249,11 +151249,11 @@ ${lanes.join("\n")}
           filesWithChangedSetOfUnresolvedImports = void 0;
           return collected;
         }
-        function isFileWithInvalidatedNonRelativeUnresolvedImports(path10) {
+        function isFileWithInvalidatedNonRelativeUnresolvedImports(path11) {
           if (!filesWithInvalidatedNonRelativeUnresolvedImports) {
             return false;
           }
-          const value = filesWithInvalidatedNonRelativeUnresolvedImports.get(path10);
+          const value = filesWithInvalidatedNonRelativeUnresolvedImports.get(path11);
           return !!value && !!value.length;
         }
         function createHasInvalidatedResolutions(customHasInvalidatedResolutions, customHasInvalidatedLibResolutions) {
@@ -151261,7 +151261,7 @@ ${lanes.join("\n")}
           const collected = filesWithInvalidatedResolutions;
           filesWithInvalidatedResolutions = void 0;
           return {
-            hasInvalidatedResolutions: (path10) => customHasInvalidatedResolutions(path10) || allModuleAndTypeResolutionsAreInvalidated || !!(collected == null ? void 0 : collected.has(path10)) || isFileWithInvalidatedNonRelativeUnresolvedImports(path10),
+            hasInvalidatedResolutions: (path11) => customHasInvalidatedResolutions(path11) || allModuleAndTypeResolutionsAreInvalidated || !!(collected == null ? void 0 : collected.has(path11)) || isFileWithInvalidatedNonRelativeUnresolvedImports(path11),
             hasInvalidatedLibResolutions: (libFileName) => {
               var _a4;
               return customHasInvalidatedLibResolutions(libFileName) || !!((_a4 = resolvedLibraries == null ? void 0 : resolvedLibraries.get(libFileName)) == null ? void 0 : _a4.isInvalidated);
@@ -151317,11 +151317,11 @@ ${lanes.join("\n")}
               if (expected) impliedFormatPackageJsons.set(newFile.resolvedPath, newFile.packageJsonLocations);
               else impliedFormatPackageJsons.delete(newFile.resolvedPath);
             });
-            impliedFormatPackageJsons.forEach((existing, path10) => {
-              const newFile = newProgram == null ? void 0 : newProgram.getSourceFileByPath(path10);
-              if (!newFile || newFile.resolvedPath !== path10) {
+            impliedFormatPackageJsons.forEach((existing, path11) => {
+              const newFile = newProgram == null ? void 0 : newProgram.getSourceFileByPath(path11);
+              if (!newFile || newFile.resolvedPath !== path11) {
                 existing.forEach((location) => fileWatchesOfAffectingLocations.get(location).files--);
-                impliedFormatPackageJsons.delete(path10);
+                impliedFormatPackageJsons.delete(path11);
               }
             });
           }
@@ -151340,16 +151340,16 @@ ${lanes.join("\n")}
             packageDirWatchers.delete(packageDirPath);
           }
         }
-        function closeDirectoryWatchesOfFailedLookup(watcher, path10) {
+        function closeDirectoryWatchesOfFailedLookup(watcher, path11) {
           if (watcher.refCount === 0) {
-            directoryWatchesOfFailedLookups.delete(path10);
+            directoryWatchesOfFailedLookups.delete(path11);
             watcher.watcher.close();
           }
         }
-        function closeFileWatcherOfAffectingLocation(watcher, path10) {
+        function closeFileWatcherOfAffectingLocation(watcher, path11) {
           var _a4;
           if (watcher.files === 0 && watcher.resolutions === 0 && !((_a4 = watcher.symlinks) == null ? void 0 : _a4.size)) {
-            fileWatchesOfAffectingLocations.delete(path10);
+            fileWatchesOfAffectingLocations.delete(path11);
             watcher.watcher.close();
           }
         }
@@ -151368,10 +151368,10 @@ ${lanes.join("\n")}
           logChanges
         }) {
           var _a4;
-          const path10 = resolutionHost.toPath(containingFile);
-          const resolutionsInFile = perFileCache.get(path10) || perFileCache.set(path10, createModeAwareCache()).get(path10);
+          const path11 = resolutionHost.toPath(containingFile);
+          const resolutionsInFile = perFileCache.get(path11) || perFileCache.set(path11, createModeAwareCache()).get(path11);
           const resolvedModules = [];
-          const hasInvalidatedNonRelativeUnresolvedImport = logChanges && isFileWithInvalidatedNonRelativeUnresolvedImports(path10);
+          const hasInvalidatedNonRelativeUnresolvedImport = logChanges && isFileWithInvalidatedNonRelativeUnresolvedImports(path11);
           const program = resolutionHost.getCurrentProgram();
           const oldRedirect = program && ((_a4 = program.getRedirectFromSourceFile(containingFile)) == null ? void 0 : _a4.resolvedRef);
           const unmatchedRedirects = oldRedirect ? !redirectedReference || redirectedReference.sourceFile.path !== oldRedirect.sourceFile.path : !!redirectedReference;
@@ -151389,13 +151389,13 @@ ${lanes.join("\n")}
               }
               resolutionsInFile.set(name, mode, resolution);
               if (resolution !== existingResolution) {
-                watchFailedLookupLocationsOfExternalModuleResolutions(name, resolution, path10, getResolutionWithResolvedFileName, deferWatchingNonRelativeResolution);
+                watchFailedLookupLocationsOfExternalModuleResolutions(name, resolution, path11, getResolutionWithResolvedFileName, deferWatchingNonRelativeResolution);
                 if (existingResolution) {
-                  stopWatchFailedLookupLocationOfResolution(existingResolution, path10, getResolutionWithResolvedFileName);
+                  stopWatchFailedLookupLocationOfResolution(existingResolution, path11, getResolutionWithResolvedFileName);
                 }
               }
               if (logChanges && filesWithChangedSetOfUnresolvedImports && !resolutionIsEqualTo(existingResolution, resolution)) {
-                filesWithChangedSetOfUnresolvedImports.push(path10);
+                filesWithChangedSetOfUnresolvedImports.push(path11);
                 logChanges = false;
               }
             } else {
@@ -151426,7 +151426,7 @@ ${lanes.join("\n")}
           if (resolutionsInFile.size() !== seenNamesInFile.size()) {
             resolutionsInFile.forEach((resolution, name, mode) => {
               if (!seenNamesInFile.has(name, mode)) {
-                stopWatchFailedLookupLocationOfResolution(resolution, path10, getResolutionWithResolvedFileName);
+                stopWatchFailedLookupLocationOfResolution(resolution, path11, getResolutionWithResolvedFileName);
                 resolutionsInFile.delete(name, mode);
               }
             });
@@ -151500,18 +151500,18 @@ ${lanes.join("\n")}
           if (!resolution || resolution.isInvalidated) {
             const existingResolution = resolution;
             resolution = resolveLibrary(libraryName, resolveFrom, options, host, libraryResolutionCache);
-            const path10 = resolutionHost.toPath(resolveFrom);
+            const path11 = resolutionHost.toPath(resolveFrom);
             watchFailedLookupLocationsOfExternalModuleResolutions(
               libraryName,
               resolution,
-              path10,
+              path11,
               getResolvedModuleFromResolution,
               /*deferWatchingNonRelativeResolution*/
               false
             );
             resolvedLibraries.set(libFileName, resolution);
             if (existingResolution) {
-              stopWatchFailedLookupLocationOfResolution(existingResolution, path10, getResolvedModuleFromResolution);
+              stopWatchFailedLookupLocationOfResolution(existingResolution, path11, getResolvedModuleFromResolution);
             }
           } else {
             if (isTraceEnabled(options, host)) {
@@ -151530,8 +151530,8 @@ ${lanes.join("\n")}
         }
         function resolveSingleModuleNameWithoutWatching(moduleName, containingFile) {
           var _a4, _b;
-          const path10 = resolutionHost.toPath(containingFile);
-          const resolutionsInFile = resolvedModuleNames.get(path10);
+          const path11 = resolutionHost.toPath(containingFile);
+          const resolutionsInFile = resolvedModuleNames.get(path11);
           const resolution = resolutionsInFile == null ? void 0 : resolutionsInFile.get(
             moduleName,
             /*mode*/
@@ -151688,13 +151688,13 @@ ${lanes.join("\n")}
             (symlinkWatcher.symlinks ?? (symlinkWatcher.symlinks = /* @__PURE__ */ new Set())).add(affectingLocation);
           }
         }
-        function invalidateAffectingFileWatcher(path10, packageJsonMap) {
+        function invalidateAffectingFileWatcher(path11, packageJsonMap) {
           var _a4;
-          const watcher = fileWatchesOfAffectingLocations.get(path10);
-          if (watcher == null ? void 0 : watcher.resolutions) (affectingPathChecks ?? (affectingPathChecks = /* @__PURE__ */ new Set())).add(path10);
-          if (watcher == null ? void 0 : watcher.files) (affectingPathChecksForFile ?? (affectingPathChecksForFile = /* @__PURE__ */ new Set())).add(path10);
+          const watcher = fileWatchesOfAffectingLocations.get(path11);
+          if (watcher == null ? void 0 : watcher.resolutions) (affectingPathChecks ?? (affectingPathChecks = /* @__PURE__ */ new Set())).add(path11);
+          if (watcher == null ? void 0 : watcher.files) (affectingPathChecksForFile ?? (affectingPathChecksForFile = /* @__PURE__ */ new Set())).add(path11);
           (_a4 = watcher == null ? void 0 : watcher.symlinks) == null ? void 0 : _a4.forEach((path22) => invalidateAffectingFileWatcher(path22, packageJsonMap));
-          packageJsonMap == null ? void 0 : packageJsonMap.delete(resolutionHost.toPath(path10));
+          packageJsonMap == null ? void 0 : packageJsonMap.delete(resolutionHost.toPath(path11));
         }
         function watchFailedLookupLocationOfNonRelativeModuleResolutions() {
           nonRelativeExternalModuleResolutions.forEach(watchFailedLookupLocationOfResolution);
@@ -151933,7 +151933,7 @@ ${lanes.join("\n")}
         function invalidatePackageJsonMap() {
           const packageJsonMap = moduleResolutionCache.getPackageJsonInfoCache().getInternalMap();
           if (packageJsonMap && (failedLookupChecks || startsWithPathChecks || isInDirectoryChecks)) {
-            packageJsonMap.forEach((_value, path10) => isInvalidatedFailedLookup(path10) ? packageJsonMap.delete(path10) : void 0);
+            packageJsonMap.forEach((_value, path11) => isInvalidatedFailedLookup(path11) ? packageJsonMap.delete(path11) : void 0);
           }
         }
         function invalidateResolutionsOfFailedLookupLocations() {
@@ -152551,9 +152551,9 @@ ${lanes.join("\n")}
           getDefaultLibLocation: maybeBind(host, host.getDefaultLibLocation),
           getDefaultLibFileName: (options) => host.getDefaultLibFileName(options),
           writeFile: createWriteFileMeasuringIO(
-            (path10, data, writeByteOrderMark) => host.writeFile(path10, data, writeByteOrderMark),
-            (path10) => host.createDirectory(path10),
-            (path10) => host.directoryExists(path10)
+            (path11, data, writeByteOrderMark) => host.writeFile(path11, data, writeByteOrderMark),
+            (path11) => host.createDirectory(path11),
+            (path11) => host.directoryExists(path11)
           ),
           getCurrentDirectory: memoize(() => host.getCurrentDirectory()),
           useCaseSensitiveFileNames: () => useCaseSensitiveFileNames2,
@@ -152624,16 +152624,16 @@ ${lanes.join("\n")}
           getCurrentDirectory: memoize(() => system.getCurrentDirectory()),
           getDefaultLibLocation,
           getDefaultLibFileName: (options) => combinePaths(getDefaultLibLocation(), getDefaultLibFileName(options)),
-          fileExists: (path10) => system.fileExists(path10),
-          readFile: (path10, encoding) => system.readFile(path10, encoding),
-          directoryExists: (path10) => system.directoryExists(path10),
-          getDirectories: (path10) => system.getDirectories(path10),
-          readDirectory: (path10, extensions, exclude, include, depth) => system.readDirectory(path10, extensions, exclude, include, depth),
+          fileExists: (path11) => system.fileExists(path11),
+          readFile: (path11, encoding) => system.readFile(path11, encoding),
+          directoryExists: (path11) => system.directoryExists(path11),
+          getDirectories: (path11) => system.getDirectories(path11),
+          readDirectory: (path11, extensions, exclude, include, depth) => system.readDirectory(path11, extensions, exclude, include, depth),
           realpath: maybeBind(system, system.realpath),
           getEnvironmentVariable: maybeBind(system, system.getEnvironmentVariable),
           trace: (s) => system.write(s + system.newLine),
-          createDirectory: (path10) => system.createDirectory(path10),
-          writeFile: (path10, data, writeByteOrderMark) => system.writeFile(path10, data, writeByteOrderMark),
+          createDirectory: (path11) => system.createDirectory(path11),
+          writeFile: (path11, data, writeByteOrderMark) => system.writeFile(path11, data, writeByteOrderMark),
           createHash: maybeBind(system, system.createHash),
           createProgram: createProgram2 || createEmitAndSemanticDiagnosticsBuilderProgram,
           storeSignatureInfo: system.storeSignatureInfo,
@@ -152946,7 +152946,7 @@ ${lanes.join("\n")}
             originalWriteFile,
             readFileWithCache
           } = changeCompilerHostLikeToUseCache(compilerHost, toPath3);
-          if (isProgramUptoDate(getCurrentProgram(), rootFileNames, compilerOptions, (path10) => getSourceVersion(path10, readFileWithCache), (fileName) => compilerHost.fileExists(fileName), hasInvalidatedResolutions, hasInvalidatedLibResolutions, hasChangedAutomaticTypeDirectiveNames, getParsedCommandLine, projectReferences)) {
+          if (isProgramUptoDate(getCurrentProgram(), rootFileNames, compilerOptions, (path11) => getSourceVersion(path11, readFileWithCache), (fileName) => compilerHost.fileExists(fileName), hasInvalidatedResolutions, hasInvalidatedLibResolutions, hasChangedAutomaticTypeDirectiveNames, getParsedCommandLine, projectReferences)) {
             if (hasChangedConfigFileParsingErrors) {
               if (reportFileChangeDetectedOnCreateProgram) {
                 reportWatchDiagnostic(Diagnostics.File_change_detected_Starting_incremental_compilation);
@@ -153040,14 +153040,14 @@ ${lanes.join("\n")}
           return typeof hostSourceFile.version === "boolean";
         }
         function fileExists(fileName) {
-          const path10 = toPath3(fileName);
-          if (isFileMissingOnHost(sourceFilesCache.get(path10))) {
+          const path11 = toPath3(fileName);
+          if (isFileMissingOnHost(sourceFilesCache.get(path11))) {
             return false;
           }
           return directoryStructureHost.fileExists(fileName);
         }
-        function getVersionedSourceFileByPath(fileName, path10, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
-          const hostSourceFile = sourceFilesCache.get(path10);
+        function getVersionedSourceFileByPath(fileName, path11, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
+          const hostSourceFile = sourceFilesCache.get(path11);
           if (isFileMissingOnHost(hostSourceFile)) {
             return void 0;
           }
@@ -153059,41 +153059,41 @@ ${lanes.join("\n")}
                 hostSourceFile.sourceFile = sourceFile;
                 hostSourceFile.version = sourceFile.version;
                 if (!hostSourceFile.fileWatcher) {
-                  hostSourceFile.fileWatcher = watchFilePath(path10, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
+                  hostSourceFile.fileWatcher = watchFilePath(path11, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
                 }
               } else {
                 if (hostSourceFile.fileWatcher) {
                   hostSourceFile.fileWatcher.close();
                 }
-                sourceFilesCache.set(path10, false);
+                sourceFilesCache.set(path11, false);
               }
             } else {
               if (sourceFile) {
-                const fileWatcher = watchFilePath(path10, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
-                sourceFilesCache.set(path10, { sourceFile, version: sourceFile.version, fileWatcher });
+                const fileWatcher = watchFilePath(path11, fileName, onSourceFileChange, 250, watchOptions, WatchType.SourceFile);
+                sourceFilesCache.set(path11, { sourceFile, version: sourceFile.version, fileWatcher });
               } else {
-                sourceFilesCache.set(path10, false);
+                sourceFilesCache.set(path11, false);
               }
             }
             return sourceFile;
           }
           return hostSourceFile.sourceFile;
         }
-        function nextSourceFileVersion(path10) {
-          const hostSourceFile = sourceFilesCache.get(path10);
+        function nextSourceFileVersion(path11) {
+          const hostSourceFile = sourceFilesCache.get(path11);
           if (hostSourceFile !== void 0) {
             if (isFileMissingOnHost(hostSourceFile)) {
-              sourceFilesCache.set(path10, { version: false });
+              sourceFilesCache.set(path11, { version: false });
             } else {
               hostSourceFile.version = false;
             }
           }
         }
-        function getSourceVersion(path10, readFileWithCache) {
-          const hostSourceFile = sourceFilesCache.get(path10);
+        function getSourceVersion(path11, readFileWithCache) {
+          const hostSourceFile = sourceFilesCache.get(path11);
           if (!hostSourceFile) return void 0;
           if (hostSourceFile.version) return hostSourceFile.version;
-          const text = readFileWithCache(path10);
+          const text = readFileWithCache(path11);
           return text !== void 0 ? getSourceFileVersionAsHashFromText(compilerHost, text) : void 0;
         }
         function onReleaseOldSourceFile(oldSourceFile, _oldOptions, hasSourceFileByPath) {
@@ -153272,28 +153272,28 @@ ${lanes.join("\n")}
         }
         function onReleaseParsedCommandLine(fileName) {
           var _a4;
-          const path10 = toPath3(fileName);
-          const config2 = parsedConfigs == null ? void 0 : parsedConfigs.get(path10);
+          const path11 = toPath3(fileName);
+          const config2 = parsedConfigs == null ? void 0 : parsedConfigs.get(path11);
           if (!config2) return;
-          parsedConfigs.delete(path10);
+          parsedConfigs.delete(path11);
           if (config2.watchedDirectories) clearMap(config2.watchedDirectories, closeFileWatcherOf);
           (_a4 = config2.watcher) == null ? void 0 : _a4.close();
-          clearSharedExtendedConfigFileWatcher(path10, sharedExtendedConfigFileWatchers);
+          clearSharedExtendedConfigFileWatcher(path11, sharedExtendedConfigFileWatchers);
         }
-        function watchFilePath(path10, file, callback, pollingInterval, options, watchType) {
-          return watchFile2(file, (fileName, eventKind) => callback(fileName, eventKind, path10), pollingInterval, options, watchType);
+        function watchFilePath(path11, file, callback, pollingInterval, options, watchType) {
+          return watchFile2(file, (fileName, eventKind) => callback(fileName, eventKind, path11), pollingInterval, options, watchType);
         }
-        function onSourceFileChange(fileName, eventKind, path10) {
-          updateCachedSystemWithFile(fileName, path10, eventKind);
-          if (eventKind === 2 && sourceFilesCache.has(path10)) {
-            resolutionCache.invalidateResolutionOfFile(path10);
+        function onSourceFileChange(fileName, eventKind, path11) {
+          updateCachedSystemWithFile(fileName, path11, eventKind);
+          if (eventKind === 2 && sourceFilesCache.has(path11)) {
+            resolutionCache.invalidateResolutionOfFile(path11);
           }
-          nextSourceFileVersion(path10);
+          nextSourceFileVersion(path11);
           scheduleProgramUpdate();
         }
-        function updateCachedSystemWithFile(fileName, path10, eventKind) {
+        function updateCachedSystemWithFile(fileName, path11, eventKind) {
           if (cachedDirectoryStructureHost) {
-            cachedDirectoryStructureHost.addOrDeleteFile(fileName, path10, eventKind);
+            cachedDirectoryStructureHost.addOrDeleteFile(fileName, path11, eventKind);
           }
         }
         function watchMissingFilePath(missingFilePath, missingFileName) {
@@ -153514,9 +153514,9 @@ ${lanes.join("\n")}
       }
       function createSolutionBuilderHostBase(system, createProgram2, reportDiagnostic, reportSolutionBuilderStatus) {
         const host = createProgramHost(system, createProgram2);
-        host.getModifiedTime = system.getModifiedTime ? (path10) => system.getModifiedTime(path10) : returnUndefined;
-        host.setModifiedTime = system.setModifiedTime ? (path10, date3) => system.setModifiedTime(path10, date3) : noop;
-        host.deleteFile = system.deleteFile ? (path10) => system.deleteFile(path10) : noop;
+        host.getModifiedTime = system.getModifiedTime ? (path11) => system.getModifiedTime(path11) : returnUndefined;
+        host.setModifiedTime = system.setModifiedTime ? (path11, date3) => system.setModifiedTime(path11, date3) : noop;
+        host.deleteFile = system.deleteFile ? (path11) => system.deleteFile(path11) : noop;
         host.reportDiagnostic = reportDiagnostic || createDiagnosticReporter(system);
         host.reportSolutionBuilderStatus = reportSolutionBuilderStatus || createBuilderStatusReporter(system);
         host.now = maybeBind(system, system.now);
@@ -153687,8 +153687,8 @@ ${lanes.join("\n")}
       }
       function toResolvedConfigFilePath(state, fileName) {
         const { resolvedConfigFilePaths } = state;
-        const path10 = resolvedConfigFilePaths.get(fileName);
-        if (path10 !== void 0) return path10;
+        const path11 = resolvedConfigFilePaths.get(fileName);
+        if (path11 !== void 0) return path11;
         const resolvedPath = toPath2(state, fileName);
         resolvedConfigFilePaths.set(fileName, resolvedPath);
         return resolvedPath;
@@ -154076,7 +154076,7 @@ ${lanes.join("\n")}
             void 0,
             (name, text, writeByteOrderMark, onError, sourceFiles, data) => {
               var _a22;
-              const path10 = toPath2(state, name);
+              const path11 = toPath2(state, name);
               emittedOutputs.set(toPath2(state, name), name);
               if (data == null ? void 0 : data.buildInfo) {
                 now || (now = getCurrentTime(state.host));
@@ -154106,7 +154106,7 @@ ${lanes.join("\n")}
               );
               if (data == null ? void 0 : data.differsOnlyInMap) state.host.setModifiedTime(name, modifiedTime);
               else if (!isIncremental && state.watch) {
-                (outputTimeStampMap || (outputTimeStampMap = getOutputTimeStampMap(state, projectPath))).set(path10, now || (now = getCurrentTime(state.host)));
+                (outputTimeStampMap || (outputTimeStampMap = getOutputTimeStampMap(state, projectPath))).set(path11, now || (now = getCurrentTime(state.host)));
               }
             },
             cancellationToken,
@@ -154290,8 +154290,8 @@ ${lanes.join("\n")}
         return !!value.watcher;
       }
       function getModifiedTime2(state, fileName) {
-        const path10 = toPath2(state, fileName);
-        const existing = state.filesWatched.get(path10);
+        const path11 = toPath2(state, fileName);
+        const existing = state.filesWatched.get(path11);
         if (state.watch && !!existing) {
           if (!isFileWatcherWithModifiedTime(existing)) return existing;
           if (existing.modifiedTime) return existing.modifiedTime;
@@ -154299,20 +154299,20 @@ ${lanes.join("\n")}
         const result = getModifiedTime(state.host, fileName);
         if (state.watch) {
           if (existing) existing.modifiedTime = result;
-          else state.filesWatched.set(path10, result);
+          else state.filesWatched.set(path11, result);
         }
         return result;
       }
       function watchFile(state, file, callback, pollingInterval, options, watchType, project) {
-        const path10 = toPath2(state, file);
-        const existing = state.filesWatched.get(path10);
+        const path11 = toPath2(state, file);
+        const existing = state.filesWatched.get(path11);
         if (existing && isFileWatcherWithModifiedTime(existing)) {
           existing.callbacks.push(callback);
         } else {
           const watcher = state.watchFile(
             file,
             (fileName, eventKind, modifiedTime) => {
-              const existing2 = Debug.checkDefined(state.filesWatched.get(path10));
+              const existing2 = Debug.checkDefined(state.filesWatched.get(path11));
               Debug.assert(isFileWatcherWithModifiedTime(existing2));
               existing2.modifiedTime = modifiedTime;
               existing2.callbacks.forEach((cb) => cb(fileName, eventKind, modifiedTime));
@@ -154322,14 +154322,14 @@ ${lanes.join("\n")}
             watchType,
             project
           );
-          state.filesWatched.set(path10, { callbacks: [callback], watcher, modifiedTime: existing });
+          state.filesWatched.set(path11, { callbacks: [callback], watcher, modifiedTime: existing });
         }
         return {
           close: () => {
-            const existing2 = Debug.checkDefined(state.filesWatched.get(path10));
+            const existing2 = Debug.checkDefined(state.filesWatched.get(path11));
             Debug.assert(isFileWatcherWithModifiedTime(existing2));
             if (existing2.callbacks.length === 1) {
-              state.filesWatched.delete(path10);
+              state.filesWatched.delete(path11);
               closeFileWatcherOf(existing2);
             } else {
               unorderedRemoveItem(existing2.callbacks, callback);
@@ -154344,19 +154344,19 @@ ${lanes.join("\n")}
         return result;
       }
       function getBuildInfoCacheEntry(state, buildInfoPath, resolvedConfigPath) {
-        const path10 = toPath2(state, buildInfoPath);
+        const path11 = toPath2(state, buildInfoPath);
         const existing = state.buildInfoCache.get(resolvedConfigPath);
-        return (existing == null ? void 0 : existing.path) === path10 ? existing : void 0;
+        return (existing == null ? void 0 : existing.path) === path11 ? existing : void 0;
       }
       function getBuildInfo3(state, buildInfoPath, resolvedConfigPath, modifiedTime) {
-        const path10 = toPath2(state, buildInfoPath);
+        const path11 = toPath2(state, buildInfoPath);
         const existing = state.buildInfoCache.get(resolvedConfigPath);
-        if (existing !== void 0 && existing.path === path10) {
+        if (existing !== void 0 && existing.path === path11) {
           return existing.buildInfo || void 0;
         }
         const value = state.readFileWithCache(buildInfoPath);
         const buildInfo = value ? getBuildInfo(buildInfoPath, value) : void 0;
-        state.buildInfoCache.set(resolvedConfigPath, { path: path10, buildInfo: buildInfo || false, modifiedTime: modifiedTime || missingFileModifiedTime });
+        state.buildInfoCache.set(resolvedConfigPath, { path: path11, buildInfo: buildInfo || false, modifiedTime: modifiedTime || missingFileModifiedTime });
         return buildInfo;
       }
       function checkConfigFileUpToDateStatus(state, configFile, oldestOutputFileTime, oldestOutputFileName) {
@@ -154537,11 +154537,11 @@ ${lanes.join("\n")}
           const outputTimeStampMap = getOutputTimeStampMap(state, resolvedPath);
           for (const output of outputs) {
             if (output === buildInfoPath) continue;
-            const path10 = toPath2(state, output);
-            let outputTime = outputTimeStampMap == null ? void 0 : outputTimeStampMap.get(path10);
+            const path11 = toPath2(state, output);
+            let outputTime = outputTimeStampMap == null ? void 0 : outputTimeStampMap.get(path11);
             if (!outputTime) {
               outputTime = getModifiedTime(state.host, output);
-              outputTimeStampMap == null ? void 0 : outputTimeStampMap.set(path10, outputTime);
+              outputTimeStampMap == null ? void 0 : outputTimeStampMap.set(path11, outputTime);
             }
             if (outputTime === missingFileModifiedTime) {
               return {
@@ -154595,7 +154595,7 @@ ${lanes.join("\n")}
         const packageJsonLookups = state.lastCachedPackageJsonLookups.get(resolvedPath);
         const dependentPackageFileStatus = packageJsonLookups && forEachKey(
           packageJsonLookups,
-          (path10) => checkConfigFileUpToDateStatus(state, path10, oldestOutputFileTime, oldestOutputFileName)
+          (path11) => checkConfigFileUpToDateStatus(state, path11, oldestOutputFileTime, oldestOutputFileName)
         );
         if (dependentPackageFileStatus) return dependentPackageFileStatus;
         return {
@@ -154645,8 +154645,8 @@ ${lanes.join("\n")}
         if (!skipOutputs || outputs.length !== skipOutputs.size) {
           let reportVerbose = !!state.options.verbose;
           for (const file of outputs) {
-            const path10 = toPath2(state, file);
-            if (skipOutputs == null ? void 0 : skipOutputs.has(path10)) continue;
+            const path11 = toPath2(state, file);
+            if (skipOutputs == null ? void 0 : skipOutputs.has(path11)) continue;
             if (reportVerbose) {
               reportVerbose = false;
               reportStatus(state, verboseMessage, proj.options.configFilePath);
@@ -154654,8 +154654,8 @@ ${lanes.join("\n")}
             host.setModifiedTime(file, now || (now = getCurrentTime(state.host)));
             if (file === buildInfoPath) getBuildInfoCacheEntry(state, buildInfoPath, projectPath).modifiedTime = now;
             else if (outputTimeStampMap) {
-              outputTimeStampMap.set(path10, now);
-              modifiedOutputs.add(path10);
+              outputTimeStampMap.set(path11, now);
+              modifiedOutputs.add(path11);
             }
           }
         }
@@ -155083,8 +155083,8 @@ ${lanes.join("\n")}
           close: () => stopWatching(state)
         };
       }
-      function relName(state, path10) {
-        return convertToRelativePath(path10, state.compilerHost.getCurrentDirectory(), state.compilerHost.getCanonicalFileName);
+      function relName(state, path11) {
+        return convertToRelativePath(path11, state.compilerHost.getCurrentDirectory(), state.compilerHost.getCanonicalFileName);
       }
       function reportStatus(state, message, ...args) {
         state.host.reportSolutionBuilderStatus(createCompilerDiagnostic(message, ...args));
@@ -155303,13 +155303,13 @@ ${lanes.join("\n")}
         } else if (file.isDeclarationFile) {
           return "Definitions";
         }
-        const path10 = file.path;
-        if (fileExtensionIsOneOf(path10, supportedTSExtensionsFlat)) {
+        const path11 = file.path;
+        if (fileExtensionIsOneOf(path11, supportedTSExtensionsFlat)) {
           return "TypeScript";
-        } else if (fileExtensionIsOneOf(path10, supportedJSExtensionsFlat)) {
+        } else if (fileExtensionIsOneOf(path11, supportedJSExtensionsFlat)) {
           return "JavaScript";
         } else if (fileExtensionIs(
-          path10,
+          path11,
           ".json"
           /* Json */
         )) {
@@ -155921,7 +155921,7 @@ ${lanes.join("\n")}
             );
           }
         }
-        const commandLine = parseCommandLine(commandLineArgs, (path10) => system.readFile(path10));
+        const commandLine = parseCommandLine(commandLineArgs, (path11) => system.readFile(path11));
         if (commandLine.options.generateCpuProfile && system.enableCPUProfiler) {
           system.enableCPUProfiler(commandLine.options.generateCpuProfile, () => executeCommandLineWorker(
             system,
@@ -157797,12 +157797,12 @@ ${lanes.join("\n")}
         return nodeCoreModules.has(moduleName) ? "node" : moduleName;
       }
       function loadSafeList(host, safeListPath) {
-        const result = readConfigFile(safeListPath, (path10) => host.readFile(path10));
+        const result = readConfigFile(safeListPath, (path11) => host.readFile(path11));
         return new Map(Object.entries(result.config));
       }
       function loadTypesMap(host, typesMapPath) {
         var _a4;
-        const result = readConfigFile(typesMapPath, (path10) => host.readFile(path10));
+        const result = readConfigFile(typesMapPath, (path11) => host.readFile(path11));
         if ((_a4 = result.config) == null ? void 0 : _a4.simpleMap) {
           return new Map(Object.entries(result.config.simpleMap));
         }
@@ -157814,9 +157814,9 @@ ${lanes.join("\n")}
         }
         const inferredTypings = /* @__PURE__ */ new Map();
         fileNames = mapDefined(fileNames, (fileName) => {
-          const path10 = normalizePath(fileName);
-          if (hasJSFileExtension(path10)) {
-            return path10;
+          const path11 = normalizePath(fileName);
+          if (hasJSFileExtension(path11)) {
+            return path11;
           }
         });
         const filesToWatch = [];
@@ -157878,7 +157878,7 @@ ${lanes.join("\n")}
           let manifestTypingNames;
           if (host.fileExists(manifestPath)) {
             filesToWatch2.push(manifestPath);
-            manifest = readConfigFile(manifestPath, (path10) => host.readFile(path10)).config;
+            manifest = readConfigFile(manifestPath, (path11) => host.readFile(path11)).config;
             manifestTypingNames = flatMap([manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies, manifest.peerDependencies], getOwnKeys);
             addInferredTypings(manifestTypingNames, `Typing names in '${manifestPath}' dependencies`);
           }
@@ -157912,7 +157912,7 @@ ${lanes.join("\n")}
           if (log) log(`Searching for typing names in ${packagesFolderPath}; all files: ${JSON.stringify(dependencyManifestNames)}`);
           for (const manifestPath2 of dependencyManifestNames) {
             const normalizedFileName = normalizePath(manifestPath2);
-            const result2 = readConfigFile(normalizedFileName, (path10) => host.readFile(path10));
+            const result2 = readConfigFile(normalizedFileName, (path11) => host.readFile(path11));
             const manifest2 = result2.config;
             if (!manifest2.name) {
               continue;
@@ -160692,14 +160692,14 @@ ${lanes.join("\n")}
       function tryGetDirectories(host, directoryName) {
         return tryIOAndConsumeErrors(host, host.getDirectories, directoryName) || [];
       }
-      function tryReadDirectory(host, path10, extensions, exclude, include) {
-        return tryIOAndConsumeErrors(host, host.readDirectory, path10, extensions, exclude, include) || emptyArray;
+      function tryReadDirectory(host, path11, extensions, exclude, include) {
+        return tryIOAndConsumeErrors(host, host.readDirectory, path11, extensions, exclude, include) || emptyArray;
       }
-      function tryFileExists(host, path10) {
-        return tryIOAndConsumeErrors(host, host.fileExists, path10);
+      function tryFileExists(host, path11) {
+        return tryIOAndConsumeErrors(host, host.fileExists, path11);
       }
-      function tryDirectoryExists(host, path10) {
-        return tryAndIgnoreErrors(() => directoryProbablyExists(path10, host)) || false;
+      function tryDirectoryExists(host, path11) {
+        return tryAndIgnoreErrors(() => directoryProbablyExists(path11, host)) || false;
       }
       function tryAndIgnoreErrors(cb) {
         try {
@@ -161541,13 +161541,13 @@ ${lanes.join("\n")}
       function getIsExcluded(excludePatterns, host) {
         var _a4;
         const realpathsWithSymlinks = (_a4 = host.getSymlinkCache) == null ? void 0 : _a4.call(host).getSymlinkedDirectoriesByRealpath();
-        return ({ fileName, path: path10 }) => {
+        return ({ fileName, path: path11 }) => {
           if (excludePatterns.some((p) => p.test(fileName))) return true;
           if ((realpathsWithSymlinks == null ? void 0 : realpathsWithSymlinks.size) && pathContainsNodeModules(fileName)) {
             let dir = getDirectoryPath(fileName);
             return forEachAncestorDirectoryStoppingAtGlobalCache(
               host,
-              getDirectoryPath(path10),
+              getDirectoryPath(path11),
               (dirPath) => {
                 const symlinks = realpathsWithSymlinks.get(ensureTrailingDirectorySeparator(dirPath));
                 if (symlinks) {
@@ -163203,14 +163203,14 @@ ${lanes.join("\n")}
           return settingsOrHost;
         }
         function acquireDocument(fileName, compilationSettings, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
-          const path10 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path11 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(getCompilationSettings(compilationSettings));
-          return acquireDocumentWithKey(fileName, path10, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
+          return acquireDocumentWithKey(fileName, path11, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
         }
-        function acquireDocumentWithKey(fileName, path10, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
+        function acquireDocumentWithKey(fileName, path11, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
           return acquireOrUpdateDocument(
             fileName,
-            path10,
+            path11,
             compilationSettings,
             key,
             scriptSnapshot,
@@ -163222,14 +163222,14 @@ ${lanes.join("\n")}
           );
         }
         function updateDocument(fileName, compilationSettings, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
-          const path10 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path11 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(getCompilationSettings(compilationSettings));
-          return updateDocumentWithKey(fileName, path10, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
+          return updateDocumentWithKey(fileName, path11, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions);
         }
-        function updateDocumentWithKey(fileName, path10, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
+        function updateDocumentWithKey(fileName, path11, compilationSettings, key, scriptSnapshot, version22, scriptKind, languageVersionOrOptions) {
           return acquireOrUpdateDocument(
             fileName,
-            path10,
+            path11,
             getCompilationSettings(compilationSettings),
             key,
             scriptSnapshot,
@@ -163245,7 +163245,7 @@ ${lanes.join("\n")}
           Debug.assert(scriptKind === void 0 || !entry || entry.sourceFile.scriptKind === scriptKind, `Script kind should match provided ScriptKind:${scriptKind} and sourceFile.scriptKind: ${entry == null ? void 0 : entry.sourceFile.scriptKind}, !entry: ${!entry}`);
           return entry;
         }
-        function acquireOrUpdateDocument(fileName, path10, compilationSettingsOrHost, key, scriptSnapshot, version22, acquiring, scriptKind, languageVersionOrOptions) {
+        function acquireOrUpdateDocument(fileName, path11, compilationSettingsOrHost, key, scriptSnapshot, version22, acquiring, scriptKind, languageVersionOrOptions) {
           var _a4, _b, _c, _d;
           scriptKind = ensureScriptKind(fileName, scriptKind);
           const compilationSettings = getCompilationSettings(compilationSettingsOrHost);
@@ -163253,7 +163253,7 @@ ${lanes.join("\n")}
           const scriptTarget = scriptKind === 6 ? 100 : getEmitScriptTarget(compilationSettings);
           const sourceFileOptions = typeof languageVersionOrOptions === "object" ? languageVersionOrOptions : {
             languageVersion: scriptTarget,
-            impliedNodeFormat: host && getImpliedNodeFormatForFile(path10, (_d = (_c = (_b = (_a4 = host.getCompilerHost) == null ? void 0 : _a4.call(host)) == null ? void 0 : _b.getModuleResolutionCache) == null ? void 0 : _c.call(_b)) == null ? void 0 : _d.getPackageJsonInfoCache(), host, compilationSettings),
+            impliedNodeFormat: host && getImpliedNodeFormatForFile(path11, (_d = (_c = (_b = (_a4 = host.getCompilerHost) == null ? void 0 : _a4.call(host)) == null ? void 0 : _b.getModuleResolutionCache) == null ? void 0 : _c.call(_b)) == null ? void 0 : _d.getPackageJsonInfoCache(), host, compilationSettings),
             setExternalModuleIndicator: getSetExternalModuleIndicator(compilationSettings),
             jsDocParsingMode
           };
@@ -163266,15 +163266,15 @@ ${lanes.join("\n")}
             if (buckets.size > oldBucketCount) {
               tracing.instant(tracing.Phase.Session, "createdDocumentRegistryBucket", { configFilePath: compilationSettings.configFilePath, key: keyWithMode });
             }
-            const otherBucketKey = !isDeclarationFileName(path10) && forEachEntry(buckets, (bucket2, bucketKey) => bucketKey !== keyWithMode && bucket2.has(path10) && bucketKey);
+            const otherBucketKey = !isDeclarationFileName(path11) && forEachEntry(buckets, (bucket2, bucketKey) => bucketKey !== keyWithMode && bucket2.has(path11) && bucketKey);
             if (otherBucketKey) {
-              tracing.instant(tracing.Phase.Session, "documentRegistryBucketOverlap", { path: path10, key1: otherBucketKey, key2: keyWithMode });
+              tracing.instant(tracing.Phase.Session, "documentRegistryBucketOverlap", { path: path11, key1: otherBucketKey, key2: keyWithMode });
             }
           }
-          const bucketEntry = bucket.get(path10);
+          const bucketEntry = bucket.get(path11);
           let entry = bucketEntry && getDocumentRegistryEntry(bucketEntry, scriptKind);
           if (!entry && externalCache) {
-            const sourceFile = externalCache.getDocument(keyWithMode, path10);
+            const sourceFile = externalCache.getDocument(keyWithMode, path11);
             if (sourceFile && sourceFile.scriptKind === scriptKind && sourceFile.text === getSnapshotText(scriptSnapshot)) {
               Debug.assert(acquiring);
               entry = {
@@ -163295,7 +163295,7 @@ ${lanes.join("\n")}
               scriptKind
             );
             if (externalCache) {
-              externalCache.setDocument(keyWithMode, path10, sourceFile);
+              externalCache.setDocument(keyWithMode, path11, sourceFile);
             }
             entry = {
               sourceFile,
@@ -163306,7 +163306,7 @@ ${lanes.join("\n")}
             if (entry.sourceFile.version !== version22) {
               entry.sourceFile = updateLanguageServiceSourceFile(entry.sourceFile, scriptSnapshot, version22, scriptSnapshot.getChangeRange(entry.sourceFile.scriptSnapshot));
               if (externalCache) {
-                externalCache.setDocument(keyWithMode, path10, entry.sourceFile);
+                externalCache.setDocument(keyWithMode, path11, entry.sourceFile);
               }
             }
             if (acquiring) {
@@ -163317,35 +163317,35 @@ ${lanes.join("\n")}
           return entry.sourceFile;
           function setBucketEntry() {
             if (!bucketEntry) {
-              bucket.set(path10, entry);
+              bucket.set(path11, entry);
             } else if (isDocumentRegistryEntry(bucketEntry)) {
               const scriptKindMap = /* @__PURE__ */ new Map();
               scriptKindMap.set(bucketEntry.sourceFile.scriptKind, bucketEntry);
               scriptKindMap.set(scriptKind, entry);
-              bucket.set(path10, scriptKindMap);
+              bucket.set(path11, scriptKindMap);
             } else {
               bucketEntry.set(scriptKind, entry);
             }
           }
         }
         function releaseDocument(fileName, compilationSettings, scriptKind, impliedNodeFormat) {
-          const path10 = toPath(fileName, currentDirectory, getCanonicalFileName);
+          const path11 = toPath(fileName, currentDirectory, getCanonicalFileName);
           const key = getKeyForCompilationSettings(compilationSettings);
-          return releaseDocumentWithKey(path10, key, scriptKind, impliedNodeFormat);
+          return releaseDocumentWithKey(path11, key, scriptKind, impliedNodeFormat);
         }
-        function releaseDocumentWithKey(path10, key, scriptKind, impliedNodeFormat) {
+        function releaseDocumentWithKey(path11, key, scriptKind, impliedNodeFormat) {
           const bucket = Debug.checkDefined(buckets.get(getDocumentRegistryBucketKeyWithMode(key, impliedNodeFormat)));
-          const bucketEntry = bucket.get(path10);
+          const bucketEntry = bucket.get(path11);
           const entry = getDocumentRegistryEntry(bucketEntry, scriptKind);
           entry.languageServiceRefCount--;
           Debug.assert(entry.languageServiceRefCount >= 0);
           if (entry.languageServiceRefCount === 0) {
             if (isDocumentRegistryEntry(bucketEntry)) {
-              bucket.delete(path10);
+              bucket.delete(path11);
             } else {
               bucketEntry.delete(scriptKind);
               if (bucketEntry.size === 1) {
-                bucket.set(path10, firstDefinedIterator(bucketEntry.values(), identity));
+                bucket.set(path11, firstDefinedIterator(bucketEntry.values(), identity));
               }
             }
           }
@@ -163381,10 +163381,10 @@ ${lanes.join("\n")}
       }
       function getPathUpdater(oldFileOrDirPath, newFileOrDirPath, getCanonicalFileName, sourceMapper) {
         const canonicalOldPath = getCanonicalFileName(oldFileOrDirPath);
-        return (path10) => {
-          const originalPath = sourceMapper && sourceMapper.tryGetSourcePosition({ fileName: path10, pos: 0 });
-          const updatedPath = getUpdatedPath(originalPath ? originalPath.fileName : path10);
-          return originalPath ? updatedPath === void 0 ? void 0 : makeCorrespondingRelativeChange(originalPath.fileName, updatedPath, path10, getCanonicalFileName) : updatedPath;
+        return (path11) => {
+          const originalPath = sourceMapper && sourceMapper.tryGetSourcePosition({ fileName: path11, pos: 0 });
+          const updatedPath = getUpdatedPath(originalPath ? originalPath.fileName : path11);
+          return originalPath ? updatedPath === void 0 ? void 0 : makeCorrespondingRelativeChange(originalPath.fileName, updatedPath, path11, getCanonicalFileName) : updatedPath;
         };
         function getUpdatedPath(pathToUpdate) {
           if (getCanonicalFileName(pathToUpdate) === canonicalOldPath) return newFileOrDirPath;
@@ -163460,10 +163460,10 @@ ${lanes.join("\n")}
           }
           return false;
         }
-        function relativePath(path10) {
+        function relativePath(path11) {
           return getRelativePathFromDirectory(
             configDir,
-            path10,
+            path11,
             /*ignoreCase*/
             !useCaseSensitiveFileNames2
           );
@@ -164271,8 +164271,8 @@ ${lanes.join("\n")}
           return toPath(fileName, currentDirectory, getCanonicalFileName);
         }
         function getDocumentPositionMapper2(generatedFileName, sourceFileName) {
-          const path10 = toPath3(generatedFileName);
-          const value = documentPositionMappers.get(path10);
+          const path11 = toPath3(generatedFileName);
+          const value = documentPositionMappers.get(path11);
           if (value) return value;
           let mapper;
           if (host.getDocumentPositionMapper) {
@@ -164286,7 +164286,7 @@ ${lanes.join("\n")}
               (f) => !host.fileExists || host.fileExists(f) ? host.readFile(f) : void 0
             );
           }
-          documentPositionMappers.set(path10, mapper || identitySourceMapConsumer);
+          documentPositionMappers.set(path11, mapper || identitySourceMapConsumer);
           return mapper || identitySourceMapConsumer;
         }
         function tryGetSourcePosition(info) {
@@ -164314,21 +164314,21 @@ ${lanes.join("\n")}
         function getSourceFile(fileName) {
           const program = host.getProgram();
           if (!program) return void 0;
-          const path10 = toPath3(fileName);
-          const file = program.getSourceFileByPath(path10);
-          return file && file.resolvedPath === path10 ? file : void 0;
+          const path11 = toPath3(fileName);
+          const file = program.getSourceFileByPath(path11);
+          return file && file.resolvedPath === path11 ? file : void 0;
         }
         function getOrCreateSourceFileLike(fileName) {
-          const path10 = toPath3(fileName);
-          const fileFromCache = sourceFileLike.get(path10);
+          const path11 = toPath3(fileName);
+          const fileFromCache = sourceFileLike.get(path11);
           if (fileFromCache !== void 0) return fileFromCache ? fileFromCache : void 0;
           if (!host.readFile || host.fileExists && !host.fileExists(fileName)) {
-            sourceFileLike.set(path10, false);
+            sourceFileLike.set(path11, false);
             return void 0;
           }
           const text = host.readFile(fileName);
           const file = text ? createSourceFileLike(text) : false;
-          sourceFileLike.set(path10, file);
+          sourceFileLike.set(path11, file);
           return file ? file : void 0;
         }
         function getSourceFileLike(fileName) {
@@ -172414,12 +172414,12 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             directoryExists: (directoryName) => {
               return directoryProbablyExists(directoryName, host);
             },
-            getDirectories: (path10) => {
-              return host.getDirectories ? host.getDirectories(path10) : [];
+            getDirectories: (path11) => {
+              return host.getDirectories ? host.getDirectories(path11) : [];
             },
-            readDirectory: (path10, extensions, exclude, include, depth) => {
+            readDirectory: (path11, extensions, exclude, include, depth) => {
               Debug.checkDefined(host.readDirectory, "'LanguageServiceHost.readDirectory' must be implemented to correctly process 'projectReferences'");
-              return host.readDirectory(path10, extensions, exclude, include, depth);
+              return host.readDirectory(path11, extensions, exclude, include, depth);
             },
             onReleaseOldSourceFile,
             onReleaseParsedCommandLine,
@@ -172482,11 +172482,11 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           program.getTypeChecker();
           return;
           function getParsedCommandLine(fileName) {
-            const path10 = toPath(fileName, currentDirectory, getCanonicalFileName);
-            const existing = parsedCommandLines == null ? void 0 : parsedCommandLines.get(path10);
+            const path11 = toPath(fileName, currentDirectory, getCanonicalFileName);
+            const existing = parsedCommandLines == null ? void 0 : parsedCommandLines.get(path11);
             if (existing !== void 0) return existing || void 0;
             const result = host.getParsedCommandLine ? host.getParsedCommandLine(fileName) : getParsedCommandLineOfConfigFileUsingSourceFile(fileName);
-            (parsedCommandLines || (parsedCommandLines = /* @__PURE__ */ new Map())).set(path10, result || false);
+            (parsedCommandLines || (parsedCommandLines = /* @__PURE__ */ new Map())).set(path11, result || false);
             return result;
           }
           function getParsedCommandLineOfConfigFileUsingSourceFile(configFileName) {
@@ -172528,7 +172528,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           function getOrCreateSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
             return getOrCreateSourceFileByPath(fileName, toPath(fileName, currentDirectory, getCanonicalFileName), languageVersionOrOptions, onError, shouldCreateNewSourceFile);
           }
-          function getOrCreateSourceFileByPath(fileName, path10, languageVersionOrOptions, _onError, shouldCreateNewSourceFile) {
+          function getOrCreateSourceFileByPath(fileName, path11, languageVersionOrOptions, _onError, shouldCreateNewSourceFile) {
             Debug.assert(compilerHost, "getOrCreateSourceFileByPath called after typical CompilerHost lifetime, check the callstack something with a reference to an old host.");
             const scriptSnapshot = host.getScriptSnapshot(fileName);
             if (!scriptSnapshot) {
@@ -172537,17 +172537,17 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             const scriptKind = getScriptKind(fileName, host);
             const scriptVersion = host.getScriptVersion(fileName);
             if (!shouldCreateNewSourceFile) {
-              const oldSourceFile = program && program.getSourceFileByPath(path10);
+              const oldSourceFile = program && program.getSourceFileByPath(path11);
               if (oldSourceFile) {
                 if (scriptKind === oldSourceFile.scriptKind || releasedScriptKinds.has(oldSourceFile.resolvedPath)) {
-                  return documentRegistry.updateDocumentWithKey(fileName, path10, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
+                  return documentRegistry.updateDocumentWithKey(fileName, path11, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
                 } else {
                   documentRegistry.releaseDocumentWithKey(oldSourceFile.resolvedPath, documentRegistry.getKeyForCompilationSettings(program.getCompilerOptions()), oldSourceFile.scriptKind, oldSourceFile.impliedNodeFormat);
                   releasedScriptKinds.add(oldSourceFile.resolvedPath);
                 }
               }
             }
-            return documentRegistry.acquireDocumentWithKey(fileName, path10, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
+            return documentRegistry.acquireDocumentWithKey(fileName, path11, host, documentRegistryBucketKey, scriptSnapshot, scriptVersion, scriptKind, languageVersionOrOptions);
           }
         }
         function getProgram() {
@@ -173153,7 +173153,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           return isArray(action) ? Promise.all(action.map((a) => applySingleCodeActionCommand(a))) : applySingleCodeActionCommand(action);
         }
         function applySingleCodeActionCommand(action) {
-          const getPath = (path10) => toPath(path10, currentDirectory, getCanonicalFileName);
+          const getPath = (path11) => toPath(path11, currentDirectory, getCanonicalFileName);
           Debug.assertEqual(action.type, "install package");
           return host.installPackage ? host.installPackage({ fileName: getPath(action.file), packageName: action.packageName }) : Promise.reject("Host does not implement `installPackage`");
         }
@@ -173497,8 +173497,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           function isLetterOrDigit(char) {
             return char >= 97 && char <= 122 || char >= 65 && char <= 90 || char >= 48 && char <= 57;
           }
-          function isNodeModulesFile(path10) {
-            return path10.includes("/node_modules/");
+          function isNodeModulesFile(path11) {
+            return path11.includes("/node_modules/");
           }
         }
         function getRenameInfo2(fileName, position, preferences) {
@@ -187132,11 +187132,11 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           }
         });
       }
-      function generateJSDocParamTagsForDestructuring(path10, pattern, initializer3, dotDotDotToken, isJs, isSnippet, checker, options, preferences) {
+      function generateJSDocParamTagsForDestructuring(path11, pattern, initializer3, dotDotDotToken, isJs, isSnippet, checker, options, preferences) {
         if (!isJs) {
           return [
             getJSDocParamAnnotation(
-              path10,
+              path11,
               initializer3,
               dotDotDotToken,
               isJs,
@@ -187150,7 +187150,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
             )
           ];
         }
-        return patternWorker(path10, pattern, initializer3, dotDotDotToken, { tabstop: 1 });
+        return patternWorker(path11, pattern, initializer3, dotDotDotToken, { tabstop: 1 });
         function patternWorker(path22, pattern2, initializer22, dotDotDotToken2, counter) {
           if (isObjectBindingPattern(pattern2) && !dotDotDotToken2) {
             const oldTabstop = counter.tabstop;
@@ -191773,21 +191773,21 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
       function getFragmentDirectory(fragment) {
         return containsSlash(fragment) ? hasTrailingDirectorySeparator(fragment) ? fragment : getDirectoryPath(fragment) : void 0;
       }
-      function getCompletionsForPathMapping(path10, patterns, fragment, packageDirectory, extensionOptions, isExports, isImports, program, host, moduleSpecifierResolutionHost) {
-        const parsedPath = tryParsePattern(path10);
+      function getCompletionsForPathMapping(path11, patterns, fragment, packageDirectory, extensionOptions, isExports, isImports, program, host, moduleSpecifierResolutionHost) {
+        const parsedPath = tryParsePattern(path11);
         if (!parsedPath) {
           return emptyArray;
         }
         if (typeof parsedPath === "string") {
           return justPathMappingName(
-            path10,
+            path11,
             "script"
             /* scriptElement */
           );
         }
         const remainingFragment = tryRemovePrefix(fragment, parsedPath.prefix);
         if (remainingFragment === void 0) {
-          const starIsFullPathComponent = endsWith(path10, "/*");
+          const starIsFullPathComponent = endsWith(path11, "/*");
           return starIsFullPathComponent ? justPathMappingName(
             parsedPath.prefix,
             "directory"
@@ -191873,9 +191873,9 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         function getDirectoryMatches(directoryName) {
           return mapDefined(tryGetDirectories(host, directoryName), (dir) => dir === "node_modules" ? void 0 : directoryResult(dir));
         }
-        function trimPrefixAndSuffix(path10, prefix) {
+        function trimPrefixAndSuffix(path11, prefix) {
           return firstDefined(matchingSuffixes, (suffix) => {
-            const inner = withoutStartAndEnd(normalizePath(path10), prefix, suffix);
+            const inner = withoutStartAndEnd(normalizePath(path11), prefix, suffix);
             return inner === void 0 ? void 0 : removeLeadingDirectorySeparator(inner);
           });
         }
@@ -191883,8 +191883,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
       function withoutStartAndEnd(s, start, end) {
         return startsWith(s, start) && endsWith(s, end) ? s.slice(start.length, s.length - end.length) : void 0;
       }
-      function removeLeadingDirectorySeparator(path10) {
-        return path10[0] === directorySeparator ? path10.slice(1) : path10;
+      function removeLeadingDirectorySeparator(path11) {
+        return path11[0] === directorySeparator ? path11.slice(1) : path11;
       }
       function getAmbientModuleCompletions(fragment, fragmentDirectory, checker) {
         const ambientModules = checker.getAmbientModules().map((sym) => stripQuotes(sym.name));
@@ -191999,10 +191999,10 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           /* ESNext */
         ) ? void 0 : createTextSpan(textStart + offset, length2);
       }
-      function isPathRelativeToScript(path10) {
-        if (path10 && path10.length >= 2 && path10.charCodeAt(0) === 46) {
-          const slashIndex = path10.length >= 3 && path10.charCodeAt(1) === 46 ? 2 : 1;
-          const slashCharCode = path10.charCodeAt(slashIndex);
+      function isPathRelativeToScript(path11) {
+        if (path11 && path11.length >= 2 && path11.charCodeAt(0) === 46) {
+          const slashIndex = path11.length >= 3 && path11.charCodeAt(1) === 46 ? 2 : 1;
+          const slashCharCode = path11.charCodeAt(slashIndex);
           return slashCharCode === 47 || slashCharCode === 92;
         }
         return false;
@@ -207973,17 +207973,17 @@ ${options.prefix}` : "\n" : options.prefix
       function createNormalizedPathMap() {
         const map2 = /* @__PURE__ */ new Map();
         return {
-          get(path10) {
-            return map2.get(path10);
+          get(path11) {
+            return map2.get(path11);
           },
-          set(path10, value) {
-            map2.set(path10, value);
+          set(path11, value) {
+            map2.set(path11, value);
           },
-          contains(path10) {
-            return map2.has(path10);
+          contains(path11) {
+            return map2.has(path11);
           },
-          remove(path10) {
-            map2.delete(path10);
+          remove(path11) {
+            map2.delete(path11);
           }
         };
       }
@@ -208496,12 +208496,12 @@ ${options.prefix}` : "\n" : options.prefix
         return fileName[0] === "^" || (fileName.includes("walkThroughSnippet:/") || fileName.includes("untitled:/")) && getBaseFileName(fileName)[0] === "^" || fileName.includes(":^") && !fileName.includes(directorySeparator);
       }
       var ScriptInfo = class {
-        constructor(host, fileName, scriptKind, hasMixedContent, path10, initialVersion) {
+        constructor(host, fileName, scriptKind, hasMixedContent, path11, initialVersion) {
           this.host = host;
           this.fileName = fileName;
           this.scriptKind = scriptKind;
           this.hasMixedContent = hasMixedContent;
-          this.path = path10;
+          this.path = path11;
           this.containingProjects = [];
           this.isDynamic = isDynamicFileName(fileName);
           this.textStorage = new TextStorage(host, this, initialVersion);
@@ -209136,8 +209136,8 @@ ${options.prefix}` : "\n" : options.prefix
         useCaseSensitiveFileNames() {
           return this.projectService.host.useCaseSensitiveFileNames;
         }
-        readDirectory(path10, extensions, exclude, include, depth) {
-          return this.directoryStructureHost.readDirectory(path10, extensions, exclude, include, depth);
+        readDirectory(path11, extensions, exclude, include, depth) {
+          return this.directoryStructureHost.readDirectory(path11, extensions, exclude, include, depth);
         }
         readFile(fileName) {
           return this.projectService.host.readFile(fileName);
@@ -209146,8 +209146,8 @@ ${options.prefix}` : "\n" : options.prefix
           return this.projectService.host.writeFile(fileName, content);
         }
         fileExists(file) {
-          const path10 = this.toPath(file);
-          return !!this.projectService.getScriptInfoForPath(path10) || !this.isWatchedMissingFile(path10) && this.directoryStructureHost.fileExists(file);
+          const path11 = this.toPath(file);
+          return !!this.projectService.getScriptInfoForPath(path11) || !this.isWatchedMissingFile(path11) && this.directoryStructureHost.fileExists(file);
         }
         /** @internal */
         resolveModuleNameLiterals(moduleLiterals, containingFile, redirectedReference, options, containingSourceFile, reusedNames) {
@@ -209172,11 +209172,11 @@ ${options.prefix}` : "\n" : options.prefix
         resolveLibrary(libraryName, resolveFrom, options, libFileName) {
           return this.resolutionCache.resolveLibrary(libraryName, resolveFrom, options, libFileName);
         }
-        directoryExists(path10) {
-          return this.directoryStructureHost.directoryExists(path10);
+        directoryExists(path11) {
+          return this.directoryStructureHost.directoryExists(path11);
         }
-        getDirectories(path10) {
-          return this.directoryStructureHost.getDirectories(path10);
+        getDirectories(path11) {
+          return this.directoryStructureHost.getDirectories(path11);
         }
         /** @internal */
         getCachedDirectoryStructureHost() {
@@ -209439,16 +209439,16 @@ ${options.prefix}` : "\n" : options.prefix
             }
           }));
         }
-        getSourceFile(path10) {
+        getSourceFile(path11) {
           if (!this.program) {
             return void 0;
           }
-          return this.program.getSourceFileByPath(path10);
+          return this.program.getSourceFileByPath(path11);
         }
         /** @internal */
-        getSourceFileOrConfigFile(path10) {
+        getSourceFileOrConfigFile(path11) {
           const options = this.program.getCompilerOptions();
-          return path10 === options.configFilePath ? options.configFile : this.getSourceFile(path10);
+          return path11 === options.configFilePath ? options.configFile : this.getSourceFile(path11);
         }
         close() {
           var _a4;
@@ -209625,8 +209625,8 @@ ${options.prefix}` : "\n" : options.prefix
         }
         // add a root file that doesnt exist on host
         addMissingFileRoot(fileName) {
-          const path10 = this.projectService.toPath(fileName);
-          this.rootFilesMap.set(path10, { fileName });
+          const path11 = this.projectService.toPath(fileName);
+          this.rootFilesMap.set(path11, { fileName });
           this.markAsDirty();
         }
         removeFile(info, fileExists, detachFromProject) {
@@ -209792,22 +209792,22 @@ ${options.prefix}` : "\n" : options.prefix
           const toRemove = new Map(this.typingWatchers);
           if (!this.typingWatchers) this.typingWatchers = /* @__PURE__ */ new Map();
           this.typingWatchers.isInvoked = false;
-          const createProjectWatcher = (path10, typingsWatcherType) => {
-            const canonicalPath = this.toPath(path10);
+          const createProjectWatcher = (path11, typingsWatcherType) => {
+            const canonicalPath = this.toPath(path11);
             toRemove.delete(canonicalPath);
             if (!this.typingWatchers.has(canonicalPath)) {
               const watchType = typingsWatcherType === "FileWatcher" ? WatchType.TypingInstallerLocationFile : WatchType.TypingInstallerLocationDirectory;
               this.typingWatchers.set(
                 canonicalPath,
                 canWatchDirectoryOrFilePath(canonicalPath) ? typingsWatcherType === "FileWatcher" ? this.projectService.watchFactory.watchFile(
-                  path10,
+                  path11,
                   () => !this.typingWatchers.isInvoked ? this.onTypingInstallerWatchInvoke() : this.writeLog(`TypingWatchers already invoked`),
                   2e3,
                   this.projectService.getWatchOptions(this),
                   watchType,
                   this
                 ) : this.projectService.watchFactory.watchDirectory(
-                  path10,
+                  path11,
                   (f) => {
                     if (this.typingWatchers.isInvoked) return this.writeLog(`TypingWatchers already invoked`);
                     if (!fileExtensionIs(
@@ -209822,7 +209822,7 @@ ${options.prefix}` : "\n" : options.prefix
                   this.projectService.getWatchOptions(this),
                   watchType,
                   this
-                ) : (this.writeLog(`Skipping watcher creation at ${path10}:: ${getDetailWatchInfo(watchType, this)}`), noopFileWatcher)
+                ) : (this.writeLog(`Skipping watcher creation at ${path11}:: ${getDetailWatchInfo(watchType, this)}`), noopFileWatcher)
               );
             }
           };
@@ -209867,9 +209867,9 @@ ${options.prefix}` : "\n" : options.prefix
               /* DirectoryWatcher */
             );
           }
-          toRemove.forEach((watch, path10) => {
+          toRemove.forEach((watch, path11) => {
             watch.close();
-            this.typingWatchers.delete(path10);
+            this.typingWatchers.delete(path11);
           });
         }
         /** @internal */
@@ -209903,9 +209903,9 @@ ${options.prefix}` : "\n" : options.prefix
           let hasNewProgram = false;
           if (this.program && (!oldProgram || this.program !== oldProgram && this.program.structureIsReused !== 2)) {
             hasNewProgram = true;
-            this.rootFilesMap.forEach((value, path10) => {
+            this.rootFilesMap.forEach((value, path11) => {
               var _a22;
-              const file = this.program.getSourceFileByPath(path10);
+              const file = this.program.getSourceFileByPath(path11);
               const info = value.info;
               if (!file || ((_a22 = value.info) == null ? void 0 : _a22.path) === file.resolvedPath) return;
               value.info = this.projectService.getScriptInfo(file.fileName);
@@ -210061,8 +210061,8 @@ ${options.prefix}` : "\n" : options.prefix
           );
           return fileWatcher;
         }
-        isWatchedMissingFile(path10) {
-          return !!this.missingFilesMap && this.missingFilesMap.has(path10);
+        isWatchedMissingFile(path11) {
+          return !!this.missingFilesMap && this.missingFilesMap.has(path11);
         }
         /** @internal */
         addGeneratedFileWatch(generatedFile, sourceFile) {
@@ -210071,17 +210071,17 @@ ${options.prefix}` : "\n" : options.prefix
               this.generatedFilesMap = this.createGeneratedFileWatcher(generatedFile);
             }
           } else {
-            const path10 = this.toPath(sourceFile);
+            const path11 = this.toPath(sourceFile);
             if (this.generatedFilesMap) {
               if (isGeneratedFileWatcher(this.generatedFilesMap)) {
                 Debug.fail(`${this.projectName} Expected to not have --out watcher for generated file with options: ${JSON.stringify(this.compilerOptions)}`);
                 return;
               }
-              if (this.generatedFilesMap.has(path10)) return;
+              if (this.generatedFilesMap.has(path11)) return;
             } else {
               this.generatedFilesMap = /* @__PURE__ */ new Map();
             }
-            this.generatedFilesMap.set(path10, this.createGeneratedFileWatcher(generatedFile));
+            this.generatedFilesMap.set(path11, this.createGeneratedFileWatcher(generatedFile));
           }
         }
         createGeneratedFileWatcher(generatedFile) {
@@ -210481,7 +210481,7 @@ ${options.prefix}` : "\n" : options.prefix
         isDefaultProjectForOpenFiles() {
           return !!forEachEntry(
             this.projectService.openFiles,
-            (_projectRootPath, path10) => this.projectService.tryGetDefaultProjectForFile(this.projectService.getScriptInfoForPath(path10)) === this
+            (_projectRootPath, path11) => this.projectService.tryGetDefaultProjectForFile(this.projectService.getScriptInfoForPath(path11)) === this
           );
         }
         /** @internal */
@@ -211655,33 +211655,33 @@ ${options.prefix}` : "\n" : options.prefix
           getCurrentDirectory: () => service.host.getCurrentDirectory(),
           useCaseSensitiveFileNames: service.host.useCaseSensitiveFileNames
         };
-        function watchFile2(path10, callback) {
+        function watchFile2(path11, callback) {
           return getOrCreateFileWatcher(
             watchedFiles,
-            path10,
+            path11,
             callback,
-            (id) => ({ eventName: CreateFileWatcherEvent, data: { id, path: path10 } })
+            (id) => ({ eventName: CreateFileWatcherEvent, data: { id, path: path11 } })
           );
         }
-        function watchDirectory(path10, callback, recursive2) {
+        function watchDirectory(path11, callback, recursive2) {
           return getOrCreateFileWatcher(
             recursive2 ? watchedDirectoriesRecursive : watchedDirectories,
-            path10,
+            path11,
             callback,
             (id) => ({
               eventName: CreateDirectoryWatcherEvent,
               data: {
                 id,
-                path: path10,
+                path: path11,
                 recursive: !!recursive2,
                 // Special case node_modules as we watch it for changes to closed script infos as well
-                ignoreUpdate: !path10.endsWith("/node_modules") ? true : void 0
+                ignoreUpdate: !path11.endsWith("/node_modules") ? true : void 0
               }
             })
           );
         }
-        function getOrCreateFileWatcher({ pathToId, idToCallbacks }, path10, callback, event) {
-          const key = service.toPath(path10);
+        function getOrCreateFileWatcher({ pathToId, idToCallbacks }, path11, callback, event) {
+          const key = service.toPath(path11);
           let id = pathToId.get(key);
           if (!id) pathToId.set(key, id = ids++);
           let callbacks = idToCallbacks.get(id);
@@ -211850,13 +211850,13 @@ ${options.prefix}` : "\n" : options.prefix
           return getNormalizedAbsolutePath(fileName, this.host.getCurrentDirectory());
         }
         /** @internal */
-        setDocument(key, path10, sourceFile) {
-          const info = Debug.checkDefined(this.getScriptInfoForPath(path10));
+        setDocument(key, path11, sourceFile) {
+          const info = Debug.checkDefined(this.getScriptInfoForPath(path11));
           info.cacheSourceFile = { key, sourceFile };
         }
         /** @internal */
-        getDocument(key, path10) {
-          const info = this.getScriptInfoForPath(path10);
+        getDocument(key, path11) {
+          const info = this.getScriptInfoForPath(path11);
           return info && info.cacheSourceFile && info.cacheSourceFile.key === key ? info.cacheSourceFile.sourceFile : void 0;
         }
         /** @internal */
@@ -211978,7 +211978,7 @@ ${options.prefix}` : "\n" : options.prefix
           const event = {
             eventName: ProjectsUpdatedInBackgroundEvent,
             data: {
-              openFiles: arrayFrom(this.openFiles.keys(), (path10) => this.getScriptInfoForPath(path10).fileName)
+              openFiles: arrayFrom(this.openFiles.keys(), (path11) => this.getScriptInfoForPath(path11).fileName)
             }
           };
           this.eventHandler(event);
@@ -212200,11 +212200,11 @@ ${options.prefix}` : "\n" : options.prefix
         }
         delayUpdateSourceInfoProjects(sourceInfos) {
           if (sourceInfos) {
-            sourceInfos.forEach((_value, path10) => this.delayUpdateProjectsOfScriptInfoPath(path10));
+            sourceInfos.forEach((_value, path11) => this.delayUpdateProjectsOfScriptInfoPath(path11));
           }
         }
-        delayUpdateProjectsOfScriptInfoPath(path10) {
-          const info = this.getScriptInfoForPath(path10);
+        delayUpdateProjectsOfScriptInfoPath(path11) {
+          const info = this.getScriptInfoForPath(path11);
           if (info) {
             this.delayUpdateProjectGraphs(
               info.containingProjects,
@@ -212298,8 +212298,8 @@ ${options.prefix}` : "\n" : options.prefix
             const project = this.getConfiguredProjectByCanonicalConfigFilePath(projectCanonicalPath);
             if (!project) return;
             if (configuredProjectForConfig !== project && this.getHostPreferences().includeCompletionsForModuleExports) {
-              const path10 = this.toPath(configFileName);
-              if (find((_a4 = project.getCurrentProgram()) == null ? void 0 : _a4.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path10)) {
+              const path11 = this.toPath(configFileName);
+              if (find((_a4 = project.getCurrentProgram()) == null ? void 0 : _a4.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path11)) {
                 project.markAutoImportProviderAsDirty();
               }
             }
@@ -212354,10 +212354,10 @@ ${options.prefix}` : "\n" : options.prefix
                 });
                 return;
               }
-              const path10 = this.toPath(canonicalConfigFilePath);
-              project.resolutionCache.removeResolutionsFromProjectReferenceRedirects(path10);
+              const path11 = this.toPath(canonicalConfigFilePath);
+              project.resolutionCache.removeResolutionsFromProjectReferenceRedirects(path11);
               this.delayUpdateProjectGraph(project);
-              if (this.getHostPreferences().includeCompletionsForModuleExports && find((_c = project.getCurrentProgram()) == null ? void 0 : _c.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path10)) {
+              if (this.getHostPreferences().includeCompletionsForModuleExports && find((_c = project.getCurrentProgram()) == null ? void 0 : _c.getResolvedProjectReferences(), (ref) => (ref == null ? void 0 : ref.sourceFile.path) === path11)) {
                 project.markAutoImportProviderAsDirty();
               }
             }
@@ -212382,20 +212382,20 @@ ${options.prefix}` : "\n" : options.prefix
             canonicalConfigFilePath,
             "Change in config file detected"
           );
-          this.openFiles.forEach((_projectRootPath, path10) => {
+          this.openFiles.forEach((_projectRootPath, path11) => {
             var _a4, _b;
-            const configFileForOpenFile = this.configFileForOpenFiles.get(path10);
-            if (!((_a4 = configFileExistenceInfo.openFilesImpactedByConfigFile) == null ? void 0 : _a4.has(path10))) return;
-            this.configFileForOpenFiles.delete(path10);
-            const info = this.getScriptInfoForPath(path10);
+            const configFileForOpenFile = this.configFileForOpenFiles.get(path11);
+            if (!((_a4 = configFileExistenceInfo.openFilesImpactedByConfigFile) == null ? void 0 : _a4.has(path11))) return;
+            this.configFileForOpenFiles.delete(path11);
+            const info = this.getScriptInfoForPath(path11);
             const newConfigFileNameForInfo = this.getConfigFileNameForFile(
               info,
               /*findFromCacheOnly*/
               false
             );
             if (!newConfigFileNameForInfo) return;
-            if (!((_b = this.pendingOpenFileProjectUpdates) == null ? void 0 : _b.has(path10))) {
-              (this.pendingOpenFileProjectUpdates ?? (this.pendingOpenFileProjectUpdates = /* @__PURE__ */ new Map())).set(path10, configFileForOpenFile);
+            if (!((_b = this.pendingOpenFileProjectUpdates) == null ? void 0 : _b.has(path11))) {
+              (this.pendingOpenFileProjectUpdates ?? (this.pendingOpenFileProjectUpdates = /* @__PURE__ */ new Map())).set(path11, configFileForOpenFile);
             }
           });
           this.delayEnsureProjectForOpenFiles();
@@ -212490,8 +212490,8 @@ ${options.prefix}` : "\n" : options.prefix
           return project;
         }
         assignOrphanScriptInfosToInferredProject() {
-          this.openFiles.forEach((projectRootPath, path10) => {
-            const info = this.getScriptInfoForPath(path10);
+          this.openFiles.forEach((projectRootPath, path11) => {
+            const info = this.getScriptInfoForPath(path11);
             if (info.isOrphan()) {
               this.assignOrphanScriptInfoToInferredProject(info, projectRootPath);
             }
@@ -212803,8 +212803,8 @@ ${options.prefix}` : "\n" : options.prefix
           this.configuredProjects.forEach(printProjectWithoutFileNames);
           this.inferredProjects.forEach(printProjectWithoutFileNames);
           this.logger.info("Open files: ");
-          this.openFiles.forEach((projectRootPath, path10) => {
-            const info = this.getScriptInfoForPath(path10);
+          this.openFiles.forEach((projectRootPath, path11) => {
+            const info = this.getScriptInfoForPath(path11);
             this.logger.info(`	FileName: ${info.fileName} ProjectRootPath: ${projectRootPath}`);
             this.logger.info(`		Projects: ${info.containingProjects.map((p) => p.getProjectName())}`);
           });
@@ -213130,12 +213130,12 @@ ${options.prefix}` : "\n" : options.prefix
             const newRootFile = propertyReader.getFileName(f);
             const fileName = toNormalizedPath(newRootFile);
             const isDynamic = isDynamicFileName(fileName);
-            let path10;
+            let path11;
             if (!isDynamic && !project.fileExists(newRootFile)) {
-              path10 = normalizedPathToPath(fileName, this.currentDirectory, this.toCanonicalFileName);
-              const existingValue = projectRootFilesMap.get(path10);
+              path11 = normalizedPathToPath(fileName, this.currentDirectory, this.toCanonicalFileName);
+              const existingValue = projectRootFilesMap.get(path11);
               if (existingValue) {
-                if (((_a4 = existingValue.info) == null ? void 0 : _a4.path) === path10) {
+                if (((_a4 = existingValue.info) == null ? void 0 : _a4.path) === path11) {
                   project.removeFile(
                     existingValue.info,
                     /*fileExists*/
@@ -213147,7 +213147,7 @@ ${options.prefix}` : "\n" : options.prefix
                 }
                 existingValue.fileName = fileName;
               } else {
-                projectRootFilesMap.set(path10, { fileName });
+                projectRootFilesMap.set(path11, { fileName });
               }
             } else {
               const scriptKind = propertyReader.getScriptKind(f, this.hostConfiguration.extraFileExtensions);
@@ -213161,8 +213161,8 @@ ${options.prefix}` : "\n" : options.prefix
                 /*deferredDeleteOk*/
                 false
               ));
-              path10 = scriptInfo.path;
-              const existingValue = projectRootFilesMap.get(path10);
+              path11 = scriptInfo.path;
+              const existingValue = projectRootFilesMap.get(path11);
               if (!existingValue || existingValue.info !== scriptInfo) {
                 project.addRoot(scriptInfo, fileName);
                 if (scriptInfo.isScriptOpen()) {
@@ -213172,11 +213172,11 @@ ${options.prefix}` : "\n" : options.prefix
                 existingValue.fileName = fileName;
               }
             }
-            newRootScriptInfoMap.set(path10, true);
+            newRootScriptInfoMap.set(path11, true);
           }
           if (projectRootFilesMap.size > newRootScriptInfoMap.size) {
-            projectRootFilesMap.forEach((value, path10) => {
-              if (!newRootScriptInfoMap.has(path10)) {
+            projectRootFilesMap.forEach((value, path11) => {
+              if (!newRootScriptInfoMap.has(path11)) {
                 if (value.info) {
                   project.removeFile(
                     value.info,
@@ -213185,7 +213185,7 @@ ${options.prefix}` : "\n" : options.prefix
                     true
                   );
                 } else {
-                  projectRootFilesMap.delete(path10);
+                  projectRootFilesMap.delete(path11);
                 }
               }
             });
@@ -213422,8 +213422,8 @@ ${options.prefix}` : "\n" : options.prefix
         }
         /** @internal */
         getScriptInfoOrConfig(uncheckedFileName) {
-          const path10 = toNormalizedPath(uncheckedFileName);
-          const info = this.getScriptInfoForNormalizedPath(path10);
+          const path11 = toNormalizedPath(uncheckedFileName);
+          const info = this.getScriptInfoForNormalizedPath(path11);
           if (info) return info;
           const configProject = this.configuredProjects.get(this.toPath(uncheckedFileName));
           return configProject && configProject.getCompilerOptions().configFile;
@@ -213435,7 +213435,7 @@ ${options.prefix}` : "\n" : options.prefix
               this.filenameToScriptInfo.entries(),
               (entry) => entry[1].deferredDelete ? void 0 : entry
             ),
-            ([path10, scriptInfo]) => ({ path: path10, fileName: scriptInfo.fileName })
+            ([path11, scriptInfo]) => ({ path: path11, fileName: scriptInfo.fileName })
           );
           this.logger.msg(
             `Could not find file ${JSON.stringify(fileName)}.
@@ -213467,7 +213467,7 @@ All files are: ${JSON.stringify(names)}`,
                   if (!projects) {
                     projects = createMultiMap();
                     projects.add(toAddInfo.path, project);
-                  } else if (!forEachEntry(projects, (projs, path10) => path10 === toAddInfo.path ? false : contains(projs, project))) {
+                  } else if (!forEachEntry(projects, (projs, path11) => path11 === toAddInfo.path ? false : contains(projs, project))) {
                     projects.add(toAddInfo.path, project);
                   }
                 }
@@ -213629,8 +213629,8 @@ All files are: ${JSON.stringify(names)}`,
         }
         getOrCreateScriptInfoWorker(fileName, currentDirectory, openedByClient, fileContent, scriptKind, hasMixedContent, hostToQueryFileExistsOn, deferredDeleteOk) {
           Debug.assert(fileContent === void 0 || openedByClient, "ScriptInfo needs to be opened by client to be able to set its user defined content");
-          const path10 = normalizedPathToPath(fileName, currentDirectory, this.toCanonicalFileName);
-          let info = this.filenameToScriptInfo.get(path10);
+          const path11 = normalizedPathToPath(fileName, currentDirectory, this.toCanonicalFileName);
+          let info = this.filenameToScriptInfo.get(path11);
           if (!info) {
             const isDynamic = isDynamicFileName(fileName);
             Debug.assert(isRootedDiskPath(fileName) || isDynamic || openedByClient, "", () => `${JSON.stringify({ fileName, currentDirectory, hostCurrentDirectory: this.currentDirectory, openKeys: arrayFrom(this.openFilesWithNonRootedDiskPath.keys()) })}
@@ -213642,7 +213642,7 @@ Dynamic files must always be opened with service's current directory or service 
             if (!openedByClient && !isDynamic && !(hostToQueryFileExistsOn || this.host).fileExists(fileName)) {
               return;
             }
-            info = new ScriptInfo(this.host, fileName, scriptKind, hasMixedContent, path10, this.filenameToScriptInfoVersion.get(path10));
+            info = new ScriptInfo(this.host, fileName, scriptKind, hasMixedContent, path11, this.filenameToScriptInfoVersion.get(path11));
             this.filenameToScriptInfo.set(info.path, info);
             this.filenameToScriptInfoVersion.delete(info.path);
             if (!openedByClient) {
@@ -213789,9 +213789,9 @@ Dynamic files must always be opened with service's current directory or service 
         getSourceFileLike(fileName, projectNameOrProject, declarationInfo) {
           const project = projectNameOrProject.projectName ? projectNameOrProject : this.findProject(projectNameOrProject);
           if (project) {
-            const path10 = project.toPath(fileName);
-            const sourceFile = project.getSourceFile(path10);
-            if (sourceFile && sourceFile.resolvedPath === path10) return sourceFile;
+            const path11 = project.toPath(fileName);
+            const sourceFile = project.getSourceFile(path11);
+            if (sourceFile && sourceFile.resolvedPath === path11) return sourceFile;
           }
           const info = this.getOrCreateScriptInfoNotOpenedByClient(
             fileName,
@@ -213957,8 +213957,8 @@ Dynamic files must always be opened with service's current directory or service 
               }
             });
           });
-          this.openFiles.forEach((_projectRootPath, path10) => {
-            const info = this.getScriptInfoForPath(path10);
+          this.openFiles.forEach((_projectRootPath, path11) => {
+            const info = this.getScriptInfoForPath(path11);
             if (find(info.containingProjects, isExternalProject)) return;
             this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
               info,
@@ -214011,14 +214011,14 @@ Dynamic files must always be opened with service's current directory or service 
           const pendingOpenFileProjectUpdates = this.pendingOpenFileProjectUpdates;
           this.pendingOpenFileProjectUpdates = void 0;
           pendingOpenFileProjectUpdates == null ? void 0 : pendingOpenFileProjectUpdates.forEach(
-            (_config, path10) => this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
-              this.getScriptInfoForPath(path10),
+            (_config, path11) => this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
+              this.getScriptInfoForPath(path11),
               5
               /* Create */
             )
           );
-          this.openFiles.forEach((projectRootPath, path10) => {
-            const info = this.getScriptInfoForPath(path10);
+          this.openFiles.forEach((projectRootPath, path11) => {
+            const info = this.getScriptInfoForPath(path11);
             if (info.isOrphan()) {
               this.assignOrphanScriptInfoToInferredProject(info, projectRootPath);
             } else {
@@ -214529,9 +214529,9 @@ Dynamic files must always be opened with service's current directory or service 
             }
           });
           if (!toRemoveConfiguredProjects.size) return toRemoveConfiguredProjects;
-          forEachEntry(this.openFiles, (_projectRootPath, path10) => {
-            if (openFilesWithRetainedConfiguredProject == null ? void 0 : openFilesWithRetainedConfiguredProject.has(path10)) return;
-            const info = this.getScriptInfoForPath(path10);
+          forEachEntry(this.openFiles, (_projectRootPath, path11) => {
+            if (openFilesWithRetainedConfiguredProject == null ? void 0 : openFilesWithRetainedConfiguredProject.has(path11)) return;
+            const info = this.getScriptInfoForPath(path11);
             if (find(info.containingProjects, isExternalProject)) return;
             const result = this.tryFindDefaultConfiguredProjectAndLoadAncestorsForOpenScriptInfo(
               info,
@@ -214580,8 +214580,8 @@ Dynamic files must always be opened with service's current directory or service 
                 sourceInfos = info.sourceMapFilePath.sourceInfos;
               }
               if (!sourceInfos) return;
-              if (!forEachKey(sourceInfos, (path10) => {
-                const info2 = this.getScriptInfoForPath(path10);
+              if (!forEachKey(sourceInfos, (path11) => {
+                const info2 = this.getScriptInfoForPath(path11);
                 return !!info2 && (info2.isScriptOpen() || !info2.isOrphan());
               })) {
                 return;
@@ -214605,7 +214605,7 @@ Dynamic files must always be opened with service's current directory or service 
                 sourceInfos = info.sourceMapFilePath.sourceInfos;
               }
               if (sourceInfos) {
-                sourceInfos.forEach((_value, path10) => toRemoveScriptInfos.delete(path10));
+                sourceInfos.forEach((_value, path11) => toRemoveScriptInfos.delete(path11));
               }
             }
           });
@@ -215088,9 +215088,9 @@ Dynamic files must always be opened with service's current directory or service 
             }
           );
         }
-        watchPackageJsonFile(file, path10, project) {
+        watchPackageJsonFile(file, path11, project) {
           Debug.assert(project !== void 0);
-          let result = (this.packageJsonFilesMap ?? (this.packageJsonFilesMap = /* @__PURE__ */ new Map())).get(path10);
+          let result = (this.packageJsonFilesMap ?? (this.packageJsonFilesMap = /* @__PURE__ */ new Map())).get(path11);
           if (!result) {
             let watcher = this.watchFactory.watchFile(
               file,
@@ -215098,11 +215098,11 @@ Dynamic files must always be opened with service's current directory or service 
                 switch (eventKind) {
                   case 0:
                   case 1:
-                    this.packageJsonCache.addOrUpdate(fileName, path10);
+                    this.packageJsonCache.addOrUpdate(fileName, path11);
                     this.onPackageJsonChange(result);
                     break;
                   case 2:
-                    this.packageJsonCache.delete(path10);
+                    this.packageJsonCache.delete(path11);
                     this.onPackageJsonChange(result);
                     result.projects.clear();
                     result.close();
@@ -215119,11 +215119,11 @@ Dynamic files must always be opened with service's current directory or service 
                 if (result.projects.size || !watcher) return;
                 watcher.close();
                 watcher = void 0;
-                (_a4 = this.packageJsonFilesMap) == null ? void 0 : _a4.delete(path10);
-                this.packageJsonCache.invalidate(path10);
+                (_a4 = this.packageJsonFilesMap) == null ? void 0 : _a4.delete(path11);
+                this.packageJsonCache.invalidate(path11);
               }
             };
-            this.packageJsonFilesMap.set(path10, result);
+            this.packageJsonFilesMap.set(path11, result);
           }
           result.projects.add(project);
           (project.packageJsonWatches ?? (project.packageJsonWatches = /* @__PURE__ */ new Set())).add(result);
@@ -215313,14 +215313,14 @@ Dynamic files must always be opened with service's current directory or service 
             );
           }
         };
-        function addOrUpdate(fileName, path10) {
+        function addOrUpdate(fileName, path11) {
           const packageJsonInfo = Debug.checkDefined(createPackageJsonInfo(fileName, host.host));
-          packageJsons.set(path10, packageJsonInfo);
-          directoriesWithoutPackageJson.delete(getDirectoryPath(path10));
+          packageJsons.set(path11, packageJsonInfo);
+          directoriesWithoutPackageJson.delete(getDirectoryPath(path11));
         }
-        function invalidate(path10) {
-          packageJsons.delete(path10);
-          directoriesWithoutPackageJson.delete(getDirectoryPath(path10));
+        function invalidate(path11) {
+          packageJsons.delete(path11);
+          directoriesWithoutPackageJson.delete(getDirectoryPath(path11));
         }
         function directoryHasPackageJson(directory) {
           return packageJsons.has(combinePaths(directory, "package.json")) ? -1 : directoriesWithoutPackageJson.has(directory) ? 0 : 3;
@@ -215517,8 +215517,8 @@ ${json2}${newLine}`;
       function combineProjectOutput(defaultValue, getValue, projects, action) {
         const outputs = flatMapToMutable(isArray(projects) ? projects : projects.projects, (project) => action(project, defaultValue));
         if (!isArray(projects) && projects.symLinkedProjects) {
-          projects.symLinkedProjects.forEach((projects2, path10) => {
-            const value = getValue(path10);
+          projects.symLinkedProjects.forEach((projects2, path11) => {
+            const value = getValue(path11);
             outputs.push(...flatMap(projects2, (project) => action(project, value)));
           });
         }
@@ -215664,9 +215664,9 @@ ${json2}${newLine}`;
         });
         return results.filter((o) => o.references.length !== 0);
       }
-      function forEachProjectInProjects(projects, path10, cb) {
+      function forEachProjectInProjects(projects, path11, cb) {
         for (const project of isArray(projects) ? projects : projects.projects) {
-          cb(project, path10);
+          cb(project, path11);
         }
         if (!isArray(projects) && projects.symLinkedProjects) {
           projects.symLinkedProjects.forEach((symlinkedProjects, symlinkedPath) => {
@@ -215680,8 +215680,8 @@ ${json2}${newLine}`;
         const resultsMap = /* @__PURE__ */ new Map();
         const queue = createQueue();
         queue.enqueue({ project: defaultProject, location: initialLocation });
-        forEachProjectInProjects(projects, initialLocation.fileName, (project, path10) => {
-          const location = { fileName: path10, pos: initialLocation.pos };
+        forEachProjectInProjects(projects, initialLocation.fileName, (project, path11) => {
+          const location = { fileName: path11, pos: initialLocation.pos };
           queue.enqueue({ project, location });
         });
         const projectService = defaultProject.projectService;
@@ -217523,8 +217523,8 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
                 nodeModulesPathParts.packageRootIndex
               );
               const packageName = getPackageNameFromTypesPackageName(unmangleScopedPackageName(packageNamePathPart));
-              const path10 = project.toPath(fileName);
-              if (entrypoints && some(entrypoints, (e) => project.toPath(e) === path10)) {
+              const path11 = project.toPath(fileName);
+              if (entrypoints && some(entrypoints, (e) => project.toPath(e) === path11)) {
                 return (_b = auxiliaryProject.resolutionCache.resolveSingleModuleNameWithoutWatching(packageName, resolveFromFile).resolvedModule) == null ? void 0 : _b.resolvedFileName;
               } else {
                 const pathToFileInPackage = fileName.substring(nodeModulesPathParts.packageRootIndex + 1);
@@ -218304,7 +218304,7 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
           }
           return combineProjectOutput(
             info,
-            (path10) => this.projectService.getScriptInfoForPath(path10),
+            (path11) => this.projectService.getScriptInfoForPath(path11),
             projects,
             (project, info2) => {
               if (!project.compileOnSaveEnabled || !project.languageServiceEnabled || project.isOrphan()) {
@@ -218331,7 +218331,7 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
             return args.richResponse ? { emitSkipped: true, diagnostics: [] } : false;
           }
           const scriptInfo = project.getScriptInfo(file);
-          const { emitSkipped, diagnostics } = project.emitFile(scriptInfo, (path10, data, writeByteOrderMark) => this.host.writeFile(path10, data, writeByteOrderMark));
+          const { emitSkipped, diagnostics } = project.emitFile(scriptInfo, (path11, data, writeByteOrderMark) => this.host.writeFile(path11, data, writeByteOrderMark));
           return args.richResponse ? {
             emitSkipped,
             diagnostics: args.includeLinePosition ? this.convertToDiagnosticsWithLinePositionFromDiagnosticFile(diagnostics) : diagnostics.map((d) => formatDiagnosticToProtocol(
@@ -219987,8 +219987,8 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         installPackage(options) {
           this.packageInstallId++;
           const request = { kind: "installPackage", ...options, id: this.packageInstallId };
-          const promise = new Promise((resolve4, reject) => {
-            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve4, reject });
+          const promise = new Promise((resolve5, reject) => {
+            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve5, reject });
           });
           this.installer.send(request);
           return promise;
@@ -220275,8 +220275,8 @@ var require_windows = __commonJS({
   "node_modules/isexe/windows.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs9 = __require("fs");
-    function checkPathExt(path10, options) {
+    var fs10 = __require("fs");
+    function checkPathExt(path11, options) {
       var pathext = options.pathExt !== void 0 ? options.pathExt : process.env.PATHEXT;
       if (!pathext) {
         return true;
@@ -220287,25 +220287,25 @@ var require_windows = __commonJS({
       }
       for (var i = 0; i < pathext.length; i++) {
         var p = pathext[i].toLowerCase();
-        if (p && path10.substr(-p.length).toLowerCase() === p) {
+        if (p && path11.substr(-p.length).toLowerCase() === p) {
           return true;
         }
       }
       return false;
     }
-    function checkStat(stat, path10, options) {
+    function checkStat(stat, path11, options) {
       if (!stat.isSymbolicLink() && !stat.isFile()) {
         return false;
       }
-      return checkPathExt(path10, options);
+      return checkPathExt(path11, options);
     }
-    function isexe(path10, options, cb) {
-      fs9.stat(path10, function(er, stat) {
-        cb(er, er ? false : checkStat(stat, path10, options));
+    function isexe(path11, options, cb) {
+      fs10.stat(path11, function(er, stat) {
+        cb(er, er ? false : checkStat(stat, path11, options));
       });
     }
-    function sync(path10, options) {
-      return checkStat(fs9.statSync(path10), path10, options);
+    function sync(path11, options) {
+      return checkStat(fs10.statSync(path11), path11, options);
     }
   }
 });
@@ -220315,14 +220315,14 @@ var require_mode = __commonJS({
   "node_modules/isexe/mode.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs9 = __require("fs");
-    function isexe(path10, options, cb) {
-      fs9.stat(path10, function(er, stat) {
+    var fs10 = __require("fs");
+    function isexe(path11, options, cb) {
+      fs10.stat(path11, function(er, stat) {
         cb(er, er ? false : checkStat(stat, options));
       });
     }
-    function sync(path10, options) {
-      return checkStat(fs9.statSync(path10), options);
+    function sync(path11, options) {
+      return checkStat(fs10.statSync(path11), options);
     }
     function checkStat(stat, options) {
       return stat.isFile() && checkMode(stat, options);
@@ -220346,7 +220346,7 @@ var require_mode = __commonJS({
 // node_modules/isexe/index.js
 var require_isexe = __commonJS({
   "node_modules/isexe/index.js"(exports, module) {
-    var fs9 = __require("fs");
+    var fs10 = __require("fs");
     var core;
     if (process.platform === "win32" || global.TESTING_WINDOWS) {
       core = require_windows();
@@ -220355,7 +220355,7 @@ var require_isexe = __commonJS({
     }
     module.exports = isexe;
     isexe.sync = sync;
-    function isexe(path10, options, cb) {
+    function isexe(path11, options, cb) {
       if (typeof options === "function") {
         cb = options;
         options = {};
@@ -220364,17 +220364,17 @@ var require_isexe = __commonJS({
         if (typeof Promise !== "function") {
           throw new TypeError("callback not provided");
         }
-        return new Promise(function(resolve4, reject) {
-          isexe(path10, options || {}, function(er, is) {
+        return new Promise(function(resolve5, reject) {
+          isexe(path11, options || {}, function(er, is) {
             if (er) {
               reject(er);
             } else {
-              resolve4(is);
+              resolve5(is);
             }
           });
         });
       }
-      core(path10, options || {}, function(er, is) {
+      core(path11, options || {}, function(er, is) {
         if (er) {
           if (er.code === "EACCES" || options && options.ignoreErrors) {
             er = null;
@@ -220384,9 +220384,9 @@ var require_isexe = __commonJS({
         cb(er, is);
       });
     }
-    function sync(path10, options) {
+    function sync(path11, options) {
       try {
-        return core.sync(path10, options || {});
+        return core.sync(path11, options || {});
       } catch (er) {
         if (options && options.ignoreErrors || er.code === "EACCES") {
           return false;
@@ -220402,7 +220402,7 @@ var require_isexe = __commonJS({
 var require_which = __commonJS({
   "node_modules/which/which.js"(exports, module) {
     var isWindows = process.platform === "win32" || process.env.OSTYPE === "cygwin" || process.env.OSTYPE === "msys";
-    var path10 = __require("path");
+    var path11 = __require("path");
     var COLON = isWindows ? ";" : ":";
     var isexe = require_isexe();
     var getNotFoundError = (cmd) => Object.assign(new Error(`not found: ${cmd}`), { code: "ENOENT" });
@@ -220435,27 +220435,27 @@ var require_which = __commonJS({
         opt = {};
       const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
       const found = [];
-      const step = (i) => new Promise((resolve4, reject) => {
+      const step = (i) => new Promise((resolve5, reject) => {
         if (i === pathEnv.length)
-          return opt.all && found.length ? resolve4(found) : reject(getNotFoundError(cmd));
+          return opt.all && found.length ? resolve5(found) : reject(getNotFoundError(cmd));
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
-        const pCmd = path10.join(pathPart, cmd);
+        const pCmd = path11.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
-        resolve4(subStep(p, i, 0));
+        resolve5(subStep(p, i, 0));
       });
-      const subStep = (p, i, ii) => new Promise((resolve4, reject) => {
+      const subStep = (p, i, ii) => new Promise((resolve5, reject) => {
         if (ii === pathExt.length)
-          return resolve4(step(i + 1));
+          return resolve5(step(i + 1));
         const ext2 = pathExt[ii];
         isexe(p + ext2, { pathExt: pathExtExe }, (er, is) => {
           if (!er && is) {
             if (opt.all)
               found.push(p + ext2);
             else
-              return resolve4(p + ext2);
+              return resolve5(p + ext2);
           }
-          return resolve4(subStep(p, i, ii + 1));
+          return resolve5(subStep(p, i, ii + 1));
         });
       });
       return cb ? step(0).then((res) => cb(null, res), cb) : step(0);
@@ -220467,7 +220467,7 @@ var require_which = __commonJS({
       for (let i = 0; i < pathEnv.length; i++) {
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
-        const pCmd = path10.join(pathPart, cmd);
+        const pCmd = path11.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
         for (let j = 0; j < pathExt.length; j++) {
           const cur = p + pathExt[j];
@@ -220515,7 +220515,7 @@ var require_path_key = __commonJS({
 var require_resolveCommand = __commonJS({
   "node_modules/cross-spawn/lib/util/resolveCommand.js"(exports, module) {
     "use strict";
-    var path10 = __require("path");
+    var path11 = __require("path");
     var which = require_which();
     var getPathKey = require_path_key();
     function getPathExt(env) {
@@ -220537,7 +220537,7 @@ var require_resolveCommand = __commonJS({
       try {
         resolved = which.sync(parsed.command, {
           path: env[getPathKey({ env })],
-          pathExt: withoutPathExt ? path10.delimiter : getPathExt(env)
+          pathExt: withoutPathExt ? path11.delimiter : getPathExt(env)
         });
       } catch (e) {
       } finally {
@@ -220546,7 +220546,7 @@ var require_resolveCommand = __commonJS({
         }
       }
       if (resolved) {
-        resolved = path10.resolve(hasCustomCwd ? parsed.options.cwd : "", resolved);
+        resolved = path11.resolve(hasCustomCwd ? parsed.options.cwd : "", resolved);
       }
       return resolved;
     }
@@ -220633,8 +220633,8 @@ var require_shebang_command = __commonJS({
       if (!match2) {
         return null;
       }
-      const [path10, argument] = match2[0].replace(/#! ?/, "").split(" ");
-      const binary = path10.split("/").pop();
+      const [path11, argument] = match2[0].replace(/#! ?/, "").split(" ");
+      const binary = path11.split("/").pop();
       if (binary === "env") {
         return argument;
       }
@@ -220647,20 +220647,20 @@ var require_shebang_command = __commonJS({
 var require_readShebang = __commonJS({
   "node_modules/cross-spawn/lib/util/readShebang.js"(exports, module) {
     "use strict";
-    var fs9 = __require("fs");
+    var fs10 = __require("fs");
     var shebangCommand = require_shebang_command();
     function readShebang(command) {
       const size = 150;
       const buffer = Buffer.alloc(size);
       let fd;
       try {
-        fd = fs9.openSync(command, "r");
-        fs9.readSync(fd, buffer, 0, size, 0);
+        fd = fs10.openSync(command, "r");
+        fs10.readSync(fd, buffer, 0, size, 0);
       } catch (e) {
       } finally {
         if (fd !== void 0) {
           try {
-            fs9.closeSync(fd);
+            fs10.closeSync(fd);
           } catch (e) {
           }
         }
@@ -220675,7 +220675,7 @@ var require_readShebang = __commonJS({
 var require_parse = __commonJS({
   "node_modules/cross-spawn/lib/parse.js"(exports, module) {
     "use strict";
-    var path10 = __require("path");
+    var path11 = __require("path");
     var resolveCommand = require_resolveCommand();
     var escape3 = require_escape();
     var readShebang = require_readShebang();
@@ -220709,9 +220709,9 @@ var require_parse = __commonJS({
       const commandFile = detectShebang(parsed);
       const needsShell = !isExecutableRegExp.test(commandFile);
       if (parsed.options.forceShell || needsShell) {
-        parsed.command = path10.normalize(parsed.command);
+        parsed.command = path11.normalize(parsed.command);
         if (isBatchFile(parsed, commandFile)) {
-          parsed.command = escape3.batchCommand(commandFile ? path10.normalize(commandFile) : parsed.command);
+          parsed.command = escape3.batchCommand(commandFile ? path11.normalize(commandFile) : parsed.command);
           parsed.args = parsed.args.map((arg) => escape3.batchArgument(arg));
         } else {
           parsed.command = escape3.command(parsed.command);
@@ -220825,7 +220825,7 @@ var require_cross_spawn = __commonJS({
 });
 
 // dist/index.js
-import * as path9 from "node:path";
+import * as path10 from "node:path";
 
 // node_modules/zod/v4/core/util.js
 var util_exports = {};
@@ -221064,10 +221064,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path10) {
-  if (!path10)
+function getElementAtPath(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -221407,11 +221407,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path10, issues) {
+function prefixIssues(path11, issues) {
   return issues.map((iss) => {
     var _a4;
     (_a4 = iss).path ?? (_a4.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -221869,16 +221869,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path10 = []) => {
+  const processError = (error3, path11 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path11, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else {
-        const fullpath = [...path10, ...issue2.path];
+        const fullpath = [...path11, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -224178,7 +224178,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve4) {
+function isRecursive(inst, stack, resolve5) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -224188,7 +224188,7 @@ function isRecursive(inst, stack, resolve4) {
   let result = NONE;
   const check = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve4);
+      const answer = isRecursive(child, stack, resolve5);
       if (answer > result)
         result = answer;
     }
@@ -224199,7 +224199,7 @@ function isRecursive(inst, stack, resolve4) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve4) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve5) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -224263,7 +224263,7 @@ function isRecursive(inst, stack, resolve4) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve4 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve5 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -229365,7 +229365,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
+        await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error2) {
@@ -229382,7 +229382,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -229460,7 +229460,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve4(parseResult.data);
+            resolve5(parseResult.data);
           }
         } catch (error2) {
           reject(error2);
@@ -229722,12 +229722,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve4, interval);
+      const timeoutId = setTimeout(resolve5, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -230603,20 +230603,20 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve4) => {
+    return new Promise((resolve5) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve4();
+        resolve5();
       } else {
-        this._stdout.once("drain", resolve4);
+        this._stdout.once("drain", resolve5);
       }
     });
   }
 };
 
 // dist/engine.js
-import * as fs5 from "node:fs";
-import * as path6 from "node:path";
+import * as fs6 from "node:fs";
+import * as path7 from "node:path";
 import * as vm from "node:vm";
 import { EventEmitter } from "node:events";
 
@@ -230776,7 +230776,7 @@ var Pool = class {
   }
   async run(task) {
     if (this.active >= this.limit) {
-      await new Promise((resolve4) => this.queue.push(resolve4));
+      await new Promise((resolve5) => this.queue.push(resolve5));
     }
     this.active++;
     try {
@@ -230795,10 +230795,10 @@ var Deferred = class {
   reject;
   settled = false;
   constructor() {
-    this.promise = new Promise((resolve4, reject) => {
+    this.promise = new Promise((resolve5, reject) => {
       this.resolve = (v) => {
         this.settled = true;
-        resolve4(v);
+        resolve5(v);
       };
       this.reject = (r) => {
         this.settled = true;
@@ -231726,6 +231726,10 @@ function renderChart(chart) {
     ...chart.points.map((p) => `| ${escape3(p.label)} | ${p.value} | \`${"#".repeat(Math.round(Math.abs(p.value) / max * 30))}\` |`)
   ].join("\n");
 }
+
+// dist/launcher.js
+import * as fs4 from "node:fs";
+import * as path5 from "node:path";
 
 // dist/world.js
 var import_cross_spawn = __toESM(require_cross_spawn(), 1);
@@ -233720,7 +233724,7 @@ var CAPS = {
 function runCommand(cwd, cmd, args, opts = {}) {
   const timeoutMs = Math.min(opts.timeoutMs ?? 3e5, 18e5);
   const mode = opts.output ?? "capture";
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const child = (0, import_cross_spawn.default)(cmd, args, { cwd, shell: false, windowsHide: true });
     let settled = false;
     let stdout = "";
@@ -233773,7 +233777,7 @@ function runCommand(cwd, cmd, args, opts = {}) {
       if (err)
         reject(err);
       else
-        resolve4(result);
+        resolve5(result);
     }
   });
 }
@@ -233886,11 +233890,87 @@ function resolveInside(cwd, file) {
   return resolved;
 }
 
+// dist/launcher.js
+function resolveCodexLaunch(options = {}) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const node2 = options.nodePath ?? process.execPath;
+  const value = (name) => {
+    const key = Object.keys(env).find((k) => k.toUpperCase() === name);
+    return key === void 0 ? void 0 : env[key];
+  };
+  const npm = (prefix, source) => {
+    const root = path5.join(prefix, "node_modules", "@openai", "codex");
+    const metadata = path5.join(root, "package.json");
+    if (!fs4.existsSync(metadata))
+      return void 0;
+    let pkg;
+    try {
+      pkg = JSON.parse(fs4.readFileSync(metadata, "utf8"));
+    } catch {
+      throw new Error(`Invalid npm Codex package metadata: ${metadata}`);
+    }
+    if (pkg.name !== "@openai/codex")
+      throw new Error(`Invalid npm Codex package name at ${metadata}`);
+    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.codex;
+    if (!bin)
+      throw new Error(`npm Codex package has no executable entry: ${metadata}`);
+    const entry = path5.resolve(root, bin);
+    const relative3 = path5.relative(root, entry);
+    if (relative3.startsWith("..") || path5.isAbsolute(relative3) || !fs4.existsSync(entry))
+      throw new Error(`npm Codex entry is missing or escapes its package: ${entry}`);
+    return { command: node2, argsPrefix: [entry], source, launcher: entry };
+  };
+  const override = value("CODEX_BIN")?.trim();
+  if (override) {
+    if (/\.[cm]?js$/i.test(override))
+      return { command: node2, argsPrefix: [path5.resolve(override)], source: "override", launcher: path5.resolve(override) };
+    if (/\.ps1$/i.test(override)) {
+      const resolved = npm(path5.dirname(path5.resolve(override)), "override");
+      if (resolved)
+        return resolved;
+      throw new Error("CODEX_BIN PowerShell shims must belong to the npm Codex package; otherwise use an executable .cmd/.exe or JavaScript entry.");
+    }
+    return { command: override, argsPrefix: [], source: "override", launcher: override };
+  }
+  if (platform === "win32") {
+    const prefixes = [
+      value("NPM_CONFIG_PREFIX"),
+      ...(value("PATH") ?? "").split(";"),
+      value("APPDATA") ? path5.join(value("APPDATA"), "npm") : void 0
+    ];
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of prefixes) {
+      const prefix = raw?.trim().replace(/^"(.*)"$/, "$1");
+      if (!prefix || !path5.isAbsolute(prefix) || seen.has(prefix.toLowerCase()))
+        continue;
+      seen.add(prefix.toLowerCase());
+      const resolved = npm(prefix, "npm");
+      if (resolved)
+        return resolved;
+    }
+  }
+  return { command: "codex", argsPrefix: [], source: "path", launcher: "codex" };
+}
+async function prepareCodexRuntime(options = {}) {
+  const launch = resolveCodexLaunch(options);
+  let output;
+  try {
+    output = await runCommand(options.cwd ?? process.cwd(), launch.command, [...launch.argsPrefix, "--version"], { timeoutMs: 5e3, output: { tail: 4096 } });
+  } catch (err) {
+    throw new Error(`Codex launcher failed to start or report its version (${launch.launcher}): ${err.message}`);
+  }
+  const version2 = /\bcodex(?:-cli)?\s+(\d+\.\d+\.\d+[^\s]*)/i.exec(output.stdout)?.[1];
+  if (output.exitCode !== 0 || !version2)
+    throw new Error(`Cannot verify Codex CLI version from ${launch.launcher}: ${(output.stderr || output.stdout).slice(0, 400)}`);
+  return { ...launch, version: version2, checkedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+
 // dist/subagent.js
 var import_cross_spawn2 = __toESM(require_cross_spawn(), 1);
-import * as fs4 from "node:fs";
+import * as fs5 from "node:fs";
 import * as os from "node:os";
-import * as path5 from "node:path";
+import * as path6 from "node:path";
 var DEFAULT_ASK_TIMEOUT_MS = 30 * 6e4;
 function parseEscalation(text) {
   const trimmed = text.trim();
@@ -233959,9 +234039,6 @@ function extractUsage(eventsText) {
   }
   return found ? { tokens, cached: cached2 } : void 0;
 }
-function codexBinary() {
-  return process.env.CODEX_BIN || "codex";
-}
 var AskTimeoutError = class extends Error {
   constructor(message) {
     super(message);
@@ -233987,13 +234064,14 @@ function collectWarnings(chunk, into) {
     }
   }
 }
-function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
-  return new Promise((resolve4, reject) => {
-    const outFile = path5.join(fs4.mkdtempSync(path5.join(os.tmpdir(), "wf-ask-")), "last.txt");
+async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
+  const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
+  return new Promise((resolve5, reject) => {
+    const outFile = path6.join(fs5.mkdtempSync(path6.join(os.tmpdir(), "wf-ask-")), "last.txt");
     const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
     baseArgs.push("--json", "--skip-git-repo-check", ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
-    const child = (0, import_cross_spawn2.default)(codexBinary(), baseArgs, { cwd: req.cwd, shell: false, windowsHide: true });
-    childOut?.(child);
+    const child = (0, import_cross_spawn2.default)(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+    childOut?.(child, runtime);
     let events = "";
     let stderrText = "";
     let settled = false;
@@ -234017,7 +234095,7 @@ function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
       clearTimeout(timer);
       let text = "";
       try {
-        text = fs4.readFileSync(outFile, "utf8");
+        text = fs5.readFileSync(outFile, "utf8");
       } catch {
         text = "";
       }
@@ -234028,7 +234106,8 @@ function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
         return;
       }
       const usage = extractUsage(events);
-      resolve4({
+      resolve5({
+        runtime,
         text,
         sessionId: extractSessionId(events),
         tokens: usage?.tokens,
@@ -234038,7 +234117,7 @@ function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
     };
     const cleanup = () => {
       try {
-        fs4.rmSync(path5.dirname(outFile), { recursive: true, force: true });
+        fs5.rmSync(path6.dirname(outFile), { recursive: true, force: true });
       } catch {
       }
     };
@@ -234157,6 +234236,7 @@ var WfRun = class _WfRun {
   journal;
   importedCache = /* @__PURE__ */ new Map();
   compile;
+  runtimePromise;
   executing = false;
   settled = false;
   mainPending = false;
@@ -234207,7 +234287,7 @@ var WfRun = class _WfRun {
     this.events.setMaxListeners(50);
   }
   static load(dir) {
-    const meta2 = JSON.parse(fs5.readFileSync(path6.join(dir, "meta.json"), "utf8"));
+    const meta2 = JSON.parse(fs6.readFileSync(path7.join(dir, "meta.json"), "utf8"));
     return new _WfRun({ dir, meta: meta2 });
   }
   // ---------------------------------------------------------------- lifecycle
@@ -234215,6 +234295,7 @@ var WfRun = class _WfRun {
     if (this.executing)
       throw new Error(`run ${this.id} is already executing`);
     this.executing = true;
+    this.runtimePromise = void 0;
     this.stopped = false;
     this.settled = false;
     this.execGeneration++;
@@ -234234,7 +234315,7 @@ var WfRun = class _WfRun {
     activeExecutions.add(this);
     this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
     this.setStatus("running");
-    const source = fs5.readFileSync(this.meta.scriptPath, "utf8");
+    const source = fs6.readFileSync(this.meta.scriptPath, "utf8");
     const compiled = compileWorkflow(this.meta.scriptPath, source, "run");
     this.compile = compiled;
     if (!compiled.ok) {
@@ -234360,7 +234441,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     if (!this.holesPending.size && !this.journal.all().some((e) => e.k === "hole_open")) {
       throw new Error(`run ${this.id} has no holes to fill`);
     }
-    const source = fs5.readFileSync(this.meta.scriptPath, "utf8");
+    const source = fs6.readFileSync(this.meta.scriptPath, "utf8");
     const { source: splicedSource, spliced } = spliceHoleFills(source, { [holeName]: fillText });
     if (!spliced.includes(holeName)) {
       return { ok: false, diagnostics: `no unfilled hole named "${holeName}" in this run's script` };
@@ -234369,7 +234450,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
     if (!compiled.ok) {
       return { ok: false, diagnostics: formatDiagnostics(compiled.diagnostics) };
     }
-    fs5.writeFileSync(this.meta.scriptPath, splicedSource, "utf8");
+    fs6.writeFileSync(this.meta.scriptPath, splicedSource, "utf8");
     this.journal.append({ k: "hole_filled", id: `hole#${shortHash(holeName)}`, name: holeName });
     this.live(`hole "${holeName}" filled; replaying from the journal`);
     this.holesPending.clear();
@@ -234476,7 +234557,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         }
         this.attributeToPhase("asks", phase);
         const generation = this.execGeneration;
-        return this.facadeOp(`ask ${agentName}#${seq}`, (resolve4, reject) => {
+        return this.facadeOp(`ask ${agentName}#${seq}`, (resolve5, reject) => {
           void this.askPool.run(async () => {
             try {
               const reopened = this.unansweredQuestionFor(key);
@@ -234516,7 +234597,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                   return;
                 }
                 if (generation !== this.execGeneration) {
-                  resolve4(parsed);
+                  resolve5(parsed);
                   return;
                 }
                 this.journal.append({
@@ -234536,11 +234617,11 @@ Your previous reply was not valid JSON for the required type. Reply again with O
                 });
                 this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                 this.enforceBudget();
-                resolve4(parsed);
+                resolve5(parsed);
                 return;
               }
               if (generation !== this.execGeneration) {
-                resolve4(text);
+                resolve5(text);
                 return;
               }
               this.journal.append({
@@ -234560,7 +234641,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
               });
               this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
               this.enforceBudget();
-              resolve4(text);
+              resolve5(text);
             } catch (err) {
               reject(errLike(err));
             }
@@ -234570,8 +234651,15 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     };
   }
   async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
+    const generation = this.execGeneration;
+    const runtime = await this.prepareRuntime();
+    if (!this.executing || this.stopped || generation !== this.execGeneration)
+      throw new Error("Run stopped before Codex launch.");
     const attempt = async () => {
+      if (!this.executing || this.stopped || generation !== this.execGeneration)
+        throw new Error("Run stopped before Codex launch.");
       const res = await codexAsk({
+        runtime,
         cwd: this.meta.workspace,
         prompt,
         system: opts?.system,
@@ -234596,6 +234684,22 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       }
       throw err;
     }
+  }
+  prepareRuntime() {
+    if (!this.runtimePromise) {
+      const generation = this.execGeneration;
+      this.runtimePromise = prepareCodexRuntime({ cwd: this.meta.workspace }).then((runtime) => {
+        if (generation === this.execGeneration && this.executing) {
+          this.meta.codexRuntime = runtime;
+          this.journal.append({ k: "runtime", runtime });
+          this.saveMeta();
+          this.live(`Codex CLI ${runtime.version} via ${runtime.source}: ${runtime.launcher}`);
+          this.notify();
+        }
+        return runtime;
+      });
+    }
+    return this.runtimePromise;
   }
   /** Advisory problems codex reported in its event stream (config noise and the like). */
   recordWarning(message) {
@@ -234663,7 +234767,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
   live(line) {
     try {
       const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
-      fs5.appendFileSync(path6.join(this.dir, "live.log"), `[${stamp}] ${line}
+      fs6.appendFileSync(path7.join(this.dir, "live.log"), `[${stamp}] ${line}
 `, "utf8");
     } catch {
     }
@@ -234737,15 +234841,15 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     }
     this.attributeToPhase("worldRuns", phase);
     const generation = this.execGeneration;
-    return this.facadeOp(`world.run ${cmd}`, (resolve4, reject) => {
-      runCommand(path6.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o).then((result) => {
+    return this.facadeOp(`world.run ${cmd}`, (resolve5, reject) => {
+      runCommand(path7.resolve(this.meta.workspace, o?.cwd ?? "."), cmd, args, o).then((result) => {
         if (generation !== this.execGeneration) {
-          resolve4(result);
+          resolve5(result);
           return;
         }
         this.journal.append({ k: "run", key, phase, cmd, args, result });
         this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
-        resolve4(result);
+        resolve5(result);
       }).catch((err) => {
         const we = err;
         if (we && typeof we === "object" && "code" in we) {
@@ -234771,12 +234875,12 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       return Promise.resolve(cached2.result);
     }
     const generation = this.execGeneration;
-    return this.facadeOp(label, (resolve4, reject) => {
+    return this.facadeOp(label, (resolve5, reject) => {
       try {
         const result = compute();
         if (generation === this.execGeneration)
           this.journal.append(toEntry(result));
-        resolve4(result);
+        resolve5(result);
       } catch (err) {
         const we = err;
         if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
@@ -234793,11 +234897,11 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     }
     this.pendingOps.set(opId, { label, phase });
     this.notify();
-    const promise = new Promise((resolve4, reject) => {
+    const promise = new Promise((resolve5, reject) => {
       run((v) => {
         this.pendingOps.delete(opId);
         this.notify();
-        resolve4(v);
+        resolve5(v);
         this.scheduleSettlementCheck();
       }, (e) => {
         this.pendingOps.delete(opId);
@@ -234835,51 +234939,51 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     });
   }
   artifactFile(id, p, o) {
-    return this.facadeOp(`artifact.file ${id}`, (resolve4, reject) => {
+    return this.facadeOp(`artifact.file ${id}`, (resolve5, reject) => {
       try {
         const resolved = resolveInside(this.meta.workspace, p);
-        if (!fs5.existsSync(resolved)) {
+        if (!fs6.existsSync(resolved)) {
           reject(new Error(`artifact.file("${id}", "${p}"): the file does not exist yet \u2014 hand the gap to a subagent and publish again`));
           return;
         }
         this.recordArtifact({ k: "artifact", id, kind: "file", path: p, title: o?.title, description: o?.description, primary: o?.primary, version: 0 });
-        resolve4();
+        resolve5();
       } catch (err) {
         reject(errLike(err));
       }
     });
   }
   artifactMarkdown(id, content, o) {
-    return this.facadeOp(`artifact.markdown ${id}`, (resolve4, reject) => {
+    return this.facadeOp(`artifact.markdown ${id}`, (resolve5, reject) => {
       try {
         const version2 = 1 + this.artifacts.filter((a) => a.id === id).length;
-        const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
-        fs5.mkdirSync(path6.dirname(file), { recursive: true });
-        fs5.writeFileSync(file, content, "utf8");
+        const file = path7.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
+        fs6.mkdirSync(path7.dirname(file), { recursive: true });
+        fs6.writeFileSync(file, content, "utf8");
         this.recordArtifact({ k: "artifact", id, kind: "markdown", path: file, title: o?.title, description: o?.description, primary: o?.primary, version: version2 });
-        resolve4();
+        resolve5();
       } catch (err) {
         reject(errLike(err));
       }
     });
   }
   artifactChart(id, spec, options) {
-    return this.facadeOp(`artifact.chart ${id}`, (resolve4, reject) => {
+    return this.facadeOp(`artifact.chart ${id}`, (resolve5, reject) => {
       try {
         const changed = this.dashboards.define(id, spec, options);
         const previous = this.artifacts.find((a) => a.id === id && a.kind === "chart");
         if (!changed && previous) {
-          resolve4();
+          resolve5();
           return;
         }
         const version2 = Number(previous?.version ?? 0) + 1;
-        const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
-        fs5.mkdirSync(path6.dirname(file), { recursive: true });
+        const file = path7.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
+        fs6.mkdirSync(path7.dirname(file), { recursive: true });
         const chart = this.dashboards.snapshots().find((d) => d.id === id);
-        fs5.writeFileSync(file, renderChart(chart), "utf8");
+        fs6.writeFileSync(file, renderChart(chart), "utf8");
         this.journal.append({ k: "chart", id, spec, options });
         this.recordArtifact({ k: "artifact", id, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version: version2 });
-        resolve4();
+        resolve5();
       } catch (err) {
         reject(errLike(err));
       }
@@ -234909,9 +235013,9 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     if (!artifact || !chart)
       return;
     const version2 = Number(artifact.version);
-    const file = path6.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
+    const file = path7.join(this.dir, "artifacts", version2 > 1 ? `${id}.v${version2}.md` : `${id}.md`);
     try {
-      fs5.writeFileSync(file, renderChart(chart), "utf8");
+      fs6.writeFileSync(file, renderChart(chart), "utf8");
     } catch (err) {
       this.recordWarning(`Could not update chart ${id}: ${errLike(err).message}`);
     }
@@ -234943,7 +235047,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     this.notify();
   }
   saveMeta() {
-    fs5.writeFileSync(path6.join(this.dir, "meta.json"), JSON.stringify(this.meta, null, 2), "utf8");
+    fs6.writeFileSync(path7.join(this.dir, "meta.json"), JSON.stringify(this.meta, null, 2), "utf8");
   }
   notify() {
     this.events.emit("change");
@@ -234982,7 +235086,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
     }
   }
   graphSnapshot() {
-    const source = fs5.readFileSync(this.meta.scriptPath, "utf8");
+    const source = fs6.readFileSync(this.meta.scriptPath, "utf8");
     if (!this.graphCache || this.graphSource !== source) {
       this.graphSource = source;
       this.graphCache = analyzePhases(source).graph;
@@ -235021,6 +235125,7 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       stopReason: this.meta.stopReason,
       createdAt: this.meta.createdAt,
       scriptPath: this.meta.scriptPath,
+      codexRuntime: this.meta.codexRuntime,
       phaseGraph: this.graphSnapshot(),
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 } })),
@@ -235038,18 +235143,18 @@ Your previous reply was not valid JSON for the required type. Reply again with O
       tokens,
       cachedTokens,
       budget: this.meta.maxTokens === void 0 ? void 0 : { cap: this.meta.maxTokens, spent: this.spentTokens() },
-      liveLog: path6.join(this.dir, "live.log"),
+      liveLog: path7.join(this.dir, "live.log"),
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy
     };
   }
   async waitChange(timeoutMs) {
     const events = this.events;
-    await new Promise((resolve4) => {
+    await new Promise((resolve5) => {
       const done = () => {
         clearTimeout(timer);
         events.removeListener("change", done);
-        resolve4();
+        resolve5();
       };
       const timer = setTimeout(done, timeoutMs);
       events.once("change", done);
@@ -235110,14 +235215,14 @@ var Engine = class {
     this.workspace = workspace2;
   }
   runsDir() {
-    return path6.join(this.workspace, ".codex-workflow", "runs");
+    return path7.join(this.workspace, ".codex-workflow", "runs");
   }
   createRun(opts) {
     const id = newId("wf");
-    const dir = path6.join(this.runsDir(), id);
-    fs5.mkdirSync(dir, { recursive: true });
-    const scriptPath = path6.join(dir, "script.ts");
-    fs5.writeFileSync(scriptPath, opts.script, "utf8");
+    const dir = path7.join(this.runsDir(), id);
+    fs6.mkdirSync(dir, { recursive: true });
+    const scriptPath = path7.join(dir, "script.ts");
+    fs6.writeFileSync(scriptPath, opts.script, "utf8");
     const meta2 = {
       id,
       name: opts.name,
@@ -235139,11 +235244,11 @@ var Engine = class {
   }
   amendRun(old, opts) {
     const id = newId("wf");
-    const dir = path6.join(this.runsDir(), id);
-    fs5.mkdirSync(dir, { recursive: true });
-    const scriptPath = path6.join(dir, "script.ts");
-    const script = opts.script ?? fs5.readFileSync(old.meta.scriptPath, "utf8");
-    fs5.writeFileSync(scriptPath, script, "utf8");
+    const dir = path7.join(this.runsDir(), id);
+    fs6.mkdirSync(dir, { recursive: true });
+    const scriptPath = path7.join(dir, "script.ts");
+    const script = opts.script ?? fs6.readFileSync(old.meta.scriptPath, "utf8");
+    fs6.writeFileSync(scriptPath, script, "utf8");
     const meta2 = {
       id,
       name: opts.name ?? old.meta.name,
@@ -235169,8 +235274,8 @@ var Engine = class {
     const live = this.runs.get(id);
     if (live)
       return live;
-    const dir = path6.join(this.runsDir(), id);
-    if (!fs5.existsSync(path6.join(dir, "meta.json"))) {
+    const dir = path7.join(this.runsDir(), id);
+    if (!fs6.existsSync(path7.join(dir, "meta.json"))) {
       throw new Error(`no workflow run "${id}" in this workspace`);
     }
     const run = WfRun.load(dir);
@@ -235179,8 +235284,8 @@ var Engine = class {
   }
   listRuns() {
     const out = [];
-    if (fs5.existsSync(this.runsDir())) {
-      for (const entry of fs5.readdirSync(this.runsDir(), { withFileTypes: true })) {
+    if (fs6.existsSync(this.runsDir())) {
+      for (const entry of fs6.readdirSync(this.runsDir(), { withFileTypes: true })) {
         if (!entry.isDirectory())
           continue;
         try {
@@ -235194,32 +235299,32 @@ var Engine = class {
 };
 
 // dist/store.js
-import * as fs6 from "node:fs";
+import * as fs7 from "node:fs";
 import * as os2 from "node:os";
-import * as path7 from "node:path";
+import * as path8 from "node:path";
 var Store = class {
   workspace;
   constructor(workspace2) {
     this.workspace = workspace2;
   }
   projectSavedDir() {
-    return path7.join(this.workspace, ".codex-workflow", "saved");
+    return path8.join(this.workspace, ".codex-workflow", "saved");
   }
   globalSavedDir() {
-    const home = process.env.CODEX_WF_HOME || path7.join(os2.homedir(), ".codex-workflow");
-    return path7.join(home, "saved");
+    const home = process.env.CODEX_WF_HOME || path8.join(os2.homedir(), ".codex-workflow");
+    return path8.join(home, "saved");
   }
   draftsDir() {
-    return path7.join(this.workspace, ".codex-workflow", "drafts");
+    return path8.join(this.workspace, ".codex-workflow", "drafts");
   }
   save(input) {
     if (!/^[\w.-]{1,64}$/.test(input.name)) {
       throw new Error(`saved workflow name must be 1-64 chars of letters, digits, dot, dash, underscore`);
     }
     const dir = input.scope === "project" ? this.projectSavedDir() : this.globalSavedDir();
-    fs6.mkdirSync(dir, { recursive: true });
-    const file = path7.join(dir, `${input.name}.json`);
-    if (fs6.existsSync(file) && !input.overwrite) {
+    fs7.mkdirSync(dir, { recursive: true });
+    const file = path8.join(dir, `${input.name}.json`);
+    if (fs7.existsSync(file) && !input.overwrite) {
       throw new Error(`a saved workflow named "${input.name}" already exists (${input.scope}); pass overwrite: true to replace it`);
     }
     const record2 = {
@@ -235229,7 +235334,7 @@ var Store = class {
       args: input.args,
       script: input.script
     };
-    fs6.writeFileSync(file, JSON.stringify(record2, null, 2), "utf8");
+    fs7.writeFileSync(file, JSON.stringify(record2, null, 2), "utf8");
     return { ...record2, scope: input.scope, file };
   }
   list() {
@@ -235237,14 +235342,14 @@ var Store = class {
     const invalid = [];
     for (const scope of ["global", "project"]) {
       const dir = scope === "project" ? this.projectSavedDir() : this.globalSavedDir();
-      if (!fs6.existsSync(dir))
+      if (!fs7.existsSync(dir))
         continue;
-      for (const entry of fs6.readdirSync(dir)) {
+      for (const entry of fs7.readdirSync(dir)) {
         if (!entry.endsWith(".json"))
           continue;
-        const file = path7.join(dir, entry);
+        const file = path8.join(dir, entry);
         try {
-          const parsed = JSON.parse(fs6.readFileSync(file, "utf8"));
+          const parsed = JSON.parse(fs7.readFileSync(file, "utf8"));
           if (!parsed.name || !parsed.description || typeof parsed.script !== "string") {
             throw new Error("missing name/description/script");
           }
@@ -235259,9 +235364,9 @@ var Store = class {
   get(name, scope) {
     const dirs = scope ? [scope === "project" ? this.projectSavedDir() : this.globalSavedDir()] : [this.projectSavedDir(), this.globalSavedDir()];
     for (const dir of dirs) {
-      const file = path7.join(dir, `${name}.json`);
-      if (fs6.existsSync(file)) {
-        const parsed = JSON.parse(fs6.readFileSync(file, "utf8"));
+      const file = path8.join(dir, `${name}.json`);
+      if (fs7.existsSync(file)) {
+        const parsed = JSON.parse(fs7.readFileSync(file, "utf8"));
         return { ...parsed, scope: scope ?? (dir === this.projectSavedDir() ? "project" : "global"), file };
       }
     }
@@ -235293,29 +235398,29 @@ var Store = class {
   }
   writeDraft(name, script) {
     const dir = this.draftsDir();
-    fs6.mkdirSync(dir, { recursive: true });
+    fs7.mkdirSync(dir, { recursive: true });
     const safe = name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "workflow";
     const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const file = path7.join(dir, `${safe}-${stamp}.ts`);
-    fs6.writeFileSync(file, script, "utf8");
+    const file = path8.join(dir, `${safe}-${stamp}.ts`);
+    fs7.writeFileSync(file, script, "utf8");
     return file;
   }
 };
 
 // dist/tools.js
-import * as fs8 from "node:fs";
+import * as fs9 from "node:fs";
 import * as vm2 from "node:vm";
 
 // dist/models.js
-import * as fs7 from "node:fs";
+import * as fs8 from "node:fs";
 import * as os3 from "node:os";
-import * as path8 from "node:path";
+import * as path9 from "node:path";
 function listCodexModels(opts = {}) {
-  const codexHome = process.env.CODEX_HOME || path8.join(os3.homedir(), ".codex");
-  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path8.join(codexHome, "models_cache.json");
+  const codexHome = process.env.CODEX_HOME || path9.join(os3.homedir(), ".codex");
+  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path9.join(codexHome, "models_cache.json");
   let entries;
   try {
-    const parsed = JSON.parse(fs7.readFileSync(cachePath, "utf8"));
+    const parsed = JSON.parse(fs8.readFileSync(cachePath, "utf8"));
     entries = Array.isArray(parsed.models) ? parsed.models : [];
   } catch (err) {
     return { available: false, reason: `no model registry at ${cachePath} (${err.message})`, models: [] };
@@ -235332,10 +235437,10 @@ function listCodexModels(opts = {}) {
   return { available: true, defaultModel: readConfigDefaultModel(opts.configPath), models };
 }
 function readConfigDefaultModel(configPath) {
-  const codexHome = process.env.CODEX_HOME || path8.join(os3.homedir(), ".codex");
-  const file = configPath ?? path8.join(codexHome, "config.toml");
+  const codexHome = process.env.CODEX_HOME || path9.join(os3.homedir(), ".codex");
+  const file = configPath ?? path9.join(codexHome, "config.toml");
   try {
-    const text = fs7.readFileSync(file, "utf8");
+    const text = fs8.readFileSync(file, "utf8");
     const topLevel = text.split(/^\s*\[/m)[0] ?? "";
     const match2 = /^\s*model\s*=\s*"([^"]+)"/m.exec(topLevel);
     return match2?.[1];
@@ -235510,7 +235615,7 @@ var WorkflowViewer = class {
   start() {
     if (this.starting)
       return this.starting;
-    this.starting = new Promise((resolve4, reject) => {
+    this.starting = new Promise((resolve5, reject) => {
       const server3 = createServer((req, res) => this.handle(req, res));
       this.server = server3;
       server3.on("error", (err) => {
@@ -235525,7 +235630,7 @@ var WorkflowViewer = class {
         }
         this.origin = `http://127.0.0.1:${address.port}`;
         server3.unref();
-        resolve4(this.origin);
+        resolve5(this.origin);
       });
     });
     return this.starting;
@@ -235654,7 +235759,7 @@ data: ${JSON.stringify(run.snapshot())}
     this.server = void 0;
     this.starting = void 0;
     if (server3)
-      await new Promise((resolve4) => server3.close(() => resolve4()));
+      await new Promise((resolve5) => server3.close(() => resolve5()));
   }
 };
 
@@ -235876,7 +235981,7 @@ async function callTool(ctx2, name, args) {
       case "workflow_eval_snippet":
         return await evalSnippet(ctx2, args);
       case "workflow_save": {
-        const script = oneOf(args, "script", "script_path", (v) => typeof v === "string" ? fs8.existsSync(v) ? fs8.readFileSync(v, "utf8") : void 0 : void 0);
+        const script = oneOf(args, "script", "script_path", (v) => typeof v === "string" ? fs9.existsSync(v) ? fs9.readFileSync(v, "utf8") : void 0 : void 0);
         if (!script)
           throw new Error("pass script (inline) or script_path, never both");
         const saved = store.save({
@@ -235929,8 +236034,8 @@ async function workflowCreate(ctx2, args) {
     name = name ?? wf.name;
   } else if (source === "path") {
     const p = String(args.path);
-    const resolved = fs8.existsSync(p) ? p : fs8.existsSync(p) && p.endsWith(".ts") ? p : resolveWorkspace(engine, p);
-    script = fs8.readFileSync(resolved, "utf8");
+    const resolved = fs9.existsSync(p) ? p : fs9.existsSync(p) && p.endsWith(".ts") ? p : resolveWorkspace(engine, p);
+    script = fs9.readFileSync(resolved, "utf8");
     name = name ?? path2name(resolved);
   } else {
     script = String(args.script);
@@ -235998,14 +236103,14 @@ async function workflowAmend(ctx2, args) {
   let script;
   if (args.script !== void 0) {
     script = String(args.script);
-    if (script === fs8.readFileSync(old.meta.scriptPath, "utf8")) {
+    if (script === fs9.readFileSync(old.meta.scriptPath, "utf8")) {
       throw new Error("script_unchanged: the script still equals what the run ran \u2014 your Edit did not land");
     }
   } else if (args.path !== void 0) {
     const p = String(args.path);
-    const resolved = fs8.existsSync(p) ? p : resolveWorkspace(engine, p);
-    const text = fs8.readFileSync(resolved, "utf8");
-    if (old.meta.scriptPath && text === fs8.readFileSync(old.meta.scriptPath, "utf8")) {
+    const resolved = fs9.existsSync(p) ? p : resolveWorkspace(engine, p);
+    const text = fs9.readFileSync(resolved, "utf8");
+    if (old.meta.scriptPath && text === fs9.readFileSync(old.meta.scriptPath, "utf8")) {
       throw new Error("script_unchanged: the file still equals what the run ran \u2014 your Edit did not land");
     }
     script = text;
@@ -236033,7 +236138,7 @@ async function workflowFillHole(ctx2, args) {
     throw new Error("pass script OR path, never both");
   let fill = "";
   if (args.path !== void 0)
-    fill = fs8.readFileSync(String(args.path), "utf8");
+    fill = fs9.readFileSync(String(args.path), "utf8");
   else if (args.script !== void 0)
     fill = String(args.script);
   else
@@ -236078,7 +236183,7 @@ async function evalSnippet(ctx2, args) {
   const { engine } = ctx2;
   if (args.code === void 0 === (args.path === void 0))
     throw new Error("pass exactly one of code / path");
-  const code = args.code !== void 0 ? String(args.code) : fs8.readFileSync(String(args.path), "utf8");
+  const code = args.code !== void 0 ? String(args.code) : fs9.readFileSync(String(args.path), "utf8");
   const timeoutMs = clamp(Number(args.timeout_ms ?? 6e4), 1e3, 6e5);
   const snippetPath = `${engine.workspace}/.codex-workflow/drafts/snippet-${Date.now().toString(36)}.ts`;
   const compiled = compileWorkflow(snippetPath, code, "snippet");
@@ -236131,7 +236236,7 @@ function oneOf(args, a, b, readB) {
 }
 function resolveWorkspace(engine, p) {
   const resolved = `${engine.workspace}/${p}`.replace(/\\/g, "/");
-  if (fs8.existsSync(resolved))
+  if (fs9.existsSync(resolved))
     return resolved;
   throw new Error(`no script file at ${p} (also tried ${resolved})`);
 }
@@ -236144,7 +236249,7 @@ function json(v) {
 }
 
 // dist/index.js
-var workspace = path9.resolve(process.env.CODEX_WF_ROOT || process.cwd());
+var workspace = path10.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var server2 = new Server({ name: "codex-dynamic-workflows", version: "0.1.0" }, { capabilities: { tools: {} } });
 var ctx = { engine: new Engine(workspace), store: new Store(workspace) };
 server2.onclose = () => {

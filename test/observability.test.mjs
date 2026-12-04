@@ -89,6 +89,19 @@ return 1;
   assert.deepEqual(run.snapshot().dashboards[0].points, [{ label: "baseline", value: 9 }]);
 });
 
+test("a run records the actual Codex launcher and version before agent answers, once per run", async () => {
+  const run = engine.createRun({ name: "runtime-info", script: `phase("Agents"); await Promise.all([agent("one").ask("one"),agent("two").ask("two")]); return 1;` });
+  let recordedBeforeAnswer = false;
+  run.events.on("change", () => {
+    if (run.meta.codexRuntime && !run.journal.all().some((e) => e.k === "ask")) recordedBeforeAnswer = true;
+  });
+  await run.startExecution();
+  assert.equal(run.meta.status, "completed", JSON.stringify(run.snapshot().error));
+  assert.equal(recordedBeforeAnswer, true);
+  assert.equal(run.snapshot().codexRuntime.version, "0.173.0");
+  assert.equal(run.journal.all().filter((e) => e.k === "runtime").length, 1);
+});
+
 test("a phase with an outstanding ask is active while its sibling settles", async () => {
   const run = engine.createRun({ name: "in-flight", script: `phase("Work"); await agent("worker").ask("SLOW work"); return 1;` });
   const completion = run.startExecution();

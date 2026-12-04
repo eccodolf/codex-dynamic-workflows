@@ -14,6 +14,7 @@ import * as path from "node:path";
 const STUB = String.raw`
 import * as fs from "node:fs";
 const args = process.argv.slice(2);
+if (args.includes("--version")) { console.log("codex-cli 0.173.0"); } else {
 const oIdx = args.indexOf("-o");
 const outFile = oIdx >= 0 ? args[oIdx + 1] : null;
 let stdin = "";
@@ -36,6 +37,7 @@ if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.str
 if (stdin.includes("SLOW")) await sleep(700);
 emitUsage();
 if (outFile && !stdin.includes("NOREPLY")) fs.writeFileSync(outFile, reply, "utf8");
+}
 `;
 
 export function setupStub(dir) {

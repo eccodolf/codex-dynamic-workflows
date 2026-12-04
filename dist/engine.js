@@ -7,6 +7,7 @@ import { buildExecSource, spliceHoleFills } from "./transform.js";
 import { Journal } from "./journal.js";
 import { analyzePhases } from "./graph.js";
 import { Dashboards, renderChart } from "./dashboards.js";
+import { prepareCodexRuntime } from "./launcher.js";
 import * as world from "./world.js";
 import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate } from "./util.js";
@@ -119,6 +120,7 @@ export class WfRun {
     journal;
     importedCache = new Map();
     compile;
+    runtimePromise;
     executing = false;
     settled = false;
     mainPending = false;
@@ -177,6 +179,7 @@ export class WfRun {
         if (this.executing)
             throw new Error(`run ${this.id} is already executing`);
         this.executing = true;
+        this.runtimePromise = undefined;
         this.stopped = false;
         this.settled = false;
         this.execGeneration++;
@@ -555,8 +558,15 @@ export class WfRun {
     }
     async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
         // callers pass the already-resolved per-agent id in opts.model; the run default applies below
+        const generation = this.execGeneration;
+        const runtime = await this.prepareRuntime();
+        if (!this.executing || this.stopped || generation !== this.execGeneration)
+            throw new Error("Run stopped before Codex launch.");
         const attempt = async () => {
+            if (!this.executing || this.stopped || generation !== this.execGeneration)
+                throw new Error("Run stopped before Codex launch.");
             const res = await codexAsk({
+                runtime,
                 cwd: this.meta.workspace,
                 prompt,
                 system: opts?.system,
@@ -583,6 +593,22 @@ export class WfRun {
             }
             throw err;
         }
+    }
+    prepareRuntime() {
+        if (!this.runtimePromise) {
+            const generation = this.execGeneration;
+            this.runtimePromise = prepareCodexRuntime({ cwd: this.meta.workspace }).then((runtime) => {
+                if (generation === this.execGeneration && this.executing) {
+                    this.meta.codexRuntime = runtime;
+                    this.journal.append({ k: "runtime", runtime });
+                    this.saveMeta();
+                    this.live(`Codex CLI ${runtime.version} via ${runtime.source}: ${runtime.launcher}`);
+                    this.notify();
+                }
+                return runtime;
+            });
+        }
+        return this.runtimePromise;
     }
     /** Advisory problems codex reported in its event stream (config noise and the like). */
     recordWarning(message) {
@@ -1030,6 +1056,7 @@ export class WfRun {
             stopReason: this.meta.stopReason,
             createdAt: this.meta.createdAt,
             scriptPath: this.meta.scriptPath,
+            codexRuntime: this.meta.codexRuntime,
             phaseGraph: this.graphSnapshot(),
             phases: [...this.phaseNames],
             phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),

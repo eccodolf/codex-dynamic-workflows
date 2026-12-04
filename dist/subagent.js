@@ -3,6 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import spawn from "cross-spawn";
 import { killProcessTree } from "./util.js";
+import { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
+export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 /** A generous default: a real subagent turn can run long; only a true stall should trip it. */
 export const DEFAULT_ASK_TIMEOUT_MS = 30 * 60_000;
 export function parseEscalation(text) {
@@ -77,8 +79,8 @@ export function extractUsage(eventsText) {
     }
     return found ? { tokens, cached } : undefined;
 }
-export function codexBinary() {
-    return process.env.CODEX_BIN || "codex";
+export function codexBinary(options = {}) {
+    return resolveCodexLaunch(options).command;
 }
 /** An ask that never produced a final message in time — the engine retries it once. */
 export class AskTimeoutError extends Error {
@@ -112,7 +114,8 @@ export function collectWarnings(chunk, into) {
         }
     }
 }
-export function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
+export async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
+    const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
     return new Promise((resolve, reject) => {
         const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
         // `exec resume` accepts neither -C nor --sandbox: the session keeps its own policy,
@@ -121,8 +124,8 @@ export function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
             ? ["exec", "resume", req.resumeSessionId]
             : ["exec", "--sandbox", req.sandbox];
         baseArgs.push("--json", "--skip-git-repo-check", ...(req.model ? ["-m", req.model] : []), "-o", outFile, "-");
-        const child = spawn(codexBinary(), baseArgs, { cwd: req.cwd, shell: false, windowsHide: true });
-        childOut?.(child);
+        const child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+        childOut?.(child, runtime);
         let events = "";
         let stderrText = "";
         let settled = false;
@@ -159,6 +162,7 @@ export function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
             }
             const usage = extractUsage(events);
             resolve({
+                runtime,
                 text,
                 sessionId: extractSessionId(events),
                 tokens: usage?.tokens,

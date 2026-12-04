@@ -4,8 +4,11 @@ import * as path from "node:path";
 import spawn from "cross-spawn";
 import type { ChildProcess } from "node:child_process";
 import { killProcessTree } from "./util.js";
+import { resolveCodexLaunch, prepareCodexRuntime, type CodexRuntime, type LaunchOptions } from "./launcher.js";
+export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 
 export interface AskRequest {
+  runtime?: CodexRuntime;
   cwd: string;
   prompt: string;
   /** Persona frozen at agent creation. */
@@ -19,6 +22,7 @@ export interface AskRequest {
 }
 
 export interface AskResult {
+  runtime: CodexRuntime;
   text: string;
   sessionId?: string;
   tokens?: number;
@@ -109,8 +113,8 @@ export function extractUsage(eventsText: string): { tokens: number; cached: numb
   return found ? { tokens, cached } : undefined;
 }
 
-export function codexBinary(): string {
-  return process.env.CODEX_BIN || "codex";
+export function codexBinary(options: LaunchOptions = {}): string {
+  return resolveCodexLaunch(options).command;
 }
 
 /** An ask that never produced a final message in time — the engine retries it once. */
@@ -145,11 +149,12 @@ export function collectWarnings(chunk: string, into: string[]): void {
   }
 }
 
-export function codexAsk(
+export async function codexAsk(
   req: AskRequest,
-  childOut?: (child: ChildProcess) => void,
+  childOut?: (child: ChildProcess, runtime: CodexRuntime) => void,
   timeoutMs: number = DEFAULT_ASK_TIMEOUT_MS,
 ): Promise<AskResult> {
+  const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
   return new Promise((resolve, reject) => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
     // `exec resume` accepts neither -C nor --sandbox: the session keeps its own policy,
@@ -165,8 +170,8 @@ export function codexAsk(
       outFile,
       "-",
     );
-    const child = spawn(codexBinary(), baseArgs, { cwd: req.cwd, shell: false, windowsHide: true });
-    childOut?.(child);
+    const child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+    childOut?.(child, runtime);
 
     let events = "";
     let stderrText = "";
@@ -203,6 +208,7 @@ export function codexAsk(
       }
       const usage = extractUsage(events);
       resolve({
+        runtime,
         text,
         sessionId: extractSessionId(events),
         tokens: usage?.tokens,
