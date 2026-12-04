@@ -553,6 +553,8 @@ export class WfRun {
     }
     resume() {
         this.withOwnership(() => {
+            if (this.meta.rerunOf && !this.meta.startedAt)
+                throw new Error("An unstarted rerun requires an approved draft.");
             if (this.executing)
                 throw new Error(`run ${this.id} is executing in this process`);
             if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
@@ -1684,6 +1686,7 @@ export class WfRun {
             liveLog: path.join(this.dir, "live.log"),
             supersedes: this.meta.supersedes,
             supersededBy: this.meta.supersededBy,
+            rerunOf: this.meta.rerunOf,
         };
     }
     agentOutput(options = {}) {
@@ -1832,6 +1835,7 @@ export class Engine {
                 worldCommands: opts.worldCommands,
                 args: opts.args ?? {},
                 savedWorkflow: opts.savedWorkflow,
+                rerunOf: opts.rerunOf,
             };
             run = new WfRun({ dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
             run.saveMeta();

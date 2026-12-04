@@ -192,6 +192,17 @@ and drafts remain project-scoped. Existing project-local history and immediate
 version-sibling caches of this plugin are available read-only: nothing is moved,
 rewritten, resumed or amended. The viewer marks such runs as legacy history.
 
+### Rerun a historical workflow
+
+Use `workflow_rerun` with a finished run ID in the same project. It checks the
+stored script against its recorded digest and prepares a fresh draft with the
+original inputs, settings, and saved revision. Review the draft, then pass its
+current confirmation to `workflow_start`. The new run has its own journal and
+records the source ID as `rerunOf` in history and exports.
+
+The rerun uses the project's current files. Older records without a script
+digest remain available in history and need a new authored draft to run again.
+
 ## Try a Git review
 
 Use `examples/review-changes.ts` as the script source and choose the project as
@@ -327,7 +338,7 @@ limit per MCP process (16 by default). Opt in to per-model adjustment with
 ## The tool surface
 
 `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_stop` · `workflow_resume` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

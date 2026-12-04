@@ -55,6 +55,7 @@ export interface RunMeta {
   args: Record<string, unknown>;
   supersedes?: string;
   supersededBy?: string;
+  rerunOf?: string;
   amendmentCandidate?: true;
   stopReason?: string;
 }
@@ -613,6 +614,7 @@ export class WfRun {
 
   resume(): void {
     this.withOwnership(() => {
+      if (this.meta.rerunOf && !this.meta.startedAt) throw new Error("An unstarted rerun requires an approved draft.");
       if (this.executing) throw new Error(`run ${this.id} is executing in this process`);
       if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
         throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
@@ -1741,6 +1743,7 @@ export class WfRun {
       liveLog: path.join(this.dir, "live.log"),
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy,
+      rerunOf: this.meta.rerunOf,
     };
   }
 
@@ -1887,6 +1890,7 @@ export class Engine {
     worldCommands?: "allow" | "deny";
     args?: Record<string, unknown>;
     savedWorkflow?: RunMeta["savedWorkflow"];
+    rerunOf?: string;
     autoStart?: boolean;
   }): WfRun {
     const id = opts.id ?? newId("wf");
@@ -1917,6 +1921,7 @@ export class Engine {
         worldCommands: opts.worldCommands,
         args: opts.args ?? {},
         savedWorkflow: opts.savedWorkflow,
+        rerunOf: opts.rerunOf,
       };
       run = new WfRun({ dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
       run.saveMeta();

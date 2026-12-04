@@ -234410,6 +234410,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       }
       resume() {
         this.withOwnership(() => {
+          if (this.meta.rerunOf && !this.meta.startedAt)
+            throw new Error("An unstarted rerun requires an approved draft.");
           if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
           if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
@@ -235507,7 +235509,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           budget: this.meta.maxTokens === void 0 ? void 0 : { cap: this.meta.maxTokens, spent: this.spentTokens() },
           liveLog: path8.join(this.dir, "live.log"),
           supersedes: this.meta.supersedes,
-          supersededBy: this.meta.supersededBy
+          supersededBy: this.meta.supersededBy,
+          rerunOf: this.meta.rerunOf
         };
       }
       agentOutput(options = {}) {
@@ -235587,7 +235590,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             scriptDigest: sha256(opts.script),
             worldCommands: opts.worldCommands,
             args: opts.args ?? {},
-            savedWorkflow: opts.savedWorkflow
+            savedWorkflow: opts.savedWorkflow,
+            rerunOf: opts.rerunOf
           };
           run = new WfRun({ dir, meta: meta2, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
           run.saveMeta();
@@ -236149,7 +236153,8 @@ function listRunPage(engine, filters = {}) {
       createdAt: meta2.createdAt,
       savedWorkflow: meta2.savedWorkflow,
       supersedes: meta2.supersedes,
-      supersededBy: meta2.supersededBy
+      supersededBy: meta2.supersededBy,
+      rerunOf: meta2.rerunOf
     })),
     nextCursor: page.length < matched.length ? page.at(-1)?.id ?? null : null
   };
@@ -237465,7 +237470,8 @@ function exportRun(run, includeOutput) {
       durationMs: snapshot.durationMs,
       stopReason: run.meta.stopReason,
       supersedes: run.meta.supersedes,
-      supersededBy: run.meta.supersededBy
+      supersededBy: run.meta.supersededBy,
+      rerunOf: run.meta.rerunOf
     },
     statistics: { tokens: snapshot.tokens, cachedTokens: snapshot.cachedTokens, phases: snapshot.phases, agents: snapshot.agents },
     result: snapshot.result,
@@ -238290,6 +238296,8 @@ async function callTool(ctx, name, args) {
           requireWorkflowsEnabled();
         await callerWorkspace(ctx, args);
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf)
+          await projectRun(ctx, args, run);
         if (name === "workflow_draft")
           return { text: json(draftView(ctx, run, preparedScript(run))) };
         return run.withOwnership(() => {
@@ -238313,10 +238321,15 @@ async function callTool(ctx, name, args) {
       case "workflow_start": {
         const mode = requireWorkflowsEnabled();
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf)
+          await projectRun(ctx, args, run);
         return run.withOwnership(() => {
           const script = preparedScript(run);
           const settings = draftSettings(run);
           const fingerprint = draftFingerprint(run, script, settings);
+          if (run.meta.rerunOf && args.confirmation === void 0) {
+            throw new Error("Pass the current rerun confirmation after user approval.");
+          }
           if (args.confirmation !== void 0)
             requireDraftConfirmation(ctx, run, fingerprint, args.confirmation);
           const session = args.use_session_consent === true;
@@ -238336,14 +238349,7 @@ async function callTool(ctx, name, args) {
       case MCP_APP_TOOL.name: {
         if (!ctx.mcpAppEnabled)
           throw new Error("Workflow inspection is disabled. Use workflow_view.");
-        const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
-        if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path16.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
-          throw new Error("Workspace does not match the caller project.");
-        }
-        const workspace2 = caller ?? await selectWorkspace(ctx, args);
-        const run = engine.getRun(reqRunId(args));
-        if (projectKey(run.meta.workspace) !== projectKey(workspace2))
-          throw new Error("Workflow run not found in this project.");
+        const { run } = await projectRun(ctx, args);
         return inspectionResult(run);
       }
       case "workflow_view": {
@@ -238368,6 +238374,8 @@ async function callTool(ctx, name, args) {
         run.resume();
         return { text: json({ resumed: true, snapshot: run.snapshot() }) };
       }
+      case "workflow_rerun":
+        return await workflowRerun(ctx, args);
       case "workflow_retune": {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number")
@@ -238643,6 +238651,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     scriptPath: run.meta.scriptPath,
     workspace: run.meta.workspace,
     settings,
+    ...run.meta.rerunOf ? { rerunOf: run.meta.rerunOf, args: run.meta.args, savedWorkflow: run.meta.savedWorkflow } : {},
     confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
     summary: {
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands },
@@ -238657,6 +238666,46 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         unknown: registry2.available ? compiled.models.filter((model) => !known.has(model)) : void 0
       }
     }
+  };
+}
+async function workflowRerun(ctx, args) {
+  requireWorkflowsEnabled();
+  const { run: source, workspace: workspace2 } = await projectRun(ctx, args);
+  const { status: status2, scriptDigest, name, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow } = source.meta;
+  if (status2 === "awaiting_confirmation" || status2 === "running" || status2 === "waiting_holes") {
+    throw new Error("Select a finished workflow run to rerun.");
+  }
+  const scriptPath = path16.join(source.dir, "script.ts");
+  if (!scriptDigest || !fs15.lstatSync(scriptPath, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("The source run has no regular script with a recorded digest to verify.");
+  }
+  const script = fs15.readFileSync(scriptPath, "utf8");
+  if (sha256(script) !== scriptDigest)
+    throw new Error("The source run's script changed since preparation.");
+  const compiled = compileWorkflow(scriptPath, script, "run");
+  if (!compiled.ok)
+    throw new Error(formatDiagnostics(compiled.diagnostics));
+  if (worldCommands === "deny" && compiled.commands.length) {
+    throw new Error("External command execution is denied for this workflow.");
+  }
+  const draft = ctx.engine.createRun({
+    name,
+    workspace: workspace2,
+    script,
+    model,
+    sandbox,
+    worldCommands,
+    maxConcurrency,
+    maxTokens,
+    savedWorkflow,
+    args: structuredClone(source.meta.args),
+    rerunOf: source.id
+  });
+  return {
+    text: json({
+      ...draftView(ctx, draft, script, compiled),
+      next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start."
+    })
   };
 }
 async function workflowCreate(ctx, args) {
@@ -238748,6 +238797,8 @@ function workflowAmend(ctx, args) {
   const old = engine.getRun(reqRunId(args));
   const prepare = () => {
     old.assertWritable();
+    if (old.meta.rerunOf && !old.meta.startedAt)
+      throw new Error("An unstarted rerun requires an approved draft.");
     if (old.meta.supersededBy)
       throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
     const before = fs15.readFileSync(old.meta.scriptPath, "utf8");
@@ -238991,6 +239042,17 @@ async function selectWorkspace(ctx, args) {
     throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory");
   return workspace2;
 }
+async function projectRun(ctx, args, knownRun) {
+  const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
+  if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path16.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+    throw new Error("Workspace does not match the caller project.");
+  }
+  const workspace2 = caller ?? await selectWorkspace(ctx, args);
+  const run = knownRun ?? ctx.engine.getRun(reqRunId(args));
+  if (projectKey(run.meta.workspace) !== projectKey(workspace2))
+    throw new Error("Workflow run not found in this project.");
+  return { run, workspace: workspace2 };
+}
 function path2name(p) {
   const base = p.replace(/\\/g, "/").split("/").pop() ?? "workflow";
   return base.replace(/\.ts$/, "");
@@ -239136,6 +239198,16 @@ var init_tools = __esm({
         name: "workflow_resume",
         description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_rerun",
+        description: "Prepare a fresh draft from a finished run's verified script, stored inputs and settings in the same project. Review it and give workflow_start the current confirmation after the user approves.",
+        inputSchema: {
+          type: "object",
+          properties: { run_id: str("Source run id."), workspace: str("Absolute path to the caller project.") },
+          required: ["run_id"],
+          additionalProperties: false
+        }
       },
       {
         name: "workflow_retune",

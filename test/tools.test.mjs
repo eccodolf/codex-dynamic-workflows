@@ -48,6 +48,7 @@ test("the tool surface is complete", () => {
     "workflow_wait",
     "workflow_stop",
     "workflow_resume",
+    "workflow_rerun",
     "workflow_retune",
     "workflow_amend",
     "workflow_fill_hole",
