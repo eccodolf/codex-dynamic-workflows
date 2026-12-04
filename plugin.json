@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-dynamic-workflows",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Dynamic workflows for Codex: orchestrated multi-subagent pipelines written as scripts, with background runs, journals, resume/amend, holes and escalations.",
   "author": {
     "name": "eccodolf"

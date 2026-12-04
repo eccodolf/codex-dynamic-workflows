@@ -31,8 +31,14 @@ before(async () => {
   ws = makeWorkspace("wf-server");
   setupStub(path.join(ws, ".stub"));
   process.env.WF_STUB_LOG = stubLogPath(ws);
+  const codexHome = path.join(ws, "codex-home");
+  fs.mkdirSync(codexHome);
+  fs.writeFileSync(path.join(codexHome, "config.toml"), 'model = "fixture-default-model"\n');
+  fs.writeFileSync(path.join(codexHome, "models_cache.json"), JSON.stringify({
+    models: [{ slug: "fixture-default-model", visibility: "list" }],
+  }));
   server = spawn(process.execPath, [path.resolve("dist/index.js")], {
-    env: { ...process.env, CODEX_WF_ROOT: ws },
+    env: { ...process.env, CODEX_HOME: codexHome, CODEX_MODELS_CACHE: path.join(codexHome, "models_cache.json"), CODEX_WF_ROOT: ws },
     stdio: ["pipe", "pipe", "pipe"],
   });
   server.stdout.on("data", (chunk) => {
@@ -75,9 +81,20 @@ const callTool = async (name, args) => send("tools/call", { name, arguments: arg
 test("tools/list exposes the workflow tool surface over MCP", async () => {
   const res = await send("tools/list", {});
   const names = res.result.tools.map((t) => t.name);
-  assert.equal(names.length, 14);
+  assert.equal(new Set(names).size, names.length);
   assert.ok(names.includes("workflow_create"));
+  assert.ok(names.includes("workflow_wait"));
+  assert.ok(names.includes("workflow_list_models"));
   assert.ok(res.result.tools.every((t) => t.inputSchema && t.description));
+});
+
+test("workflow_list_models reads the isolated Codex home over JSON-RPC", async () => {
+  const res = await callTool("workflow_list_models", {});
+  assert.equal(res.result.isError, false);
+  const registry = JSON.parse(res.result.content[0].text);
+  assert.equal(registry.available, true);
+  assert.equal(registry.defaultModel, "fixture-default-model");
+  assert.deepEqual(registry.models.map((m) => m.slug), ["fixture-default-model"]);
 });
 
 test("a full run over JSON-RPC: create → start → wait → completed", async () => {

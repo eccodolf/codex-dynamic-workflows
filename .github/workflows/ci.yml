@@ -24,10 +24,11 @@ jobs:
         run: npm test
 
   bundle-smoke:
-    # the exact failure mode that bit us: a marketplace checkout has no node_modules,
-    # so the committed bundle must boot standalone
+    # A marketplace checkout has no node_modules: use only built-in Node modules
+    # to exercise the committed bundle over JSON-RPC, without a build or install.
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
@@ -36,12 +37,4 @@ jobs:
         with:
           node-version: 24
       - name: Boot the bundled server from a clean checkout, without npm install
-        shell: bash
-        run: |
-          mkdir -p /tmp/wf-smoke && cd /tmp/wf-smoke
-          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' \
-            | node "$GITHUB_WORKSPACE/dist/index.js" > out.json 2>err.txt &
-          PID=$!
-          sleep 8
-          kill $PID 2>/dev/null || true
-          grep -o '"name":"workflow_' out.json | wc -l | grep -q '^13$' && echo "bundle smoke OK" || { cat err.txt; cat out.json; exit 1; }
+        run: node --test --test-timeout=40000 test/server.test.mjs

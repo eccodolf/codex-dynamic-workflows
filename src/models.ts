@@ -32,7 +32,8 @@ interface CacheEntry {
 }
 
 export function listCodexModels(opts: { cachePath?: string; configPath?: string } = {}): ModelRegistry {
-  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path.join(os.homedir(), ".codex", "models_cache.json");
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path.join(codexHome, "models_cache.json");
   let entries: CacheEntry[];
   try {
     const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8")) as { models?: CacheEntry[] };
@@ -57,7 +58,8 @@ export function listCodexModels(opts: { cachePath?: string; configPath?: string 
 
 /** The first top-level `model = "…"` in codex's config.toml, if any. */
 export function readConfigDefaultModel(configPath?: string): string | undefined {
-  const file = configPath ?? path.join(os.homedir(), ".codex", "config.toml");
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const file = configPath ?? path.join(codexHome, "config.toml");
   try {
     const text = fs.readFileSync(file, "utf8");
     const topLevel = text.split(/^\s*\[/m)[0] ?? "";

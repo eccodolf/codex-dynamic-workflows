@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 export function listCodexModels(opts = {}) {
-    const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path.join(os.homedir(), ".codex", "models_cache.json");
+    const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+    const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path.join(codexHome, "models_cache.json");
     let entries;
     try {
         const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8"));
@@ -27,7 +28,8 @@ export function listCodexModels(opts = {}) {
 }
 /** The first top-level `model = "…"` in codex's config.toml, if any. */
 export function readConfigDefaultModel(configPath) {
-    const file = configPath ?? path.join(os.homedir(), ".codex", "config.toml");
+    const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+    const file = configPath ?? path.join(codexHome, "config.toml");
     try {
         const text = fs.readFileSync(file, "utf8");
         const topLevel = text.split(/^\s*\[/m)[0] ?? "";

@@ -14,6 +14,9 @@ let cachePath;
 let configPath;
 let ws;
 let ctx;
+const previousEnv = Object.fromEntries(
+  ["CODEX_HOME", "CODEX_MODELS_CACHE", "CODEX_BIN", "WF_STUB_LOG"].map((key) => [key, process.env[key]]),
+);
 
 before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "wf-models-"));
@@ -32,17 +35,20 @@ before(() => {
     }),
     "utf8",
   );
-  fs.writeFileSync(configPath, 'model = "gpt-6.2-sol"\n\n[profiles.fast]\nmodel = "gpt-5.4-mini"\n', "utf8");
+  fs.writeFileSync(configPath, 'model = "gpt-5.4-mini"\n\n[profiles.fast]\nmodel = "gpt-6.2-sol"\n', "utf8");
   ws = makeWorkspace("wf-models-tools");
   setupStub(path.join(ws, ".stub"));
   process.env.WF_STUB_LOG = stubLogPath(ws);
+  process.env.CODEX_HOME = dir;
   process.env.CODEX_MODELS_CACHE = cachePath;
   ctx = { engine: new Engine(ws), store: new Store(ws) };
 });
 
 after(() => {
-  delete process.env.WF_STUB_LOG;
-  delete process.env.CODEX_MODELS_CACHE;
+  for (const [key, value] of Object.entries(previousEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -52,12 +58,24 @@ after(() => {
 test("the registry is read from codex's local cache, free of charge", () => {
   const reg = listCodexModels({ cachePath, configPath });
   assert.equal(reg.available, true);
-  assert.equal(reg.defaultModel, "gpt-6.2-sol");
+  assert.equal(reg.defaultModel, "gpt-5.4-mini");
   assert.deepEqual(
     reg.models.map((m) => m.slug),
     ["gpt-5.4-mini", "gpt-6.2-sol"], // hidden visibility and malformed entries dropped
   );
   assert.equal(reg.models[0].context_window, 400000);
+});
+
+test("the default registry and model respect CODEX_HOME", () => {
+  delete process.env.CODEX_MODELS_CACHE;
+  try {
+    const reg = listCodexModels();
+    assert.equal(reg.available, true);
+    assert.equal(reg.defaultModel, "gpt-5.4-mini");
+    assert.deepEqual(reg.models.map((m) => m.slug), ["gpt-5.4-mini", "gpt-6.2-sol"]);
+  } finally {
+    process.env.CODEX_MODELS_CACHE = cachePath;
+  }
 });
 
 test("a missing registry degrades gracefully, never blocks a run", () => {
@@ -68,14 +86,14 @@ test("a missing registry degrades gracefully, never blocks a run", () => {
 });
 
 test("profiles do not leak into the default model", () => {
-  assert.equal(readConfigDefaultModel(configPath), "gpt-6.2-sol");
+  assert.equal(readConfigDefaultModel(configPath), "gpt-5.4-mini");
   assert.equal(readConfigDefaultModel(path.join(dir, "none.toml")), undefined);
 });
 
 test("workflow_list_models serves the registry over MCP", async () => {
   const r = JSON.parse((await callTool(ctx, "workflow_list_models", {})).text);
   assert.equal(r.available, true);
-  assert.equal(r.defaultModel, "gpt-6.2-sol");
+  assert.equal(r.defaultModel, "gpt-5.4-mini");
   assert.ok(r.models.some((m) => m.slug === "gpt-5.4-mini"));
 });
 

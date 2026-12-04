@@ -234842,7 +234842,8 @@ import * as fs7 from "node:fs";
 import * as os3 from "node:os";
 import * as path8 from "node:path";
 function listCodexModels(opts = {}) {
-  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path8.join(os3.homedir(), ".codex", "models_cache.json");
+  const codexHome = process.env.CODEX_HOME || path8.join(os3.homedir(), ".codex");
+  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path8.join(codexHome, "models_cache.json");
   let entries;
   try {
     const parsed = JSON.parse(fs7.readFileSync(cachePath, "utf8"));
@@ -234862,7 +234863,8 @@ function listCodexModels(opts = {}) {
   return { available: true, defaultModel: readConfigDefaultModel(opts.configPath), models };
 }
 function readConfigDefaultModel(configPath) {
-  const file = configPath ?? path8.join(os3.homedir(), ".codex", "config.toml");
+  const codexHome = process.env.CODEX_HOME || path8.join(os3.homedir(), ".codex");
+  const file = configPath ?? path8.join(codexHome, "config.toml");
   try {
     const text = fs7.readFileSync(file, "utf8");
     const topLevel = text.split(/^\s*\[/m)[0] ?? "";
