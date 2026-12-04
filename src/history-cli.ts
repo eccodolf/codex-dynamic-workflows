@@ -7,6 +7,8 @@ import { pruneRunLogs } from "./maintenance.js";
 import { exportMarkdown, exportRun } from "./run-export.js";
 import { publishRun } from "./run-publish.js";
 import { storageOptions } from "./storage.js";
+import { ScheduleStore } from "./schedules.js";
+import { requireWorkflowsEnabled } from "./tools.js";
 
 const USAGE = [
   "Usage: codex-dynamic-workflows <command> [options]",
@@ -17,6 +19,9 @@ const USAGE = [
   "  publish RUN_ID --destination PATH [--project PATH] [--format json|markdown] [--include result|reports] [--attachment ID[:VERSION]] [--confirmation DIGEST]",
   "  prune-logs --project PATH --before DATE [--confirmation DIGEST]",
   "  remote --help",
+  "  schedule list",
+  "  schedule disable SCHEDULE_ID",
+  "  schedule tick",
   "With no arguments, start the stdio MCP server.",
 ].join("\n");
 const STATUSES = new Set<string>(["awaiting_confirmation", "running", "waiting_holes", "completed", "errored", "stopped", "superseded"]);
@@ -99,6 +104,22 @@ export async function historyCli(argv: string[], workspace: string, pluginRoot: 
   }
   if (command === "help" || command === "--help" || args.includes("--help")) {
     console.log(USAGE);
+    return;
+  }
+  if (command === "schedule") {
+    const store = new ScheduleStore(readHistory(workspace, pluginRoot));
+    if (args.length === 1 && args[0] === "list") {
+      console.log(JSON.stringify({ schedules: store.list() }, null, 2));
+    } else if (args.length === 2 && args[0] === "disable") {
+      console.log(JSON.stringify({ schedule: store.disable(args[1]!) }, null, 2));
+    } else if (args.length === 1 && args[0] === "tick") {
+      requireWorkflowsEnabled();
+      const occurrences = await store.tick();
+      console.log(JSON.stringify({ occurrences }, null, 2));
+      if (occurrences.some(({ state, status }) => state === "error" || status === "errored")) process.exitCode = 1;
+    } else {
+      throw new Error(USAGE);
+    }
     return;
   }
   if (command === "prune-logs") {
