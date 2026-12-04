@@ -3,9 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { EngineOptions } from "./engine.js";
 
+export function codexHome(env = process.env): string {
+  return path.resolve(env.CODEX_HOME || path.join(os.homedir(), ".codex"));
+}
+
 /** New history is version-independent; old directories are discovery-only, never migrated. */
 export function storageOptions(workspace: string, pluginRoot: string, env = process.env): EngineOptions {
-  const home = path.resolve(env.CODEX_HOME || path.join(os.homedir(), ".codex"));
+  const home = codexHome(env);
   const data = path.resolve(env.CODEX_WF_DATA_DIR || path.join(home, "dynamic-workflows"));
   const runsRoot = path.join(data, "runs");
   const legacy = new Set([path.join(workspace, ".codex-workflow", "runs"), path.join(pluginRoot, ".codex-workflow", "runs")]);

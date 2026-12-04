@@ -3443,7 +3443,7 @@ function isRef(value) {
 function cloneIssues(issues) {
   return issues.map((iss) => iss.path ? { ...iss, path: iss.path.slice() } : { ...iss });
 }
-function isRecursive(inst, stack, resolve11) {
+function isRecursive(inst, stack, resolve12) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -3453,7 +3453,7 @@ function isRecursive(inst, stack, resolve11) {
   let result = NONE;
   const check = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve11);
+      const answer = isRecursive(child, stack, resolve12);
       if (answer > result)
         result = answer;
     }
@@ -3464,7 +3464,7 @@ function isRecursive(inst, stack, resolve11) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve11) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -3528,7 +3528,7 @@ function isRecursive(inst, stack, resolve11) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve11 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -5065,8 +5065,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record5 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record5);
+  for (const record6 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record6);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -9249,7 +9249,7 @@ var init_protocol = __esm({
               return;
             }
             const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-            await new Promise((resolve11) => setTimeout(resolve11, pollInterval));
+            await new Promise((resolve12) => setTimeout(resolve12, pollInterval));
             options?.signal?.throwIfAborted();
           }
         } catch (error2) {
@@ -9266,7 +9266,7 @@ var init_protocol = __esm({
        */
       request(request, resultSchema, options) {
         const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-        return new Promise((resolve11, reject) => {
+        return new Promise((resolve12, reject) => {
           const earlyReject = (error2) => {
             reject(error2);
           };
@@ -9344,7 +9344,7 @@ var init_protocol = __esm({
               if (!parseResult.success) {
                 reject(parseResult.error);
               } else {
-                resolve11(parseResult.data);
+                resolve12(parseResult.data);
               }
             } catch (error2) {
               reject(error2);
@@ -9606,12 +9606,12 @@ var init_protocol = __esm({
           }
         } catch {
         }
-        return new Promise((resolve11, reject) => {
+        return new Promise((resolve12, reject) => {
           if (signal.aborted) {
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
             return;
           }
-          const timeoutId = setTimeout(resolve11, interval);
+          const timeoutId = setTimeout(resolve12, interval);
           signal.addEventListener("abort", () => {
             clearTimeout(timeoutId);
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -10064,11 +10064,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants4);
+          this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -10085,10 +10085,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants4);
+        this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -10149,8 +10149,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants4) {
-        this.code = optimizeExpr(this.code, names, constants4);
+      optimizeNames(names, constants5) {
+        this.code = optimizeExpr(this.code, names, constants5);
         return this;
       }
       get names() {
@@ -10179,12 +10179,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants4))
+          if (n.optimizeNames(names, constants5))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -10237,12 +10237,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
-        if (!(super.optimizeNames(names, constants4) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        if (!(super.optimizeNames(names, constants5) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants4);
+        this.condition = optimizeExpr(this.condition, names, constants5);
         return this;
       }
       get names() {
@@ -10265,10 +10265,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants4) {
-        if (!super.optimizeNames(names, constants4))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants4);
+        this.iteration = optimizeExpr(this.iteration, names, constants5);
         return this;
       }
       get names() {
@@ -10304,10 +10304,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants4) {
-        if (!super.optimizeNames(names, constants4))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants4);
+        this.iterable = optimizeExpr(this.iterable, names, constants5);
         return this;
       }
       get names() {
@@ -10349,11 +10349,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants4) {
+      optimizeNames(names, constants5) {
         var _a3, _b;
-        super.optimizeNames(names, constants4);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants4);
+        super.optimizeNames(names, constants5);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants5);
         return this;
       }
       get names() {
@@ -10654,7 +10654,7 @@ var require_codegen = __commonJS({
     function addExprNames(names, from) {
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
-    function optimizeExpr(expr, names, constants4) {
+    function optimizeExpr(expr, names, constants5) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -10669,14 +10669,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants4[n.str];
+        const c = constants5[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants4[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants5[c.str] !== void 0);
       }
     }
     function subtractNames(names, from) {
@@ -12638,7 +12638,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve11.call(this, root, ref);
+      let _sch = resolve12.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -12665,7 +12665,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve11(root, ref) {
+    function resolve12(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -13529,7 +13529,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve11(baseURI, relativeURI, options) {
+    function resolve12(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -13920,7 +13920,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize2,
-      resolve: resolve11,
+      resolve: resolve12,
       resolveComponent,
       equal,
       serialize,
@@ -14764,8 +14764,8 @@ var require_multipleOf = __commonJS({
         const { gen, data, schemaCode, it } = cxt;
         const prec = it.opts.multipleOfPrecision;
         const res = gen.let("res");
-        const invalid = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid}))`);
+        const invalid2 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid2}))`);
       }
     };
     exports.default = def;
@@ -25703,7 +25703,7 @@ ${lanes.join("\n")}
               return process.memoryUsage().heapUsed;
             },
             getFileSize(path23) {
-              const stat = statSync10(path23);
+              const stat = statSync12(path23);
               if (stat == null ? void 0 : stat.isFile()) {
                 return stat.size;
               }
@@ -25747,7 +25747,7 @@ ${lanes.join("\n")}
             }
           };
           return nodeSystem;
-          function statSync10(path23) {
+          function statSync12(path23) {
             try {
               return _fs.statSync(path23, statSyncOptions);
             } catch {
@@ -25806,7 +25806,7 @@ ${lanes.join("\n")}
               activeSession.post("Profiler.stop", (err, { profile }) => {
                 var _a3;
                 if (!err) {
-                  if ((_a3 = statSync10(profilePath)) == null ? void 0 : _a3.isDirectory()) {
+                  if ((_a3 = statSync12(profilePath)) == null ? void 0 : _a3.isDirectory()) {
                     profilePath = _path.join(profilePath, `${(/* @__PURE__ */ new Date()).toISOString().replace(/:/g, "-")}+P${process.pid}.cpuprofile`);
                   }
                   try {
@@ -25926,7 +25926,7 @@ ${lanes.join("\n")}
                 let stat;
                 if (typeof dirent === "string" || dirent.isSymbolicLink()) {
                   const name = combinePaths(path23, entry);
-                  stat = statSync10(name);
+                  stat = statSync12(name);
                   if (!stat) {
                     continue;
                   }
@@ -25950,7 +25950,7 @@ ${lanes.join("\n")}
             return matchFiles(path23, extensions, excludes, includes, useCaseSensitiveFileNames2, process.cwd(), depth, getAccessibleFileSystemEntries, realpath);
           }
           function fileSystemEntryExists(path23, entryKind) {
-            const stat = statSync10(path23);
+            const stat = statSync12(path23);
             if (!stat) {
               return false;
             }
@@ -25992,7 +25992,7 @@ ${lanes.join("\n")}
           }
           function getModifiedTime3(path23) {
             var _a3;
-            return (_a3 = statSync10(path23)) == null ? void 0 : _a3.mtime;
+            return (_a3 = statSync12(path23)) == null ? void 0 : _a3.mtime;
           }
           function setModifiedTime(path23, time3) {
             try {
@@ -140778,7 +140778,7 @@ ${lanes.join("\n")}
           }
         }
         function createImportCallExpressionAMD(arg, containsLexicalThis) {
-          const resolve11 = factory2.createUniqueName("resolve");
+          const resolve12 = factory2.createUniqueName("resolve");
           const reject = factory2.createUniqueName("reject");
           const parameters = [
             factory2.createParameterDeclaration(
@@ -140787,7 +140787,7 @@ ${lanes.join("\n")}
               /*dotDotDotToken*/
               void 0,
               /*name*/
-              resolve11
+              resolve12
             ),
             factory2.createParameterDeclaration(
               /*modifiers*/
@@ -140804,7 +140804,7 @@ ${lanes.join("\n")}
                 factory2.createIdentifier("require"),
                 /*typeArguments*/
                 void 0,
-                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve11, reject]
+                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve12, reject]
               )
             )
           ]);
@@ -227522,8 +227522,8 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         installPackage(options) {
           this.packageInstallId++;
           const request = { kind: "installPackage", ...options, id: this.packageInstallId };
-          const promise = new Promise((resolve11, reject) => {
-            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve11, reject });
+          const promise = new Promise((resolve12, reject) => {
+            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve12, reject });
           });
           this.installer.send(request);
           return promise;
@@ -228033,10 +228033,10 @@ var init_util2 = __esm({
       reject;
       settled = false;
       constructor() {
-        this.promise = new Promise((resolve11, reject) => {
+        this.promise = new Promise((resolve12, reject) => {
           this.resolve = (v) => {
             this.settled = true;
-            resolve11(v);
+            resolve12(v);
           };
           this.reject = (r) => {
             this.settled = true;
@@ -229554,7 +229554,7 @@ var init_activity = __esm({
         };
       }
       writeOutput(item, event) {
-        const record5 = {
+        const record6 = {
           id: ++this.cursor,
           askId: item.id,
           agent: item.agent,
@@ -229568,11 +229568,11 @@ var init_activity = __esm({
           exitCode: event.exitCode,
           historical: event.historical
         };
-        this.retain(record5);
+        this.retain(record6);
         if (this.readOnly)
           return;
         try {
-          const line = JSON.stringify(record5) + "\n";
+          const line = JSON.stringify(record6) + "\n";
           const size = Buffer.byteLength(line);
           if (this.diskBytes + size > LIMITS.diskBytes) {
             const body = this.records.map((entry) => JSON.stringify(entry) + "\n").join("");
@@ -229586,16 +229586,16 @@ var init_activity = __esm({
           this.persistenceError(error2);
         }
       }
-      retain(record5) {
-        const size = Buffer.byteLength(JSON.stringify(record5)) + 1;
-        this.records.push(record5);
+      retain(record6) {
+        const size = Buffer.byteLength(JSON.stringify(record6)) + 1;
+        this.records.push(record6);
         this.sizes.push(size);
         this.bytes += size;
         while (this.records.length > LIMITS.events || this.bytes > LIMITS.bytes) {
           this.records.shift();
           this.bytes -= this.sizes.shift();
         }
-        this.cursor = Math.max(this.cursor, record5.id);
+        this.cursor = Math.max(this.cursor, record6.id);
       }
       flush() {
         if (this.readOnly)
@@ -229756,12 +229756,12 @@ var require_isexe = __commonJS({
         if (typeof Promise !== "function") {
           throw new TypeError("callback not provided");
         }
-        return new Promise(function(resolve11, reject) {
+        return new Promise(function(resolve12, reject) {
           isexe(path23, options || {}, function(er, is) {
             if (er) {
               reject(er);
             } else {
-              resolve11(is);
+              resolve12(is);
             }
           });
         });
@@ -229827,27 +229827,27 @@ var require_which = __commonJS({
         opt = {};
       const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
       const found = [];
-      const step = (i) => new Promise((resolve11, reject) => {
+      const step = (i) => new Promise((resolve12, reject) => {
         if (i === pathEnv.length)
-          return opt.all && found.length ? resolve11(found) : reject(getNotFoundError(cmd));
+          return opt.all && found.length ? resolve12(found) : reject(getNotFoundError(cmd));
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
         const pCmd = path23.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
-        resolve11(subStep(p, i, 0));
+        resolve12(subStep(p, i, 0));
       });
-      const subStep = (p, i, ii) => new Promise((resolve11, reject) => {
+      const subStep = (p, i, ii) => new Promise((resolve12, reject) => {
         if (ii === pathExt.length)
-          return resolve11(step(i + 1));
+          return resolve12(step(i + 1));
         const ext2 = pathExt[ii];
         isexe(p + ext2, { pathExt: pathExtExe }, (er, is) => {
           if (!er && is) {
             if (opt.all)
               found.push(p + ext2);
             else
-              return resolve11(p + ext2);
+              return resolve12(p + ext2);
           }
-          return resolve11(subStep(p, i, ii + 1));
+          return resolve12(subStep(p, i, ii + 1));
         });
       });
       return cb ? step(0).then((res) => cb(null, res), cb) : step(0);
@@ -230196,7 +230196,7 @@ var require_cross_spawn = __commonJS({
     var cp = __require("child_process");
     var parse3 = require_parse();
     var enoent = require_enoent();
-    function spawn5(command, args, options) {
+    function spawn6(command, args, options) {
       const parsed = parse3(command, args, options);
       const spawned = cp.spawn(parsed.command, parsed.args, parsed.options);
       enoent.hookChildProcess(spawned, parsed);
@@ -230208,8 +230208,8 @@ var require_cross_spawn = __commonJS({
       result.error = result.error || enoent.verifyENOENTSync(result.status, parsed);
       return result;
     }
-    module.exports = spawn5;
-    module.exports.spawn = spawn5;
+    module.exports = spawn6;
+    module.exports.spawn = spawn6;
     module.exports.sync = spawnSync2;
     module.exports._parse = parse3;
     module.exports._enoent = enoent;
@@ -232930,7 +232930,7 @@ function effectiveRunOptions(opts = {}) {
 }
 function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
   const { timeoutMs, output: mode } = effectiveRunOptions(opts);
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const child = (0, import_cross_spawn.default)(cmd, args, { cwd, shell: false, windowsHide: true });
     onSpawn?.(child);
     let settled = false;
@@ -232984,7 +232984,7 @@ function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
       if (err)
         reject(err);
       else
-        resolve11(result);
+        resolve12(result);
     }
   });
 }
@@ -233076,12 +233076,12 @@ function gitStatus(cwd) {
   const records = git(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).split("\0");
   const result = [];
   for (let index = 0; index < records.length; index++) {
-    const record5 = records[index];
-    if (record5.length < 4)
+    const record6 = records[index];
+    if (record6.length < 4)
       continue;
-    const staged = record5[0];
-    const working = record5[1];
-    const entry = { staged, working, path: record5.slice(3) };
+    const staged = record6[0];
+    const working = record6[1];
+    const entry = { staged, working, path: record6.slice(3) };
     if (staged === "R" || working === "R" || staged === "C" || working === "C") {
       entry.originalPath = records[++index];
     }
@@ -233259,6 +233259,36 @@ var init_launcher = __esm({
   "dist/launcher.js"() {
     "use strict";
     init_world();
+  }
+});
+
+// dist/storage.js
+import * as fs6 from "node:fs";
+import * as os from "node:os";
+import * as path7 from "node:path";
+function codexHome(env = process.env) {
+  return path7.resolve(env.CODEX_HOME || path7.join(os.homedir(), ".codex"));
+}
+function storageOptions(workspace2, pluginRoot2, env = process.env) {
+  const home = codexHome(env);
+  const data = path7.resolve(env.CODEX_WF_DATA_DIR || path7.join(home, "dynamic-workflows"));
+  const runsRoot = path7.join(data, "runs");
+  const legacy = /* @__PURE__ */ new Set([path7.join(workspace2, ".codex-workflow", "runs"), path7.join(pluginRoot2, ".codex-workflow", "runs")]);
+  const parts = path7.relative(path7.join(home, "plugins", "cache"), pluginRoot2).split(path7.sep);
+  if (parts.length === 3 && parts[0] !== ".." && parts[1] === "codex-dynamic-workflows" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(parts[2])) {
+    const namespace = path7.dirname(pluginRoot2);
+    for (const entry of fs6.readdirSync(namespace, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(entry.name)) {
+        legacy.add(path7.join(namespace, entry.name, ".codex-workflow", "runs"));
+      }
+    }
+  }
+  legacy.delete(runsRoot);
+  return { runsRoot, legacyRunDirs: [...legacy] };
+}
+var init_storage = __esm({
+  "dist/storage.js"() {
+    "use strict";
   }
 });
 
@@ -233566,9 +233596,9 @@ var init_model_failure = __esm({
 });
 
 // dist/subagent.js
-import * as fs6 from "node:fs";
-import * as os from "node:os";
-import * as path7 from "node:path";
+import * as fs7 from "node:fs";
+import * as os2 from "node:os";
+import * as path8 from "node:path";
 import { StringDecoder as StringDecoder2 } from "node:string_decoder";
 function parseEscalation(text) {
   const trimmed = text.trim();
@@ -233607,13 +233637,13 @@ function isAskTimeout(err) {
 }
 async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
   const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
-  return new Promise((resolve11, reject) => {
-    const outFile = path7.join(fs6.mkdtempSync(path7.join(os.tmpdir(), "wf-ask-")), "last.txt");
+  return new Promise((resolve12, reject) => {
+    const outFile = path8.join(fs7.mkdtempSync(path8.join(os2.tmpdir(), "wf-ask-")), "last.txt");
     const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
     baseArgs.push("--json", "--skip-git-repo-check", ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
     const removeOutput = () => {
       try {
-        fs6.rmSync(path7.dirname(outFile), { recursive: true, force: true });
+        fs7.rmSync(path8.dirname(outFile), { recursive: true, force: true });
       } catch {
       }
     };
@@ -233707,7 +233737,7 @@ async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
       let text = "";
       if (!problem) {
         try {
-          text = fs6.readFileSync(outFile, "utf8");
+          text = fs7.readFileSync(outFile, "utf8");
         } catch {
         }
         if (!text.trim())
@@ -233718,7 +233748,7 @@ async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS) {
         reject(failure2 ? new ModelTurnError(failure2) : new Error(problem));
         return;
       }
-      resolve11({
+      resolve12({
         runtime,
         text,
         sessionId: parser.sessionId,
@@ -233769,6 +233799,140 @@ var init_subagent = __esm({
         this.name = "AskTimeoutError";
       }
     };
+  }
+});
+
+// dist/quota-reset.js
+import { StringDecoder as StringDecoder3 } from "node:string_decoder";
+function record3(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function codexQuota(result) {
+  const buckets = record3(result.rateLimitsByLimitId);
+  const limits = record3(buckets && Object.hasOwn(buckets, "codex") ? buckets.codex : result.rateLimits);
+  if (!limits || limits.limitId != null && limits.limitId !== "codex")
+    return;
+  if (limits.spendControlReached === true || limits.rateLimitReachedType != null && limits.rateLimitReachedType !== "rate_limit_reached")
+    return;
+  const { accountId, ordinaryUsageAllowed } = result;
+  return {
+    resetAt: latestReset(limits),
+    accountHash: typeof accountId === "string" && accountId.trim() ? sha256(accountId) : void 0,
+    usageAllowed: typeof ordinaryUsageAllowed === "boolean" ? ordinaryUsageAllowed : void 0
+  };
+}
+function latestReset(limits) {
+  const now = Date.now();
+  let latest;
+  for (const value of [limits.primary, limits.secondary]) {
+    const window = record3(value);
+    if (!window || typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent) || window.usedPercent < 100)
+      continue;
+    if (typeof window.resetsAt !== "number" || !Number.isSafeInteger(window.resetsAt))
+      return;
+    const reset = window.resetsAt * 1e3;
+    if (reset <= now || reset > 864e13)
+      return;
+    if (latest === void 0 || reset > latest)
+      latest = reset;
+  }
+  return latest;
+}
+function readCodexQuota(runtime, cwd, onChild) {
+  return new Promise((resolve12) => {
+    let child;
+    try {
+      child = (0, import_cross_spawn3.default)(runtime.command, [...runtime.argsPrefix, "app-server", "--listen", "stdio://"], { cwd, shell: false, windowsHide: true });
+    } catch {
+      resolve12(void 0);
+      return;
+    }
+    let settled = false;
+    let outputBytes = 0;
+    let pending = "";
+    let waitingFor = INITIALIZE_ID;
+    const decoder = new StringDecoder3("utf8");
+    const timer = setTimeout(() => finish(), TIMEOUT_MS);
+    function finish(quota) {
+      if (settled)
+        return;
+      settled = true;
+      clearTimeout(timer);
+      if (child.exitCode === null && child.signalCode === null && !child.killed)
+        killProcessTree(child);
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve12(quota);
+    }
+    const send = (message) => {
+      child.stdin?.write(JSON.stringify(message) + "\n");
+    };
+    const withinOutputLimit = (chunk) => {
+      outputBytes += chunk.length;
+      if (outputBytes > MAX_OUTPUT_BYTES || child.killed)
+        finish();
+      return !settled;
+    };
+    child.once("error", () => finish());
+    child.once("close", () => finish());
+    child.stdin?.on("error", () => finish());
+    child.stdout?.on("error", () => finish());
+    child.stderr?.on("error", () => finish());
+    child.stderr?.on("data", withinOutputLimit);
+    child.stdout?.on("data", (chunk) => {
+      if (!withinOutputLimit(chunk))
+        return;
+      pending += decoder.write(chunk);
+      try {
+        let newline;
+        while (!settled && (newline = pending.indexOf("\n")) !== -1) {
+          const line = pending.slice(0, newline).trim();
+          pending = pending.slice(newline + 1);
+          if (!line)
+            continue;
+          const reply = record3(JSON.parse(line));
+          if (!reply || reply.id !== waitingFor)
+            continue;
+          const result = record3(reply.result);
+          if (!result || reply.error !== void 0) {
+            finish();
+            break;
+          }
+          if (waitingFor === INITIALIZE_ID) {
+            waitingFor = LIMITS_ID;
+            send({ method: "initialized" });
+            send({ id: LIMITS_ID, method: "account/rateLimits/read" });
+          } else {
+            finish(codexQuota(result));
+          }
+        }
+      } catch {
+        finish();
+      }
+    });
+    try {
+      onChild?.(child);
+      if (child.killed) {
+        finish();
+        return;
+      }
+      send({ id: INITIALIZE_ID, method: "initialize", params: { clientInfo: { name: "codex-dynamic-workflows", version: "1.0.0" } } });
+    } catch {
+      finish();
+    }
+  });
+}
+var import_cross_spawn3, TIMEOUT_MS, MAX_OUTPUT_BYTES, INITIALIZE_ID, LIMITS_ID;
+var init_quota_reset = __esm({
+  "dist/quota-reset.js"() {
+    "use strict";
+    import_cross_spawn3 = __toESM(require_cross_spawn(), 1);
+    init_util2();
+    TIMEOUT_MS = 4e3;
+    MAX_OUTPUT_BYTES = 256 * 1024;
+    INITIALIZE_ID = 1;
+    LIMITS_ID = 2;
   }
 });
 
@@ -233831,17 +233995,17 @@ var init_model_slots = __esm({
 });
 
 // dist/engine.js
-import * as fs7 from "node:fs";
-import * as path8 from "node:path";
+import * as fs8 from "node:fs";
+import * as path9 from "node:path";
 import * as vm from "node:vm";
 import { availableParallelism } from "node:os";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 function committedAmendment(dir) {
-  const file = path8.join(dir, AMEND_SUCCESSOR);
-  if (!fs7.existsSync(file))
+  const file = path9.join(dir, AMEND_SUCCESSOR);
+  if (!fs8.existsSync(file))
     return;
-  const commit = JSON.parse(fs7.readFileSync(file, "utf8"));
+  const commit = JSON.parse(fs8.readFileSync(file, "utf8"));
   if (typeof commit?.id !== "string" || !RUN_ID.test(commit.id) || typeof commit.createdAt !== "string") {
     throw new Error(`Invalid amendment commit in ${dir}`);
   }
@@ -233852,7 +234016,7 @@ function loadRunMeta(dir, serializedMeta) {
   if (meta2.amendmentCandidate) {
     if (!meta2.supersedes || !RUN_ID.test(meta2.supersedes))
       return;
-    const commit = committedAmendment(path8.join(path8.dirname(dir), meta2.supersedes));
+    const commit = committedAmendment(path9.join(path9.dirname(dir), meta2.supersedes));
     if (commit?.id !== meta2.id)
       return;
     delete meta2.amendmentCandidate;
@@ -233862,6 +234026,8 @@ function loadRunMeta(dir, serializedMeta) {
     meta2.supersededBy = successor.id;
     meta2.status = "superseded";
     meta2.finishedAt ??= successor.createdAt;
+    delete meta2.quotaResumeAt;
+    delete meta2.quotaResumeContext;
   }
   return meta2;
 }
@@ -233874,7 +234040,7 @@ function executionState(dir, status2, local, readOnly) {
     return "unknown";
   try {
     let uncertain = false;
-    for (const entry of fs7.readdirSync(dir)) {
+    for (const entry of fs8.readdirSync(dir)) {
       const match2 = RUN_OWNER.exec(entry);
       if (!match2)
         continue;
@@ -233896,10 +234062,10 @@ function executionState(dir, status2, local, readOnly) {
 }
 function acquireWorkflowOwner(dir, resource) {
   const marker = `.${newId(`owner-${process.pid}`)}`;
-  const release = () => fs7.rmSync(path8.join(dir, marker), { force: true });
-  fs7.writeFileSync(path8.join(dir, marker), "", { flag: "wx", mode: 384 });
+  const release = () => fs8.rmSync(path9.join(dir, marker), { force: true });
+  fs8.writeFileSync(path9.join(dir, marker), "", { flag: "wx", mode: 384 });
   try {
-    for (const other of fs7.readdirSync(dir)) {
+    for (const other of fs8.readdirSync(dir)) {
       const owner = RUN_OWNER.exec(other);
       if (!owner || other === marker)
         continue;
@@ -233907,7 +234073,7 @@ function acquireWorkflowOwner(dir, resource) {
         process.kill(Number(owner[1]), 0);
       } catch (error2) {
         if (error2.code === "ESRCH") {
-          fs7.rmSync(path8.join(dir, other), { force: true });
+          fs8.rmSync(path9.join(dir, other), { force: true });
           continue;
         }
       }
@@ -233981,9 +234147,11 @@ var init_engine = __esm({
     init_dashboards();
     init_activity();
     init_launcher();
+    init_storage();
     init_world();
     init_subagent();
     init_model_failure();
+    init_quota_reset();
     init_model_slots();
     init_util2();
     REALM_BOOTSTRAP = String.raw`
@@ -234107,6 +234275,8 @@ var init_engine = __esm({
       replayQueue = [];
       compile;
       runtimePromise;
+      quotaCheck;
+      autoResumeQuota;
       activity;
       serializedMeta;
       onStart;
@@ -234167,6 +234337,7 @@ var init_engine = __esm({
         this.askPool = new Pool(opts.meta.maxConcurrency);
         this.sharedAskPool = opts.sharedAskPool ?? new Pool(opts.meta.maxConcurrency);
         this.modelSlots = opts.modelSlots;
+        this.autoResumeQuota = opts.autoResumeQuota ?? false;
         this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === void 0);
         this.activity = new ActivityStore(opts.dir, this.readOnly);
         this.importedCache = opts.importedCache;
@@ -234185,7 +234356,7 @@ var init_engine = __esm({
         if (!this.releaseOwner) {
           const release = acquireWorkflowOwner(this.dir, `run ${this.id}`);
           try {
-            const stored = fs7.readFileSync(path8.join(this.dir, "meta.json"), "utf8");
+            const stored = fs8.readFileSync(path9.join(this.dir, "meta.json"), "utf8");
             const successor = committedAmendment(this.dir);
             if (!this.matchesStoredState(this.dir, stored) || successor && this.meta.supersededBy !== successor.id) {
               throw new Error(`run ${this.id} changed since it was read; retry the operation`);
@@ -234226,6 +234397,7 @@ var init_engine = __esm({
         try {
           this.activity.beginExecution();
           this.runtimePromise = void 0;
+          this.quotaCheck = void 0;
           this.result = void 0;
           this.error = void 0;
           this.stopped = false;
@@ -234252,7 +234424,7 @@ var init_engine = __esm({
           this.meta.finishedAt = void 0;
           this.meta.modelFailure = void 0;
           this.setStatus("running");
-          const source = fs7.readFileSync(this.meta.scriptPath, "utf8");
+          const source = fs8.readFileSync(this.meta.scriptPath, "utf8");
           if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
             this.failRun({ name: "ScriptChanged", message: "Workflow script changed since preparation. Prepare an amendment to apply the new source." });
             return;
@@ -234380,11 +234552,20 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       stop(reason) {
         this.withOwnership(() => this.stopOwned(reason));
       }
-      stopOwned(reason) {
-        if (TERMINAL_STATUSES.has(this.meta.status))
+      stopOwned(reason, quotaResume) {
+        if (TERMINAL_STATUSES.has(this.meta.status)) {
+          if (this.meta.status === "stopped" && this.meta.quotaResumeAt !== void 0) {
+            delete this.meta.quotaResumeAt;
+            delete this.meta.quotaResumeContext;
+            this.saveMeta();
+            this.notify();
+          }
           return;
+        }
         this.stopped = true;
         this.meta.stopReason = reason;
+        this.meta.quotaResumeAt = quotaResume?.at;
+        this.meta.quotaResumeContext = quotaResume && { home: codexHome(), accountHash: quotaResume.accountHash };
         this.killChildren();
         for (const q of this.questionsPending.values()) {
           q.deferred.reject(new Error(`run stopped while the question waited`));
@@ -234410,6 +234591,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       }
       resume() {
         this.withOwnership(() => {
+          if (this.meta.rerunOf && !this.meta.startedAt)
+            throw new Error("An unstarted rerun requires an approved draft.");
           if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
           if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
@@ -234418,6 +234601,39 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           this.stopped = false;
           this.meta.stopReason = void 0;
           void this.startExecution();
+        });
+      }
+      canAutoResumeQuota() {
+        const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
+        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
+      }
+      async resumeAfterQuota(now, signal) {
+        const { quotaResumeAt, quotaResumeContext, codexRuntime, status: status2, stopReason, modelFailure, scriptDigest, workspace: workspace2 } = this.meta;
+        if (this.readOnly || status2 !== "stopped" || stopReason !== "model_quota" || modelFailure?.category !== "quota" || quotaResumeAt === void 0 || !Number.isSafeInteger(quotaResumeAt) || quotaResumeAt <= 0 || quotaResumeAt > now)
+          return false;
+        if (!this.canAutoResumeQuota() || !scriptDigest || this.meta.supersededBy || !fs8.statSync(workspace2, { throwIfNoEntry: false })?.isDirectory() || !codexRuntime || quotaResumeContext?.home !== codexHome())
+          return false;
+        const launch = resolveCodexLaunch({ cwd: workspace2 });
+        if (codexRuntime.command !== launch.command || JSON.stringify(codexRuntime.argsPrefix) !== JSON.stringify(launch.argsPrefix))
+          return false;
+        const quota = await readCodexQuota(codexRuntime, workspace2);
+        if (signal?.aborted || !quota || quota.accountHash !== quotaResumeContext.accountHash)
+          return false;
+        return this.withOwnership(() => {
+          if (this.meta.status !== "stopped" || this.meta.quotaResumeAt !== quotaResumeAt || this.meta.quotaResumeContext !== quotaResumeContext || !this.canAutoResumeQuota())
+            return false;
+          if (quota.usageAllowed !== true) {
+            const nextCheck = quota.resetAt === void 0 ? 0 : quota.resetAt + 6e4;
+            if (nextCheck > now) {
+              this.meta.quotaResumeAt = nextCheck;
+              this.saveMeta();
+              this.notify();
+            }
+            return false;
+          }
+          this.meta.quotaAutoResumes = 1;
+          this.resume();
+          return true;
         });
       }
       setMaxConcurrency(limit) {
@@ -234447,7 +234663,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           throw new Error(`run ${this.id} has no holes to fill`);
         }
         const scriptPath = this.meta.scriptPath;
-        const source = fs7.readFileSync(scriptPath, "utf8");
+        const source = fs8.readFileSync(scriptPath, "utf8");
         const beforeDigest = sha256(source);
         const drift = { ok: false, diagnostics: "Workflow source changed before the hole fill could be applied. Prepare the fill again." };
         if (prepared && prepared.beforeDigest !== beforeDigest || this.meta.scriptDigest && this.meta.scriptDigest !== beforeDigest)
@@ -234480,7 +234696,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             }
           }
         }
-        if (sha256(fs7.readFileSync(scriptPath, "utf8")) !== beforeDigest)
+        if (sha256(fs8.readFileSync(scriptPath, "utf8")) !== beforeDigest)
           return drift;
         const afterDigest = sha256(nextSource);
         this.journal.append({ k: "hole_fill_started", id: id2, name: holeName, beforeDigest, afterDigest });
@@ -234659,7 +234875,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             };
             if (!mightReplay)
               queue();
-            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve11, reject) => {
+            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve12, reject) => {
               void turns.run(async () => {
                 try {
                   if (generation !== this.execGeneration || this.stopped)
@@ -234674,7 +234890,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     if (cached2.sessionId)
                       sessionId = cached2.sessionId;
                     this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached2.model, tokens: cached2.tokens, cachedTokens: cached2.cachedTokens }, cached2.result);
-                    resolve11(await this.replayValue(cached2, () => cached2.result));
+                    resolve12(await this.replayValue(cached2, () => cached2.result));
                     this.notify();
                     return;
                   }
@@ -234705,7 +234921,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     first = await send(prompt);
                     text = first.text;
                     if (generation !== this.execGeneration) {
-                      resolve11(text);
+                      resolve12(text);
                       return;
                     }
                     sessionId = first.sessionId ?? sessionId;
@@ -234745,7 +234961,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
                     result = parsed.value;
                   }
                   if (generation !== this.execGeneration) {
-                    resolve11(result);
+                    resolve12(result);
                     return;
                   }
                   this.journal.append({
@@ -234767,7 +234983,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
                   this.notify();
                   this.live(`ask ${agentName}#${askSeq} settled${tokens ? ` (${tokens} tokens${cachedTokens ? `, ${cachedTokens} cached` : ""})` : ""}`);
                   this.enforceBudget();
-                  resolve11(result);
+                  resolve12(result);
                 } catch (err) {
                   if (generation === this.execGeneration) {
                     this.activity.transition(activityId, this.stopped ? "stopped" : "errored", "ask failed", { error: truncate(errLike(err).message, 1e3) });
@@ -234793,6 +235009,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             throw new Error("Run stopped before Codex launch.");
           let observedEffects = false;
           const attempt = async () => {
+            if (this.quotaCheck)
+              await this.quotaCheck;
             if (!current())
               throw new Error("Run stopped before Codex launch.");
             const cap = this.meta.maxTokens;
@@ -234869,9 +235087,22 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
                 continue;
               }
               if (failure2 && current()) {
+                let quotaResume;
+                if (failure2.category === "quota" && /^You['’]ve hit your usage limit\.(?:\s|$)/.test(failure2.message) && this.canAutoResumeQuota()) {
+                  this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => {
+                    this.children.add(child);
+                    child.once("close", () => this.children.delete(child));
+                  });
+                  const quota = await this.quotaCheck;
+                  if (!current())
+                    throw error2;
+                  if (quota?.accountHash && quota.resetAt !== void 0 && quota.usageAllowed !== true && this.canAutoResumeQuota()) {
+                    quotaResume = { at: quota.resetAt + 6e4, accountHash: quota.accountHash };
+                  }
+                }
                 this.meta.modelFailure = failure2;
                 this.error = { name: "ModelTurnError", message: failure2.message };
-                this.stop(`model_${failure2.category}`);
+                this.withOwnership(() => this.stopOwned(`model_${failure2.category}`, quotaResume));
               }
               throw error2;
             }
@@ -234984,7 +235215,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
       live(line) {
         try {
           const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
-          fs7.appendFileSync(path8.join(this.dir, "live.log"), `[${stamp}] ${line}
+          fs8.appendFileSync(path9.join(this.dir, "live.log"), `[${stamp}] ${line}
 `, "utf8");
         } catch {
         }
@@ -235098,7 +235329,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
-        return this.facadeOp(`world.run ${cmd}`, (resolve11, reject) => {
+        return this.facadeOp(`world.run ${cmd}`, (resolve12, reject) => {
           let commandCwd;
           try {
             commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
@@ -235112,13 +235343,13 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             child.once("close", () => this.children.delete(child));
           }).then((result) => {
             if (generation !== this.execGeneration || this.stopped) {
-              resolve11(result);
+              resolve12(result);
               return;
             }
             this.journal.append({ k: "run", key, inputHash, phase, cmd, args, result });
             this.noteWorldState(inputHash, result.exitCode);
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
-            resolve11(result);
+            resolve12(result);
           }).catch((err) => {
             if (generation === this.execGeneration && !this.stopped && err instanceof WorldError) {
               this.journal.append({
@@ -235154,12 +235385,12 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           });
         }
         const generation = this.execGeneration;
-        return this.facadeOp(label, (resolve11, reject) => {
+        return this.facadeOp(label, (resolve12, reject) => {
           try {
             const result = compute();
             if (generation === this.execGeneration)
               this.journal.append({ ...toEntry(result), key: recordedKey });
-            resolve11(result);
+            resolve12(result);
           } catch (err) {
             const we = err;
             if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
@@ -235184,9 +235415,9 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           this.notify();
           this.scheduleSettlementCheck();
         };
-        const promise = new Promise((resolve11, reject) => {
+        const promise = new Promise((resolve12, reject) => {
           run((v) => {
-            resolve11(v);
+            resolve12(v);
             settled();
           }, (e) => {
             reject(e);
@@ -235208,65 +235439,65 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             return;
           if (this.pendingOps.size > 0 || this.questionsPending.size > 0)
             return;
+          if (this.holesPending.size > 0) {
+            this.finish("waiting_holes");
+            return;
+          }
           const stuck = [...this.channels.values()].find((c) => !c.closed && c.waiters.length > 0 && c.queue.length === 0);
           if (stuck) {
             this.failRun({
               name: "ChannelDeadlock",
               message: `channel "${stuck.name}" has a consumer waiting but nobody can send any more: close the channel in the producing stage's finally`
             });
-            return;
-          }
-          if (this.holesPending.size > 0) {
-            this.finish("waiting_holes");
           }
         });
       }
       artifactFile(id2, p, o) {
-        return this.facadeOp(`artifact.file ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.file ${id2}`, (resolve12, reject) => {
           try {
             const resolved = resolveInside(this.meta.workspace, p);
-            if (!fs7.existsSync(resolved)) {
+            if (!fs8.existsSync(resolved)) {
               reject(new Error(`artifact.file("${id2}", "${p}"): the file does not exist yet \u2014 hand the gap to a subagent and publish again`));
               return;
             }
             this.recordArtifact({ k: "artifact", id: id2, kind: "file", path: p, title: o?.title, description: o?.description, primary: o?.primary, version: 0 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactMarkdown(id2, content, o) {
-        return this.facadeOp(`artifact.markdown ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.markdown ${id2}`, (resolve12, reject) => {
           try {
             const version3 = Number(this.artifacts.find((a) => a.id === id2)?.version ?? 0) + 1;
-            const file = path8.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
-            fs7.mkdirSync(path8.dirname(file), { recursive: true });
-            fs7.writeFileSync(file, content, "utf8");
+            const file = path9.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
+            fs8.mkdirSync(path9.dirname(file), { recursive: true });
+            fs8.writeFileSync(file, content, "utf8");
             this.recordArtifact({ k: "artifact", id: id2, kind: "markdown", path: file, title: o?.title, description: o?.description, primary: o?.primary, version: version3 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactChart(id2, spec, options) {
-        return this.facadeOp(`artifact.chart ${id2}`, (resolve11, reject) => {
+        return this.facadeOp(`artifact.chart ${id2}`, (resolve12, reject) => {
           try {
             const changed = this.dashboards.define(id2, spec, options);
             const previous = this.artifacts.find((a) => a.id === id2 && a.kind === "chart");
             if (!changed && previous) {
-              resolve11();
+              resolve12();
               return;
             }
             const version3 = Number(previous?.version ?? 0) + 1;
-            const file = path8.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
-            fs7.mkdirSync(path8.dirname(file), { recursive: true });
+            const file = path9.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
+            fs8.mkdirSync(path9.dirname(file), { recursive: true });
             const chart = this.dashboards.snapshots().find((d) => d.id === id2);
-            fs7.writeFileSync(file, renderChart(chart), "utf8");
+            fs8.writeFileSync(file, renderChart(chart), "utf8");
             this.journal.append({ k: "chart", id: id2, spec, options });
             this.recordArtifact({ k: "artifact", id: id2, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version: version3 });
-            resolve11();
+            resolve12();
           } catch (err) {
             reject(errLike(err));
           }
@@ -235296,9 +235527,9 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         if (!artifact || !chart)
           return;
         const version3 = Number(artifact.version);
-        const file = path8.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
+        const file = path9.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
         try {
-          fs7.writeFileSync(file, renderChart(chart), "utf8");
+          fs8.writeFileSync(file, renderChart(chart), "utf8");
         } catch (err) {
           this.recordWarning(`Could not update chart ${id2}: ${errLike(err).message}`);
         }
@@ -235317,7 +235548,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         return this.journal.get(key) ?? (this.importedCache ??= Journal.loadImportedCache(this.dir)).get(key);
       }
       replayValue(entry, decode3) {
-        return this.facadeOp(`replay ${entry.k}`, (resolve11, reject) => {
+        return this.facadeOp(`replay ${entry.k}`, (resolve12, reject) => {
           this.importedReplayOrder ??= new Map([...this.importedCache?.keys() ?? []].map((key, index) => [key, index]));
           const localRank = this.journal.order(entry.key);
           const rank = localRank !== void 0 ? this.importedReplayOrder.size + localRank : this.importedReplayOrder.get(entry.key) ?? Number.MAX_SAFE_INTEGER;
@@ -235325,7 +235556,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             rank,
             deliver: () => {
               try {
-                resolve11(decode3());
+                resolve12(decode3());
               } catch (error2) {
                 reject(error2);
               }
@@ -235351,6 +235582,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
       }
       setStatus(status2, detail) {
         this.meta.status = status2;
+        delete this.meta.quotaResumeAt;
+        delete this.meta.quotaResumeContext;
         this.saveMeta();
         this.journal.append({ k: "status", status: status2, detail });
         this.live(`status: ${status2}`);
@@ -235359,7 +235592,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
       saveMeta() {
         this.assertWritable();
         const serializedMeta = JSON.stringify(this.meta, null, 2);
-        writeFileAtomic(path8.join(this.dir, "meta.json"), serializedMeta);
+        writeFileAtomic(path9.join(this.dir, "meta.json"), serializedMeta);
         this.serializedMeta = serializedMeta;
       }
       notify() {
@@ -235412,7 +235645,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
         if (pendingFill) {
           try {
-            const digest2 = sha256(fs7.readFileSync(this.meta.scriptPath, "utf8"));
+            const digest2 = sha256(fs8.readFileSync(this.meta.scriptPath, "utf8"));
             if (digest2 === pendingFill.afterDigest) {
               this.meta.scriptDigest = digest2;
               for (const [id2, hole] of this.holesPending) {
@@ -235428,7 +235661,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
       }
       graphSnapshot() {
-        const source = fs7.readFileSync(this.meta.scriptPath, "utf8");
+        const source = fs8.readFileSync(this.meta.scriptPath, "utf8");
         if (!this.graphCache || this.graphSource !== source) {
           this.graphSource = source;
           this.graphCache = analyzePhases(source).graph;
@@ -235443,6 +235676,18 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             ...this.phaseStats.get(n.id) ?? { asks: 0, worldRuns: 0 }
           }))
         };
+      }
+      visibleQuestions(entries) {
+        if (this.isLive() || this.meta.status !== "running")
+          return this.questionsPending.values();
+        const pending = /* @__PURE__ */ new Map();
+        for (const entry of entries) {
+          if (entry.k === "question")
+            pending.set(entry.id, entry);
+          else if (entry.k === "question_answer")
+            pending.delete(entry.id);
+        }
+        return pending.values();
       }
       snapshot() {
         const entries = this.journal.all();
@@ -235467,6 +235712,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           status: this.meta.status,
           stopReason: this.meta.stopReason,
           modelFailure: this.meta.modelFailure,
+          quotaResumeAt: this.meta.quotaResumeAt,
+          quotaAutoResumes: this.meta.quotaAutoResumes,
           logsPruned: this.meta.logsPruned ?? false,
           adaptiveConcurrency: this.modelSlots?.limit(this.meta.model || "(default)"),
           createdAt: this.meta.createdAt,
@@ -235494,7 +235741,7 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           monitor: this.activity.snapshot(this.executing && !this.settled),
           replayedAsks: this.replayedAsks,
           holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2e3) })),
-          questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1e3) : void 0 })),
+          questions: [...this.visibleQuestions(entries)].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1e3) : void 0 })),
           log: this.logTail.slice(-30),
           reports: this.reports.slice(-20),
           artifacts: this.artifacts,
@@ -235505,23 +235752,24 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           tokens,
           cachedTokens,
           budget: this.meta.maxTokens === void 0 ? void 0 : { cap: this.meta.maxTokens, spent: this.spentTokens() },
-          liveLog: path8.join(this.dir, "live.log"),
+          liveLog: path9.join(this.dir, "live.log"),
           supersedes: this.meta.supersedes,
-          supersededBy: this.meta.supersededBy
+          supersededBy: this.meta.supersededBy,
+          rerunOf: this.meta.rerunOf
         };
       }
       agentOutput(options = {}) {
         return this.activity.output(options);
       }
       waitChange(timeoutMs) {
-        return new Promise((resolve11) => {
+        return new Promise((resolve12) => {
           const changed = () => {
             clearTimeout(timer);
-            resolve11("change");
+            resolve12("change");
           };
           const timer = setTimeout(() => {
             this.events.removeListener("change", changed);
-            resolve11("timeout");
+            resolve12("timeout");
           }, timeoutMs);
           this.events.once("change", changed);
         });
@@ -235551,27 +235799,27 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
       }
       runsDir() {
-        return this.options.runsRoot ?? path8.join(this.workspace, ".codex-workflow", "runs");
+        return this.options.runsRoot ?? path9.join(this.workspace, ".codex-workflow", "runs");
       }
       includeWorkspaceHistory(workspace2) {
-        const dir = path8.join(workspace2, ".codex-workflow", "runs");
-        if (path8.resolve(dir) !== path8.resolve(this.runsDir()))
+        const dir = path9.join(workspace2, ".codex-workflow", "runs");
+        if (path9.resolve(dir) !== path9.resolve(this.runsDir()))
           this.legacyRunDirs.add(dir);
       }
       createRun(opts) {
         const id2 = opts.id ?? newId("wf");
         if (!RUN_ID.test(id2))
           throw new Error("Invalid workflow run id.");
-        const dir = path8.join(this.runsDir(), id2);
-        fs7.mkdirSync(dir, { recursive: true });
+        const dir = path9.join(this.runsDir(), id2);
+        fs8.mkdirSync(dir, { recursive: true });
         const release = opts.id === void 0 ? void 0 : acquireWorkflowOwner(dir, `run ${id2}`);
         let run;
         try {
-          if (opts.id !== void 0 && fs7.existsSync(path8.join(dir, "meta.json"))) {
+          if (opts.id !== void 0 && fs8.existsSync(path9.join(dir, "meta.json"))) {
             throw new Error(`Workflow run "${id2}" already exists.`);
           }
-          const scriptPath = path8.join(dir, "script.ts");
-          fs7.writeFileSync(scriptPath, opts.script, "utf8");
+          const scriptPath = path9.join(dir, "script.ts");
+          fs8.writeFileSync(scriptPath, opts.script, "utf8");
           const meta2 = {
             id: id2,
             name: opts.name,
@@ -235587,9 +235835,16 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             scriptDigest: sha256(opts.script),
             worldCommands: opts.worldCommands,
             args: opts.args ?? {},
-            savedWorkflow: opts.savedWorkflow
+            savedWorkflow: opts.savedWorkflow,
+            rerunOf: opts.rerunOf
           };
-          run = new WfRun({ dir, meta: meta2, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
+          run = new WfRun({
+            dir,
+            meta: meta2,
+            sharedAskPool: this.sharedAskPool,
+            modelSlots: this.modelSlots,
+            autoResumeQuota: this.options.autoResumeQuota
+          });
           run.saveMeta();
           this.runs.set(id2, run);
         } finally {
@@ -235606,10 +235861,10 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           if (old.meta.supersededBy)
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
           const id2 = newId("wf");
-          const dir = path8.join(this.runsDir(), id2);
-          fs7.mkdirSync(dir, { recursive: true });
-          const scriptPath = path8.join(dir, "script.ts");
-          const script = opts.script ?? fs7.readFileSync(old.meta.scriptPath, "utf8");
+          const dir = path9.join(this.runsDir(), id2);
+          fs8.mkdirSync(dir, { recursive: true });
+          const scriptPath = path9.join(dir, "script.ts");
+          const script = opts.script ?? fs8.readFileSync(old.meta.scriptPath, "utf8");
           writeFileAtomic(scriptPath, script);
           const meta2 = {
             id: id2,
@@ -235641,12 +235896,19 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
               imported.delete(key);
           }
           Journal.saveImportedCache(dir, imported);
-          const run = new WfRun({ dir, meta: meta2, importedCache: imported, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots });
+          const run = new WfRun({
+            dir,
+            meta: meta2,
+            importedCache: imported,
+            sharedAskPool: this.sharedAskPool,
+            modelSlots: this.modelSlots,
+            autoResumeQuota: this.options.autoResumeQuota
+          });
           let committed = false;
           try {
             run.saveMeta();
             run.withOwnership(() => {
-              writeFileAtomic(path8.join(old.dir, AMEND_SUCCESSOR), JSON.stringify({ id: id2, createdAt: meta2.createdAt }));
+              writeFileAtomic(path9.join(old.dir, AMEND_SUCCESSOR), JSON.stringify({ id: id2, createdAt: meta2.createdAt }));
               committed = true;
               old.supersede(id2);
               delete meta2.amendmentCandidate;
@@ -235670,11 +235932,11 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
           return local;
         const runsDir = this.runsDir();
         for (const root of [runsDir, ...this.legacyRunDirs]) {
-          const dir = path8.join(root, id2);
-          const file = path8.join(dir, "meta.json");
-          if (!fs7.existsSync(file))
+          const dir = path9.join(root, id2);
+          const file = path9.join(dir, "meta.json");
+          if (!fs8.existsSync(file))
             continue;
-          const serializedMeta = fs7.readFileSync(file, "utf8");
+          const serializedMeta = fs8.readFileSync(file, "utf8");
           const meta2 = loadRunMeta(dir, serializedMeta);
           if (!meta2)
             continue;
@@ -235688,7 +235950,8 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
             serializedMeta,
             sharedAskPool: this.sharedAskPool,
             modelSlots: this.modelSlots,
-            readOnly: path8.resolve(root) !== path8.resolve(runsDir),
+            autoResumeQuota: this.options.autoResumeQuota,
+            readOnly: path9.resolve(root) !== path9.resolve(runsDir),
             onStart: (run) => {
               if (this.runs.get(id2)?.isLive())
                 throw new Error(`run ${id2} is already executing`);
@@ -235698,25 +235961,42 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
         }
         throw new Error(`no workflow run "${id2}" in the run store`);
       }
+      async resumeDueQuotaRuns(now = Date.now(), signal) {
+        const resumed = [];
+        if (!this.options.autoResumeQuota)
+          return resumed;
+        for (const { id: id2, meta: meta2, readOnly } of this.listRuns()) {
+          if (signal?.aborted)
+            break;
+          if (readOnly || meta2.status !== "stopped" || meta2.quotaResumeAt === void 0 || meta2.quotaResumeAt > now)
+            continue;
+          try {
+            if (await this.getRun(id2).resumeAfterQuota(now, signal))
+              resumed.push(id2);
+          } catch {
+          }
+        }
+        return resumed;
+      }
       listRuns() {
         const out = [];
         const seen = /* @__PURE__ */ new Set();
         const runsDir = this.runsDir();
         for (const root of [runsDir, ...this.legacyRunDirs]) {
-          if (!fs7.existsSync(root))
+          if (!fs8.existsSync(root))
             continue;
-          const readOnly = path8.resolve(root) !== path8.resolve(runsDir);
-          for (const entry of fs7.readdirSync(root, { withFileTypes: true })) {
+          const readOnly = path9.resolve(root) !== path9.resolve(runsDir);
+          for (const entry of fs8.readdirSync(root, { withFileTypes: true })) {
             const id2 = entry.name;
             if (!entry.isDirectory() || !RUN_ID.test(id2) || seen.has(id2))
               continue;
-            const dir = path8.join(root, id2);
-            const file = path8.join(dir, "meta.json");
-            if (!fs7.existsSync(file))
+            const dir = path9.join(root, id2);
+            const file = path9.join(dir, "meta.json");
+            if (!fs8.existsSync(file))
               continue;
             seen.add(id2);
             try {
-              const meta2 = loadRunMeta(dir, fs7.readFileSync(file, "utf8"));
+              const meta2 = loadRunMeta(dir, fs8.readFileSync(file, "utf8"));
               if (typeof meta2?.createdAt === "string")
                 out.push({ id: id2, dir, meta: meta2, readOnly });
             } catch {
@@ -235730,11 +236010,11 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
 });
 
 // dist/store.js
-import * as fs8 from "node:fs";
-import * as os2 from "node:os";
-import * as path9 from "node:path";
+import * as fs9 from "node:fs";
+import * as os3 from "node:os";
+import * as path10 from "node:path";
 import { createHash as createHash3, randomUUID } from "node:crypto";
-function record3(value) {
+function record4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function checkName(name) {
@@ -235760,7 +236040,7 @@ function checkArgValue(value, type, label) {
   }
 }
 function definition(input) {
-  if (!record3(input) || typeof input.name !== "string" || typeof input.description !== "string" || typeof input.script !== "string" || input.whenToUse !== void 0 && typeof input.whenToUse !== "string") {
+  if (!record4(input) || typeof input.name !== "string" || typeof input.description !== "string" || typeof input.script !== "string" || input.whenToUse !== void 0 && typeof input.whenToUse !== "string") {
     throw new Error("saved workflow must have a name, description and script");
   }
   checkName(input.name);
@@ -235770,11 +236050,11 @@ function definition(input) {
   }
   let args;
   if (input.args !== void 0) {
-    if (!record3(input.args))
+    if (!record4(input.args))
       throw new Error("saved workflow arguments must be an object");
     const declarations = [];
     for (const [key, decl] of Object.entries(input.args)) {
-      if (!key || !record3(decl) || typeof decl.description !== "string" || !decl.description.trim()) {
+      if (!key || !record4(decl) || typeof decl.description !== "string" || !decl.description.trim()) {
         throw new Error("saved workflow argument " + JSON.stringify(key) + " needs a description");
       }
       const { type, required: required2, default: defaultValue } = decl;
@@ -235808,39 +236088,39 @@ function checkSelection(saved, expected) {
 function writeDefinition(saved) {
   const temp = saved.file + "." + randomUUID() + ".tmp";
   const data = { version: 1, id: saved.id, revision: saved.revision, ...definition(saved) };
-  const fd = fs8.openSync(temp, "wx", 384);
+  const fd = fs9.openSync(temp, "wx", 384);
   try {
     try {
-      fs8.writeFileSync(fd, JSON.stringify(data, null, 2) + "\n", "utf8");
+      fs9.writeFileSync(fd, JSON.stringify(data, null, 2) + "\n", "utf8");
     } finally {
-      fs8.closeSync(fd);
+      fs9.closeSync(fd);
     }
-    fs8.renameSync(temp, saved.file);
+    fs9.renameSync(temp, saved.file);
   } finally {
-    fs8.rmSync(temp, { force: true });
+    fs9.rmSync(temp, { force: true });
   }
 }
 function withDefinitionLocks(files, action) {
   const locks = [];
   try {
     for (const file of [...new Set(files)].sort()) {
-      fs8.mkdirSync(path9.dirname(file), { recursive: true });
+      fs9.mkdirSync(path10.dirname(file), { recursive: true });
       const lock = file + ".lock";
       let fd;
       try {
-        fd = fs8.openSync(lock, "wx", 384);
+        fd = fs9.openSync(lock, "wx", 384);
       } catch (error2) {
         if (error2.code === "EEXIST")
           throw new Error("saved workflow is being updated: " + file);
         throw error2;
       }
       locks.push(lock);
-      fs8.closeSync(fd);
+      fs9.closeSync(fd);
     }
     return action();
   } finally {
     for (const lock of locks.reverse())
-      fs8.rmSync(lock, { force: true });
+      fs9.rmSync(lock, { force: true });
   }
 }
 var Store;
@@ -235853,14 +236133,14 @@ var init_store = __esm({
         this.workspace = workspace2;
       }
       projectSavedDir() {
-        return path9.join(this.workspace, ".codex-workflow", "saved");
+        return path10.join(this.workspace, ".codex-workflow", "saved");
       }
       globalSavedDir() {
-        const home = process.env.CODEX_WF_HOME || path9.join(os2.homedir(), ".codex-workflow");
-        return path9.join(home, "saved");
+        const home = process.env.CODEX_WF_HOME || path10.join(os3.homedir(), ".codex-workflow");
+        return path10.join(home, "saved");
       }
       draftsDir() {
-        return path9.join(this.workspace, ".codex-workflow", "drafts");
+        return path10.join(this.workspace, ".codex-workflow", "drafts");
       }
       savedDir(scope) {
         if (scope === "project")
@@ -235871,21 +236151,21 @@ var init_store = __esm({
       }
       savedFile(name, scope) {
         checkName(name);
-        return path9.join(this.savedDir(scope), name + ".json");
+        return path10.join(this.savedDir(scope), name + ".json");
       }
       readSaved(file, scope) {
-        const info = fs8.lstatSync(file, { throwIfNoEntry: false });
+        const info = fs9.lstatSync(file, { throwIfNoEntry: false });
         if (!info)
           return void 0;
         if (!info.isFile())
           throw new Error("saved workflow must be a regular file: " + file);
-        const contents = fs8.readFileSync(file, "utf8");
+        const contents = fs9.readFileSync(file, "utf8");
         const data = JSON.parse(contents);
         const workflow = definition(data);
-        if (path9.basename(file, ".json") !== workflow.name)
+        if (path10.basename(file, ".json") !== workflow.name)
           throw new Error("saved workflow name does not match the filename");
         if (data.version === void 0) {
-          const id2 = "legacy-" + createHash3("sha256").update(fs8.realpathSync(file)).update("\0").update(contents).digest("hex");
+          const id2 = "legacy-" + createHash3("sha256").update(fs9.realpathSync(file)).update("\0").update(contents).digest("hex");
           return { ...workflow, id: id2, revision: 1, scope, file };
         }
         if (data.version !== 1 || typeof data.id !== "string" || !data.id || !Number.isSafeInteger(data.revision) || data.revision < 1) {
@@ -235918,26 +236198,26 @@ var init_store = __esm({
       }
       list(scope) {
         const out = /* @__PURE__ */ new Map();
-        const invalid = [];
+        const invalid2 = [];
         const scopes = !scope || scope === "all" ? ["global", "project"] : [scope];
         for (const currentScope of scopes) {
           const dir = this.savedDir(currentScope);
-          if (!fs8.existsSync(dir))
+          if (!fs9.existsSync(dir))
             continue;
-          for (const entry of fs8.readdirSync(dir)) {
+          for (const entry of fs9.readdirSync(dir)) {
             if (!entry.endsWith(".json"))
               continue;
-            const file = path9.join(dir, entry);
+            const file = path10.join(dir, entry);
             try {
               const saved = this.readSaved(file, currentScope);
               if (saved)
                 out.set(scope === "all" ? currentScope + "/" + saved.name : saved.name, saved);
             } catch (error2) {
-              invalid.push(file + ": " + error2.message);
+              invalid2.push(file + ": " + error2.message);
             }
           }
         }
-        return { workflows: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)), invalid };
+        return { workflows: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)), invalid: invalid2 };
       }
       get(name, scope, expected) {
         const scopes = scope ? [scope] : ["project", "global"];
@@ -235967,15 +236247,15 @@ var init_store = __esm({
           const old = this.getSelected(input);
           if (from === file)
             return old;
-          if (fs8.lstatSync(file, { throwIfNoEntry: false })) {
+          if (fs9.lstatSync(file, { throwIfNoEntry: false })) {
             throw new Error("a saved workflow named " + JSON.stringify(name) + " already exists (" + input.toScope + ")");
           }
           const moved = { ...old, name, revision: old.revision + 1, file, scope: input.toScope };
           writeDefinition(moved);
           try {
-            fs8.unlinkSync(from);
+            fs9.unlinkSync(from);
           } catch (error2) {
-            fs8.unlinkSync(file);
+            fs9.unlinkSync(file);
             throw error2;
           }
           return moved;
@@ -235985,7 +236265,7 @@ var init_store = __esm({
         const file = this.savedFile(input.name, input.scope);
         return withDefinitionLocks([file], () => {
           const selected = this.getSelected(input);
-          fs8.unlinkSync(file);
+          fs9.unlinkSync(file);
           return selected;
         });
       }
@@ -235993,7 +236273,7 @@ var init_store = __esm({
         return { format: "codex-dynamic-workflow", version: 1, workflow: definition(this.get(name, scope)) };
       }
       importDefinition(bundle, options) {
-        if (!record3(bundle) || bundle.format !== "codex-dynamic-workflow" || bundle.version !== 1) {
+        if (!record4(bundle) || bundle.format !== "codex-dynamic-workflow" || bundle.version !== 1) {
           throw new Error("unsupported saved workflow bundle format or version");
         }
         const workflow = definition(bundle.workflow);
@@ -236022,41 +236302,14 @@ var init_store = __esm({
       }
       writeDraft(name, script) {
         const dir = this.draftsDir();
-        fs8.mkdirSync(dir, { recursive: true });
+        fs9.mkdirSync(dir, { recursive: true });
         const safe = name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "workflow";
         const stamp = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-        const file = path9.join(dir, safe + "-" + stamp + ".ts");
-        fs8.writeFileSync(file, script, "utf8");
+        const file = path10.join(dir, safe + "-" + stamp + ".ts");
+        fs9.writeFileSync(file, script, "utf8");
         return file;
       }
     };
-  }
-});
-
-// dist/storage.js
-import * as fs9 from "node:fs";
-import * as os3 from "node:os";
-import * as path10 from "node:path";
-function storageOptions(workspace2, pluginRoot2, env = process.env) {
-  const home = path10.resolve(env.CODEX_HOME || path10.join(os3.homedir(), ".codex"));
-  const data = path10.resolve(env.CODEX_WF_DATA_DIR || path10.join(home, "dynamic-workflows"));
-  const runsRoot = path10.join(data, "runs");
-  const legacy = /* @__PURE__ */ new Set([path10.join(workspace2, ".codex-workflow", "runs"), path10.join(pluginRoot2, ".codex-workflow", "runs")]);
-  const parts = path10.relative(path10.join(home, "plugins", "cache"), pluginRoot2).split(path10.sep);
-  if (parts.length === 3 && parts[0] !== ".." && parts[1] === "codex-dynamic-workflows" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(parts[2])) {
-    const namespace = path10.dirname(pluginRoot2);
-    for (const entry of fs9.readdirSync(namespace, { withFileTypes: true })) {
-      if (entry.isDirectory() && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(entry.name)) {
-        legacy.add(path10.join(namespace, entry.name, ".codex-workflow", "runs"));
-      }
-    }
-  }
-  legacy.delete(runsRoot);
-  return { runsRoot, legacyRunDirs: [...legacy] };
-}
-var init_storage = __esm({
-  "dist/storage.js"() {
-    "use strict";
   }
 });
 
@@ -236065,8 +236318,8 @@ import * as fs10 from "node:fs";
 import * as os4 from "node:os";
 import * as path11 from "node:path";
 function listCodexModels(opts = {}) {
-  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
-  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path11.join(codexHome, "models_cache.json");
+  const codexHome2 = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
+  const cachePath = opts.cachePath ?? process.env.CODEX_MODELS_CACHE ?? path11.join(codexHome2, "models_cache.json");
   let entries;
   try {
     const parsed = JSON.parse(fs10.readFileSync(cachePath, "utf8"));
@@ -236086,8 +236339,8 @@ function listCodexModels(opts = {}) {
   return { available: true, defaultModel: readConfigDefaultModel(opts.configPath), models };
 }
 function readConfigDefaultModel(configPath) {
-  const codexHome = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
-  const file = configPath ?? path11.join(codexHome, "config.toml");
+  const codexHome2 = process.env.CODEX_HOME || path11.join(os4.homedir(), ".codex");
+  const file = configPath ?? path11.join(codexHome2, "config.toml");
   try {
     const text = fs10.readFileSync(file, "utf8");
     const topLevel = text.split(/^\s*\[/m)[0] ?? "";
@@ -236149,7 +236402,8 @@ function listRunPage(engine, filters = {}) {
       createdAt: meta2.createdAt,
       savedWorkflow: meta2.savedWorkflow,
       supersedes: meta2.supersedes,
-      supersededBy: meta2.supersededBy
+      supersededBy: meta2.supersededBy,
+      rerunOf: meta2.rerunOf
     })),
     nextCursor: page.length < matched.length ? page.at(-1)?.id ?? null : null
   };
@@ -236755,10 +237009,10 @@ function startPanel(environment) {
     link.remove();
     setTimeout2(() => URL2.revokeObjectURL(url), 1e3);
   }
-  function drawReport(record5, index) {
+  function drawReport(record6, index) {
     const card = el("article", void 0, "report-entry");
-    const item = record5.item;
-    card.append(el("span", record5.tag ? "\u0422\u0435\u0433: " + record5.tag : "\u0411\u0435\u0437 \u0442\u0435\u0433\u0430", "subtle"));
+    const item = record6.item;
+    card.append(el("span", record6.tag ? "\u0422\u0435\u0433: " + record6.tag : "\u0411\u0435\u0437 \u0442\u0435\u0433\u0430", "subtle"));
     if (typeof item?.title === "string")
       card.append(el("h4", item.title));
     const metrics = (Array.isArray(item?.metrics) ? item.metrics : []).filter((metric) => typeof metric?.label === "string" && Number.isFinite(metric.value));
@@ -237030,7 +237284,7 @@ function startPanel(environment) {
     if (!currentTemplate || !displayed)
       return;
     const args = [];
-    let invalid;
+    let invalid2;
     for (const [name2, { field: field2, arg }] of savedFields) {
       field2.removeAttribute("aria-invalid");
       const raw = field2.value ?? "";
@@ -237045,12 +237299,12 @@ function startPanel(environment) {
         args.push([name2, value]);
       } catch {
         field2.setAttribute("aria-invalid", "true");
-        invalid ??= { name: name2, field: field2 };
+        invalid2 ??= { name: name2, field: field2 };
       }
     }
-    if (invalid) {
-      text("saved-feedback", "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \xAB" + invalid.name + "\xBB.");
-      invalid.field.focus();
+    if (invalid2) {
+      text("saved-feedback", "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \xAB" + invalid2.name + "\xBB.");
+      invalid2.field.focus();
       return;
     }
     const { name, scope, id: id2, revision } = currentTemplate;
@@ -237465,7 +237719,8 @@ function exportRun(run, includeOutput) {
       durationMs: snapshot.durationMs,
       stopReason: run.meta.stopReason,
       supersedes: run.meta.supersedes,
-      supersededBy: run.meta.supersededBy
+      supersededBy: run.meta.supersededBy,
+      rerunOf: run.meta.rerunOf
     },
     statistics: { tokens: snapshot.tokens, cachedTokens: snapshot.cachedTokens, phases: snapshot.phases, agents: snapshot.agents },
     result: snapshot.result,
@@ -237542,7 +237797,7 @@ var init_viewer = __esm({
       start() {
         if (this.starting)
           return this.starting;
-        this.starting = new Promise((resolve11, reject) => {
+        this.starting = new Promise((resolve12, reject) => {
           const server2 = createServer((req, res) => this.handle(req, res));
           this.server = server2;
           server2.on("error", (err) => {
@@ -237557,7 +237812,7 @@ var init_viewer = __esm({
             }
             this.origin = `http://127.0.0.1:${address.port}`;
             server2.unref();
-            resolve11(this.origin);
+            resolve12(this.origin);
           });
         });
         return this.starting;
@@ -237875,7 +238130,7 @@ data: ${snapshot}
         this.server = void 0;
         this.starting = void 0;
         if (server2)
-          await new Promise((resolve11) => server2.close(() => resolve11()));
+          await new Promise((resolve12) => server2.close(() => resolve12()));
       }
     };
   }
@@ -238290,6 +238545,8 @@ async function callTool(ctx, name, args) {
           requireWorkflowsEnabled();
         await callerWorkspace(ctx, args);
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf)
+          await projectRun(ctx, args, run);
         if (name === "workflow_draft")
           return { text: json(draftView(ctx, run, preparedScript(run))) };
         return run.withOwnership(() => {
@@ -238313,10 +238570,15 @@ async function callTool(ctx, name, args) {
       case "workflow_start": {
         const mode = requireWorkflowsEnabled();
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf)
+          await projectRun(ctx, args, run);
         return run.withOwnership(() => {
           const script = preparedScript(run);
           const settings = draftSettings(run);
           const fingerprint = draftFingerprint(run, script, settings);
+          if (run.meta.rerunOf && args.confirmation === void 0) {
+            throw new Error("Pass the current rerun confirmation after user approval.");
+          }
           if (args.confirmation !== void 0)
             requireDraftConfirmation(ctx, run, fingerprint, args.confirmation);
           const session = args.use_session_consent === true;
@@ -238336,14 +238598,7 @@ async function callTool(ctx, name, args) {
       case MCP_APP_TOOL.name: {
         if (!ctx.mcpAppEnabled)
           throw new Error("Workflow inspection is disabled. Use workflow_view.");
-        const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
-        if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path16.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
-          throw new Error("Workspace does not match the caller project.");
-        }
-        const workspace2 = caller ?? await selectWorkspace(ctx, args);
-        const run = engine.getRun(reqRunId(args));
-        if (projectKey(run.meta.workspace) !== projectKey(workspace2))
-          throw new Error("Workflow run not found in this project.");
+        const { run } = await projectRun(ctx, args);
         return inspectionResult(run);
       }
       case "workflow_view": {
@@ -238368,6 +238623,8 @@ async function callTool(ctx, name, args) {
         run.resume();
         return { text: json({ resumed: true, snapshot: run.snapshot() }) };
       }
+      case "workflow_rerun":
+        return await workflowRerun(ctx, args);
       case "workflow_retune": {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number")
@@ -238643,6 +238900,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     scriptPath: run.meta.scriptPath,
     workspace: run.meta.workspace,
     settings,
+    ...run.meta.rerunOf ? { rerunOf: run.meta.rerunOf, args: run.meta.args, savedWorkflow: run.meta.savedWorkflow } : {},
     confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
     summary: {
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands },
@@ -238657,6 +238915,46 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         unknown: registry2.available ? compiled.models.filter((model) => !known.has(model)) : void 0
       }
     }
+  };
+}
+async function workflowRerun(ctx, args) {
+  requireWorkflowsEnabled();
+  const { run: source, workspace: workspace2 } = await projectRun(ctx, args);
+  const { status: status2, scriptDigest, name, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow } = source.meta;
+  if (status2 === "awaiting_confirmation" || status2 === "running" || status2 === "waiting_holes") {
+    throw new Error("Select a finished workflow run to rerun.");
+  }
+  const scriptPath = path16.join(source.dir, "script.ts");
+  if (!scriptDigest || !fs15.lstatSync(scriptPath, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("The source run has no regular script with a recorded digest to verify.");
+  }
+  const script = fs15.readFileSync(scriptPath, "utf8");
+  if (sha256(script) !== scriptDigest)
+    throw new Error("The source run's script changed since preparation.");
+  const compiled = compileWorkflow(scriptPath, script, "run");
+  if (!compiled.ok)
+    throw new Error(formatDiagnostics(compiled.diagnostics));
+  if (worldCommands === "deny" && compiled.commands.length) {
+    throw new Error("External command execution is denied for this workflow.");
+  }
+  const draft = ctx.engine.createRun({
+    name,
+    workspace: workspace2,
+    script,
+    model,
+    sandbox,
+    worldCommands,
+    maxConcurrency,
+    maxTokens,
+    savedWorkflow,
+    args: structuredClone(source.meta.args),
+    rerunOf: source.id
+  });
+  return {
+    text: json({
+      ...draftView(ctx, draft, script, compiled),
+      next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start."
+    })
   };
 }
 async function workflowCreate(ctx, args) {
@@ -238748,6 +239046,8 @@ function workflowAmend(ctx, args) {
   const old = engine.getRun(reqRunId(args));
   const prepare = () => {
     old.assertWritable();
+    if (old.meta.rerunOf && !old.meta.startedAt)
+      throw new Error("An unstarted rerun requires an approved draft.");
     if (old.meta.supersededBy)
       throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
     const before = fs15.readFileSync(old.meta.scriptPath, "utf8");
@@ -238991,6 +239291,17 @@ async function selectWorkspace(ctx, args) {
     throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory");
   return workspace2;
 }
+async function projectRun(ctx, args, knownRun) {
+  const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
+  if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path16.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+    throw new Error("Workspace does not match the caller project.");
+  }
+  const workspace2 = caller ?? await selectWorkspace(ctx, args);
+  const run = knownRun ?? ctx.engine.getRun(reqRunId(args));
+  if (projectKey(run.meta.workspace) !== projectKey(workspace2))
+    throw new Error("Workflow run not found in this project.");
+  return { run, workspace: workspace2 };
+}
 function path2name(p) {
   const base = p.replace(/\\/g, "/").split("/").pop() ?? "workflow";
   return base.replace(/\.ts$/, "");
@@ -239136,6 +239447,16 @@ var init_tools = __esm({
         name: "workflow_resume",
         description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
+        name: "workflow_rerun",
+        description: "Prepare a fresh draft from a finished run's verified script, stored inputs and settings in the same project. Review it and give workflow_start the current confirmation after the user approves.",
+        inputSchema: {
+          type: "object",
+          properties: { run_id: str("Source run id."), workspace: str("Absolute path to the caller project.") },
+          required: ["run_id"],
+          additionalProperties: false
+        }
       },
       {
         name: "workflow_retune",
@@ -240042,10 +240363,10 @@ function getDefaultEnvironment() {
   }
   return env;
 }
-var import_cross_spawn3, DEFAULT_INHERITED_ENV_VARS, StdioClientTransport;
+var import_cross_spawn4, DEFAULT_INHERITED_ENV_VARS, StdioClientTransport;
 var init_stdio2 = __esm({
   "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js"() {
-    import_cross_spawn3 = __toESM(require_cross_spawn(), 1);
+    import_cross_spawn4 = __toESM(require_cross_spawn(), 1);
     init_stdio();
     DEFAULT_INHERITED_ENV_VARS = process3.platform === "win32" ? [
       "APPDATA",
@@ -240080,8 +240401,8 @@ var init_stdio2 = __esm({
         if (this._process) {
           throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
         }
-        return new Promise((resolve11, reject) => {
-          this._process = (0, import_cross_spawn3.default)(this._serverParams.command, this._serverParams.args ?? [], {
+        return new Promise((resolve12, reject) => {
+          this._process = (0, import_cross_spawn4.default)(this._serverParams.command, this._serverParams.args ?? [], {
             // merge default env with server env because mcp server needs some env vars
             env: {
               ...getDefaultEnvironment(),
@@ -240097,7 +240418,7 @@ var init_stdio2 = __esm({
             this.onerror?.(error2);
           });
           this._process.on("spawn", () => {
-            resolve11();
+            resolve12();
           });
           this._process.on("close", (_code) => {
             this._process = void 0;
@@ -240162,22 +240483,22 @@ var init_stdio2 = __esm({
         if (this._process) {
           const processToClose = this._process;
           this._process = void 0;
-          const closePromise = new Promise((resolve11) => {
+          const closePromise = new Promise((resolve12) => {
             processToClose.once("close", () => {
-              resolve11();
+              resolve12();
             });
           });
           try {
             processToClose.stdin?.end();
           } catch {
           }
-          await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+          await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
           if (processToClose.exitCode === null) {
             try {
               processToClose.kill("SIGTERM");
             } catch {
             }
-            await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
+            await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
           }
           if (processToClose.exitCode === null) {
             try {
@@ -240189,15 +240510,15 @@ var init_stdio2 = __esm({
         this._readBuffer.clear();
       }
       send(message) {
-        return new Promise((resolve11) => {
+        return new Promise((resolve12) => {
           if (!this._process?.stdin) {
             throw new Error("Not connected");
           }
           const json2 = serializeMessage(message);
           if (this._process.stdin.write(json2)) {
-            resolve11();
+            resolve12();
           } else {
-            this._process.stdin.once("drain", resolve11);
+            this._process.stdin.once("drain", resolve12);
           }
         });
       }
@@ -240496,7 +240817,7 @@ function attachmentFiles(run, selections, scratch) {
     const versioned = /^(.*):([1-9]\d*)$/.exec(selection);
     const id2 = versioned?.[1] ?? selection;
     const version3 = versioned ? Number(versioned[2]) : void 0;
-    const artifact = records.findLast((record5) => record5.id === id2 && (version3 === void 0 || record5.version === version3));
+    const artifact = records.findLast((record6) => record6.id === id2 && (version3 === void 0 || record6.version === version3));
     if (!artifact)
       throw new Error(`Attachment ${selection} was not published by this run.`);
     if (selected.has(artifact))
@@ -240612,11 +240933,11 @@ __export(remote_exports, {
 import * as fs19 from "node:fs";
 import * as path20 from "node:path";
 import { parseArgs } from "node:util";
-function record4(value) {
+function record5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function validateRequest(value) {
-  if (!record4(value) || value.version !== 1 || typeof value.job !== "string" || !ALIAS.test(value.job)) {
+  if (!record5(value) || value.version !== 1 || typeof value.job !== "string" || !ALIAS.test(value.job)) {
     throw new RemoteError("Expected a version 1 remote request with a job alias.");
   }
   const { op, job, args, confirmation, requestId } = value;
@@ -240632,7 +240953,7 @@ function validateRequest(value) {
   ];
   if (Object.keys(value).some((key) => !fields.includes(key)))
     throw new RemoteError("Unexpected remote request field.");
-  if (args !== void 0 && !record4(args))
+  if (args !== void 0 && !record5(args))
     throw new RemoteError("Remote arguments must be a JSON object.");
   if (op !== "prepare" && (typeof requestId !== "string" || !REQUEST_ID.test(requestId))) {
     throw new RemoteError("A lowercase UUID request ID is required.");
@@ -240652,12 +240973,12 @@ function loadJob(job) {
   } catch {
     throw new RemoteError("Worker configuration must be a readable JSON file at an absolute CODEX_WF_REMOTE_CONFIG path.");
   }
-  if (!record4(config2) || config2.version !== 1 || !record4(config2.jobs))
+  if (!record5(config2) || config2.version !== 1 || !record5(config2.jobs))
     throw new RemoteError("Invalid worker configuration.");
   if (!Object.hasOwn(config2.jobs, job))
     throw new RemoteError("Remote job is not enabled.");
   const entry = config2.jobs[job];
-  if (!record4(entry) || typeof entry.workspace !== "string" || !path20.isAbsolute(entry.workspace) || typeof entry.workflow !== "string" || typeof entry.scriptDigest !== "string" || !DIGEST.test(entry.scriptDigest)) {
+  if (!record5(entry) || typeof entry.workspace !== "string" || !path20.isAbsolute(entry.workspace) || typeof entry.workflow !== "string" || typeof entry.scriptDigest !== "string" || !DIGEST.test(entry.scriptDigest)) {
     throw new RemoteError("Invalid remote job configuration.");
   }
   return { workspace: path20.resolve(entry.workspace), workflow: entry.workflow, scriptDigest: entry.scriptDigest };
@@ -240848,7 +241169,7 @@ function remoteCli(argv) {
   const input = JSON.stringify(request) + "\n";
   if (Buffer.byteLength(input) > MAX_INPUT)
     throw new Error("Remote request exceeds 32 KiB.");
-  const result = import_cross_spawn4.default.sync("ssh", [
+  const result = import_cross_spawn5.default.sync("ssh", [
     "-T",
     "-o",
     "BatchMode=yes",
@@ -240869,17 +241190,17 @@ function remoteCli(argv) {
     response = JSON.parse(result.stdout);
   } catch {
   }
-  if (result.status !== 0 || !record4(response)) {
-    const error2 = record4(response) && typeof response.error === "string" ? response.error : result.stderr.trim();
+  if (result.status !== 0 || !record5(response)) {
+    const error2 = record5(response) && typeof response.error === "string" ? response.error : result.stderr.trim();
     throw new Error(error2 || "SSH worker returned no valid response. Check the configured subsystem.");
   }
   console.log(JSON.stringify(response, null, 2));
 }
-var import_cross_spawn4, ALIAS, DIGEST, REQUEST_ID, MAX_INPUT, MAX_RESULT, RUN_TIMEOUT_MS, POLICY, STRING, RemoteError, USAGE;
+var import_cross_spawn5, ALIAS, DIGEST, REQUEST_ID, MAX_INPUT, MAX_RESULT, RUN_TIMEOUT_MS, POLICY, STRING, RemoteError, USAGE;
 var init_remote = __esm({
   "dist/remote.js"() {
     "use strict";
-    import_cross_spawn4 = __toESM(require_cross_spawn(), 1);
+    import_cross_spawn5 = __toESM(require_cross_spawn(), 1);
     init_engine();
     init_storage();
     init_store();
@@ -240899,6 +241220,90 @@ var init_remote = __esm({
       "remote run HOST_ALIAS JOB --request-id UUID --confirmation SHA256 [--args JSON]",
       "remote status HOST_ALIAS JOB --request-id UUID"
     ].join("\n");
+  }
+});
+
+// dist/workflow-check.js
+var workflow_check_exports = {};
+__export(workflow_check_exports, {
+  checkWorkflow: () => checkWorkflow
+});
+import { closeSync as closeSync6, constants as constants4, fstatSync as fstatSync3, openSync as openSync7, readSync as readSync3, statSync as statSync11 } from "node:fs";
+import { resolve as resolve10 } from "node:path";
+function readWorkflow(file) {
+  const stats = statSync11(file);
+  if (!stats.isFile())
+    throw new Error("Expected a regular file.");
+  if (stats.size > MAX_WORKFLOW_BYTES)
+    throw new Error("Workflow source exceeds 1 MiB.");
+  const descriptor = openSync7(file, constants4.O_RDONLY | (constants4.O_NONBLOCK ?? 0));
+  try {
+    if (!fstatSync3(descriptor).isFile())
+      throw new Error("Expected a regular file.");
+    const buffer = Buffer.allocUnsafe(MAX_WORKFLOW_BYTES + 1);
+    let size = 0;
+    while (size < buffer.length) {
+      const count2 = readSync3(descriptor, buffer, size, buffer.length - size, null);
+      if (count2 === 0)
+        break;
+      size += count2;
+    }
+    if (size > MAX_WORKFLOW_BYTES)
+      throw new Error("Workflow source exceeds 1 MiB.");
+    return buffer.toString("utf8", 0, size);
+  } finally {
+    closeSync6(descriptor);
+  }
+}
+function invalid(file, format, message, line = 0) {
+  const diagnostic = { file, line, col: line === 0 ? 0 : 1, category: "error", message };
+  return { ok: false, file, format, diagnostics: [diagnostic] };
+}
+function checkWorkflow(input) {
+  const file = resolve10(input);
+  const format = file.toLowerCase().endsWith(".dwf.ts") ? "zcode-typescript-body" : "typescript";
+  let source;
+  try {
+    source = readWorkflow(file);
+  } catch (error2) {
+    return invalid(file, format, `Cannot read workflow file. ${error2.message}`);
+  }
+  if (format === "zcode-typescript-body") {
+    const lines = source.split("\n");
+    const start = lines.findIndex((line) => line.trim() !== "");
+    if (start < 0 || lines[start].trim() !== ZCODE_HEADER) {
+      return invalid(file, format, `Missing ZCode frontmatter. Expected ${ZCODE_HEADER} on the first nonblank line.`, Math.max(1, start + 1));
+    }
+    const end = lines.findIndex((line, index) => index > start && line.trim() === "*/");
+    if (end < 0)
+      return invalid(file, format, "Unterminated ZCode frontmatter. Close the metadata block with */ on its own line.", start + 1);
+    source = "\n".repeat(end + 1) + lines.slice(end + 1).join("\n");
+  }
+  try {
+    const result = compileWorkflow(file, source, "run");
+    return {
+      ok: result.ok,
+      file,
+      format,
+      diagnostics: result.diagnostics.map((diagnostic) => diagnostic.file === "/__wf_script__.ts" ? { ...diagnostic, file } : diagnostic),
+      phases: result.phases,
+      agents: result.agentNames,
+      commands: result.commands,
+      models: result.models,
+      holes: result.holes,
+      hint: !result.ok && format === "zcode-typescript-body" ? "Only the Codex-compatible TypeScript body is checked. Adapt unsupported ZCode DSL calls to the Codex workflow API." : void 0
+    };
+  } catch (error2) {
+    return invalid(file, format, `Cannot compile workflow. ${error2.message}`);
+  }
+}
+var MAX_WORKFLOW_BYTES, ZCODE_HEADER;
+var init_workflow_check = __esm({
+  "dist/workflow-check.js"() {
+    "use strict";
+    init_compiler();
+    MAX_WORKFLOW_BYTES = 1024 * 1024;
+    ZCODE_HEADER = "/* zcode-workflow";
   }
 });
 
@@ -240937,14 +241342,14 @@ function watchRecord(run) {
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,
     pendingHoles: run.holesPending.size,
-    pendingQuestions: run.questionsPending.size,
+    pendingQuestions: snapshot.questions.length,
     outputCursor: snapshot.monitor?.outputCursor,
     stopReason: run.meta.stopReason?.slice(0, 256)
   };
 }
-function outputLine(record5) {
-  return new Promise((resolve11, reject) => {
-    process.stdout.write(record5 + "\n", (error2) => error2 ? reject(error2) : resolve11());
+function outputLine(record6) {
+  return new Promise((resolve12, reject) => {
+    process.stdout.write(record6 + "\n", (error2) => error2 ? reject(error2) : resolve12());
   });
 }
 async function watch(engine, id2, timeoutMs) {
@@ -240986,6 +241391,17 @@ async function historyCli(argv, workspace2, pluginRoot2) {
   }
   if (command === "help" || command === "--help" || args.includes("--help")) {
     console.log(USAGE2);
+    return;
+  }
+  if (command === "check") {
+    const { positionals: positionals2 } = parseArgs2({ args, allowPositionals: true });
+    if (positionals2.length !== 1 || !positionals2[0])
+      throw new Error("check requires exactly one PATH.");
+    const { checkWorkflow: checkWorkflow2 } = await Promise.resolve().then(() => (init_workflow_check(), workflow_check_exports));
+    const result = checkWorkflow2(positionals2[0]);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok)
+      process.exitCode = 1;
     return;
   }
   if (command === "schedule") {
@@ -241113,6 +241529,7 @@ var init_history_cli = __esm({
     init_tools();
     USAGE2 = [
       "Usage: codex-dynamic-workflows <command> [options]",
+      "  check PATH",
       "  list [--project PATH] [--name TEXT] [--status STATUS] [--saved-workflow-id ID] [--after CURSOR] [--limit N]",
       "  status RUN_ID [--project PATH]",
       "  watch RUN_ID [--project PATH] [--timeout-ms N]",
@@ -241786,12 +242203,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve11) => {
+    return new Promise((resolve12) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve11();
+        resolve12();
       } else {
-        this._stdout.once("drain", resolve11);
+        this._stdout.once("drain", resolve12);
       }
     });
   }
@@ -241804,7 +242221,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.6.0";
+var version2 = false ? "development" : "0.7.0";
 var workspace = path22.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
@@ -241813,9 +242230,11 @@ process.on("uncaughtException", (err) => {
 });
 async function serve() {
   const mcpAppEnabled = process.env.CODEX_WF_MCP_APP === "1";
+  const workflowMode2 = process.env.CODEX_WF_MODE ?? "explicit";
+  const autoResumeQuota = process.env.CODEX_WF_AUTO_RESUME_QUOTA === "1" && (workflowMode2 === "explicit" || workflowMode2 === "auto");
   const server2 = new Server({ name: "codex-dynamic-workflows", version: version2 }, { capabilities: { tools: {}, ...mcpAppEnabled ? { resources: {}, extensions: { [MCP_APP_EXTENSION]: {} } } : {} } });
   const ctx = {
-    engine: new Engine(workspace, storageOptions(workspace, pluginRoot)),
+    engine: new Engine(workspace, { ...storageOptions(workspace, pluginRoot), autoResumeQuota }),
     store: new Store(workspace),
     pluginRoot,
     explicitWorkspace: !!process.env.CODEX_WF_ROOT,
@@ -241832,7 +242251,11 @@ async function serve() {
       }
     }
   };
+  let quotaTimer;
+  const quotaRecovery = new AbortController();
   server2.onclose = () => {
+    quotaRecovery.abort();
+    clearInterval(quotaTimer);
     void ctx.viewer?.close();
   };
   const clientSupportsApp = () => {
@@ -241872,6 +242295,24 @@ async function serve() {
   });
   const transport = new StdioServerTransport();
   await server2.connect(transport);
+  if (autoResumeQuota) {
+    let checking = false;
+    const resumeQuota = async () => {
+      if (checking)
+        return;
+      checking = true;
+      try {
+        await ctx.engine.resumeDueQuotaRuns(Date.now(), quotaRecovery.signal);
+      } catch (error2) {
+        process.stderr.write(`[codex-dynamic-workflows] quota resume scan failed: ${error2.message}
+`);
+      } finally {
+        checking = false;
+      }
+    };
+    void resumeQuota();
+    quotaTimer = setInterval(resumeQuota, 3e4).unref();
+  }
   process.stderr.write(`[codex-dynamic-workflows] ready (default workspace: ${workspace}; runs: ${ctx.engine.runsDir()})
 `);
 }

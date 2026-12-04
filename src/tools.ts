@@ -147,6 +147,15 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
   },
   {
+    name: "workflow_rerun",
+    description: "Prepare a fresh draft from a finished run's verified script, stored inputs and settings in the same project. Review it and give workflow_start the current confirmation after the user approves.",
+    inputSchema: {
+      type: "object",
+      properties: { run_id: str("Source run id."), workspace: str("Absolute path to the caller project.") },
+      required: ["run_id"], additionalProperties: false,
+    },
+  },
+  {
     name: "workflow_retune",
     description: "Change the current run's concurrency without restarting it. Running agents continue and the new limit applies to the queue.",
     inputSchema: {
@@ -367,6 +376,7 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
         if (name !== "workflow_draft") requireWorkflowsEnabled();
         await callerWorkspace(ctx, args);
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf) await projectRun(ctx, args, run);
         if (name === "workflow_draft") return { text: json(draftView(ctx, run, preparedScript(run))) };
         return run.withOwnership(() => {
           const script = preparedScript(run);
@@ -387,10 +397,14 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
       case "workflow_start": {
         const mode = requireWorkflowsEnabled();
         const run = engine.getRun(reqRunId(args));
+        if (run.meta.rerunOf) await projectRun(ctx, args, run);
         return run.withOwnership(() => {
           const script = preparedScript(run);
           const settings = draftSettings(run);
           const fingerprint = draftFingerprint(run, script, settings);
+          if (run.meta.rerunOf && args.confirmation === undefined) {
+            throw new Error("Pass the current rerun confirmation after user approval.");
+          }
           if (args.confirmation !== undefined) requireDraftConfirmation(ctx, run, fingerprint, args.confirmation);
           const session = args.use_session_consent === true;
           if (session && !draftSession(ctx).approved.has(fingerprint)) throw new Error("No matching session consent for this draft.");
@@ -406,14 +420,7 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
         return { text: json(engine.getRun(reqRunId(args)).snapshot()) };
       case MCP_APP_TOOL.name: {
         if (!ctx.mcpAppEnabled) throw new Error("Workflow inspection is disabled. Use workflow_view.");
-        const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
-        if (caller && args.workspace !== undefined && (typeof args.workspace !== "string" ||
-            !path.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
-          throw new Error("Workspace does not match the caller project.");
-        }
-        const workspace = caller ?? await selectWorkspace(ctx, args);
-        const run = engine.getRun(reqRunId(args));
-        if (projectKey(run.meta.workspace) !== projectKey(workspace)) throw new Error("Workflow run not found in this project.");
+        const { run } = await projectRun(ctx, args);
         return inspectionResult(run);
       }
       case "workflow_view": {
@@ -438,6 +445,8 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
         run.resume();
         return { text: json({ resumed: true, snapshot: run.snapshot() }) };
       }
+      case "workflow_rerun":
+        return await workflowRerun(ctx, args);
       case "workflow_retune": {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number") throw new Error("max_concurrency must be an integer from 1 to 64");
@@ -700,6 +709,7 @@ function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = comp
     scriptPath: run.meta.scriptPath,
     workspace: run.meta.workspace,
     settings,
+    ...(run.meta.rerunOf ? { rerunOf: run.meta.rerunOf, args: run.meta.args, savedWorkflow: run.meta.savedWorkflow } : {}),
     confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
     summary: {
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands },
@@ -714,6 +724,36 @@ function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = comp
         unknown: registry.available ? compiled.models.filter((model) => !known.has(model)) : undefined,
       },
     },
+  };
+}
+
+async function workflowRerun(ctx: ToolContext, args: Record<string, unknown>): Promise<{ text: string }> {
+  requireWorkflowsEnabled();
+  const { run: source, workspace } = await projectRun(ctx, args);
+  const { status, scriptDigest, name, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow } = source.meta;
+  if (status === "awaiting_confirmation" || status === "running" || status === "waiting_holes") {
+    throw new Error("Select a finished workflow run to rerun.");
+  }
+  const scriptPath = path.join(source.dir, "script.ts");
+  if (!scriptDigest || !fs.lstatSync(scriptPath, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("The source run has no regular script with a recorded digest to verify.");
+  }
+  const script = fs.readFileSync(scriptPath, "utf8");
+  if (sha256(script) !== scriptDigest) throw new Error("The source run's script changed since preparation.");
+  const compiled = compileWorkflow(scriptPath, script, "run");
+  if (!compiled.ok) throw new Error(formatDiagnostics(compiled.diagnostics));
+  if (worldCommands === "deny" && compiled.commands.length) {
+    throw new Error("External command execution is denied for this workflow.");
+  }
+  const draft = ctx.engine.createRun({
+    name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
+    args: structuredClone(source.meta.args), rerunOf: source.id,
+  });
+  return {
+    text: json({
+      ...draftView(ctx, draft, script, compiled),
+      next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start.",
+    }),
   };
 }
 
@@ -809,6 +849,7 @@ function workflowAmend(ctx: ToolContext, args: Record<string, unknown>): { text:
   const old = engine.getRun(reqRunId(args));
   const prepare = () => {
     old.assertWritable();
+    if (old.meta.rerunOf && !old.meta.startedAt) throw new Error("An unstarted rerun requires an approved draft.");
     if (old.meta.supersededBy) throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
     const before = fs.readFileSync(old.meta.scriptPath, "utf8");
     const script = oneOf(args, "script", "path", (value) => fs.readFileSync(path.resolve(old.meta.workspace, String(value)), "utf8"));
@@ -1064,6 +1105,18 @@ async function selectWorkspace(ctx: ToolContext, args: Record<string, unknown>):
   const workspace = await callerWorkspace(ctx, args, true);
   if (!workspace) throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory");
   return workspace;
+}
+
+async function projectRun(ctx: ToolContext, args: Record<string, unknown>, knownRun?: WfRun) {
+  const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
+  if (caller && args.workspace !== undefined && (typeof args.workspace !== "string" ||
+      !path.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+    throw new Error("Workspace does not match the caller project.");
+  }
+  const workspace = caller ?? await selectWorkspace(ctx, args);
+  const run = knownRun ?? ctx.engine.getRun(reqRunId(args));
+  if (projectKey(run.meta.workspace) !== projectKey(workspace)) throw new Error("Workflow run not found in this project.");
+  return { run, workspace };
 }
 
 function path2name(p: string): string {

@@ -11,6 +11,7 @@ import { ScheduleStore } from "./schedules.js";
 import { requireWorkflowsEnabled } from "./tools.js";
 const USAGE = [
     "Usage: codex-dynamic-workflows <command> [options]",
+    "  check PATH",
     "  list [--project PATH] [--name TEXT] [--status STATUS] [--saved-workflow-id ID] [--after CURSOR] [--limit N]",
     "  status RUN_ID [--project PATH]",
     "  watch RUN_ID [--project PATH] [--timeout-ms N]",
@@ -54,7 +55,7 @@ function watchRecord(run) {
         tokens: snapshot.tokens,
         cachedTokens: snapshot.cachedTokens,
         pendingHoles: run.holesPending.size,
-        pendingQuestions: run.questionsPending.size,
+        pendingQuestions: snapshot.questions.length,
         outputCursor: snapshot.monitor?.outputCursor,
         stopReason: run.meta.stopReason?.slice(0, 256),
     };
@@ -103,6 +104,17 @@ export async function historyCli(argv, workspace, pluginRoot) {
     }
     if (command === "help" || command === "--help" || args.includes("--help")) {
         console.log(USAGE);
+        return;
+    }
+    if (command === "check") {
+        const { positionals } = parseArgs({ args, allowPositionals: true });
+        if (positionals.length !== 1 || !positionals[0])
+            throw new Error("check requires exactly one PATH.");
+        const { checkWorkflow } = await import("./workflow-check.js");
+        const result = checkWorkflow(positionals[0]);
+        console.log(JSON.stringify(result, null, 2));
+        if (!result.ok)
+            process.exitCode = 1;
         return;
     }
     if (command === "schedule") {

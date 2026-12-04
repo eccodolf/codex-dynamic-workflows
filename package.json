@@ -1,6 +1,6 @@
 {
   "name": "codex-dynamic-workflows",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Dynamic workflow engine for Codex CLI: ZCode-style orchestrated multi-subagent pipelines written as scripts",
   "type": "module",
   "license": "MIT",

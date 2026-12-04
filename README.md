@@ -192,6 +192,17 @@ and drafts remain project-scoped. Existing project-local history and immediate
 version-sibling caches of this plugin are available read-only: nothing is moved,
 rewritten, resumed or amended. The viewer marks such runs as legacy history.
 
+### Rerun a historical workflow
+
+Use `workflow_rerun` with a finished run ID in the same project. It checks the
+stored script against its recorded digest and prepares a fresh draft with the
+original inputs, settings, and saved revision. Review the draft, then pass its
+current confirmation to `workflow_start`. The new run has its own journal and
+records the source ID as `rerunOf` in history and exports.
+
+The rerun uses the project's current files. Older records without a script
+digest remain available in history and need a new authored draft to run again.
+
 ## Try a Git review
 
 Use `examples/review-changes.ts` as the script source and choose the project as
@@ -204,12 +215,23 @@ the test gate only when `args.runTests` is true.
 Run these commands from the installed plugin folder.
 
 ```bash
+node dist/index.js check examples/review-changes.ts
 node dist/index.js list --project <absolute-path> --status completed --limit 25
 node dist/index.js status <run-id>
 node dist/index.js watch <run-id> --timeout-ms 30000
 node dist/index.js export <run-id> --format markdown
 node dist/index.js prune-logs --project <absolute-path> --before 2026-01-01
 ```
+
+`check PATH` resolves the path from your current directory and compiles the file
+offline. It prints a JSON summary and exits with status 1 on an input or compile
+error. It never starts Codex, runs commands from the script, or writes history,
+saved workflows or drafts. The input must be a regular file up to 1 MiB.
+
+For a ZCode `.dwf.ts` file, `check` skips the `/* zcode-workflow … */` metadata
+block and checks the TypeScript body against the Codex workflow API. Diagnostics
+retain the source file's line numbers. Metadata is ignored and any ZCode-only DSL
+calls require adaptation before the body can pass the check.
 
 Use `--after <nextCursor>` to page through matches, and `--saved-workflow-id`
 to see runs of a saved template. The monitor streams NDJSON. Exports omit agent
@@ -324,10 +346,25 @@ limit per MCP process (16 by default). Opt in to per-model adjustment with
 `CODEX_WF_ADAPT_CONCURRENCY=1` and set its starting bound with
 `CODEX_WF_MODEL_CONCURRENCY`.
 
+Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
+quota recovery for approved runs with `sandbox: "read-only"` and
+`world_commands: "deny"`. When Codex reports a usage limit, the server checks
+the account's Codex quota windows. If it can confirm a reset time and the
+run has token budget left, it saves the time. At least 60 seconds after the
+reset, the server checks that the same account can use its included quota
+again before resuming the run once from its journal. A restarted MCP server
+picks up pending runs with the same Codex home and launcher configuration
+while the setting is enabled.
+
+`workflow_status` shows `quotaResumeAt` in Unix milliseconds when a retry is
+scheduled. Call `workflow_stop` on the stopped run to cancel it, or
+`workflow_resume` to continue manually. Quota errors without a confirmed reset
+time leave the run stopped for manual recovery.
+
 ## The tool surface
 
 `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_stop` · `workflow_resume` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

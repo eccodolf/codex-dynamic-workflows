@@ -47,6 +47,7 @@ export function listRunPage(engine: Engine, filters: Record<string, unknown> = {
       savedWorkflow: meta.savedWorkflow,
       supersedes: meta.supersedes,
       supersededBy: meta.supersededBy,
+      rerunOf: meta.rerunOf,
     })),
     nextCursor: page.length < matched.length ? page.at(-1)?.id ?? null : null,
   };

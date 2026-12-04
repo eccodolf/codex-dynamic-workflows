@@ -29,13 +29,16 @@ process.on("uncaughtException", (err) => {
 
 async function serve(): Promise<void> {
   const mcpAppEnabled = process.env.CODEX_WF_MCP_APP === "1";
+  const workflowMode = process.env.CODEX_WF_MODE ?? "explicit";
+  const autoResumeQuota = process.env.CODEX_WF_AUTO_RESUME_QUOTA === "1" &&
+    (workflowMode === "explicit" || workflowMode === "auto");
   const server = new Server(
     { name: "codex-dynamic-workflows", version },
     { capabilities: { tools: {}, ...(mcpAppEnabled ? { resources: {}, extensions: { [MCP_APP_EXTENSION]: {} } } : {}) } },
   );
 
   const ctx: ToolContext = {
-    engine: new Engine(workspace, storageOptions(workspace, pluginRoot)),
+    engine: new Engine(workspace, { ...storageOptions(workspace, pluginRoot), autoResumeQuota }),
     store: new Store(workspace),
     pluginRoot,
     explicitWorkspace: !!process.env.CODEX_WF_ROOT,
@@ -51,7 +54,13 @@ async function serve(): Promise<void> {
       }
     },
   };
-  server.onclose = () => { void ctx.viewer?.close(); };
+  let quotaTimer: ReturnType<typeof setInterval> | undefined;
+  const quotaRecovery = new AbortController();
+  server.onclose = () => {
+    quotaRecovery.abort();
+    clearInterval(quotaTimer);
+    void ctx.viewer?.close();
+  };
 
   const clientSupportsApp = () => {
     const app = server.getClientCapabilities()?.extensions?.[MCP_APP_EXTENSION];
@@ -87,6 +96,23 @@ async function serve(): Promise<void> {
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  if (autoResumeQuota) {
+    let checking = false;
+    const resumeQuota = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        await ctx.engine.resumeDueQuotaRuns(Date.now(), quotaRecovery.signal);
+      } catch (error) {
+        process.stderr.write(`[codex-dynamic-workflows] quota resume scan failed: ${(error as Error).message}\n`);
+      } finally {
+        checking = false;
+      }
+    };
+    // shortcut: service-local polling, add an external scheduler if runs must wake without MCP.
+    void resumeQuota();
+    quotaTimer = setInterval(resumeQuota, 30_000).unref();
+  }
   process.stderr.write(`[codex-dynamic-workflows] ready (default workspace: ${workspace}; runs: ${ctx.engine.runsDir()})\n`);
 }
 

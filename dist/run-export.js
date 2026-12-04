@@ -67,6 +67,7 @@ export function exportRun(run, includeOutput) {
             id: run.id, name: run.meta.name, status: run.meta.status, createdAt: run.meta.createdAt,
             startedAt: snapshot.startedAt, finishedAt: snapshot.finishedAt, durationMs: snapshot.durationMs,
             stopReason: run.meta.stopReason, supersedes: run.meta.supersedes, supersededBy: run.meta.supersededBy,
+            rerunOf: run.meta.rerunOf,
         },
         statistics: { tokens: snapshot.tokens, cachedTokens: snapshot.cachedTokens, phases: snapshot.phases, agents: snapshot.agents },
         result: snapshot.result,

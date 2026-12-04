@@ -86,6 +86,7 @@ MCP-сервер читает `CODEX_WF_MODE=explicit|off|auto` при вход�
 | --- | --- |
 | Посмотреть прогресс или граф | `workflow_status`, затем `workflow_view` |
 | Продолжить остановленное исполнение без изменений | `workflow_resume` |
+| Запустить завершённый сценарий заново с теми же входами | `workflow_rerun`, затем явное подтверждение для `workflow_start` |
 | Исправить скрипт или изменить настройки | `workflow_amend`, а не новый `workflow_create` |
 | Ответить на блокирующий вопрос | `workflow_answer_question` |
 | Достроить неизвестную часть процедуры | `workflow_fill_hole` |

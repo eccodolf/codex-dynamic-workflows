@@ -279,6 +279,31 @@ return { count: seen.length };
   assert.equal(snap.result.count, 3);
 });
 
+test("a channel consumer parks when its producer is waiting at a hole", async () => {
+  const run = await runScript(`
+const items = channel<string>("items");
+const produce = future(async () => {
+  try {
+    items.send(await hole<string>("approval", "Fill the producer value"));
+  } finally {
+    items.close();
+  }
+});
+const received: string[] = [];
+for await (const item of items) received.push(item);
+await produce;
+return received;
+`);
+
+  assert.equal(run.meta.status, "waiting_holes", JSON.stringify(run.snapshot().error));
+  assert.deepEqual(run.snapshot().holes.map((hole) => hole.name), ["approval"]);
+
+  assert.deepEqual(run.fillHole("approval", 'return "accepted";'), { ok: true, restarted: true });
+  await waitFor(() => !run.isLive());
+  assert.equal(run.meta.status, "completed");
+  assert.deepEqual(run.snapshot().result, ["accepted"]);
+});
+
 test("an unclosed channel fails the run as ChannelDeadlock", async () => {
   const run = await runScript(`
 const ch = channel<number>("never-closed");

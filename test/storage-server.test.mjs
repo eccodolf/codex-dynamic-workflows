@@ -4,6 +4,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { setupStub } from "./helpers.mjs";
 import { rpcClient, rpcBody } from "./rpc.mjs";
 
 function fixture(t) {
@@ -50,6 +53,83 @@ test("MCP rejects an unknown caller root and persists explicit-workspace runs ac
   assert.ok(rpcBody(await next.call("workflow_list_runs")).runs.some((run) => run.id === created.run_id));
 });
 
+test("MCP startup resumes an overdue quota stop only when enabled", async (t) => {
+  const f = fixture(t);
+  const oldBin = process.env.CODEX_BIN;
+  const codexBin = setupStub(path.join(f.root, "stub"));
+  if (oldBin === undefined) delete process.env.CODEX_BIN;
+  else process.env.CODEX_BIN = oldBin;
+  const stubFile = path.join(f.root, "stub", "codex-stub.mjs");
+  fs.writeFileSync(stubFile, fs.readFileSync(stubFile, "utf8").replace('if (args.includes("--version"))', String.raw`
+if (args[0] === "app-server") {
+  const { createInterface } = await import("node:readline");
+  const lines = createInterface({ input: process.stdin });
+  for await (const line of lines) {
+    const request = JSON.parse(line);
+    if (request.method === "initialize") console.log(JSON.stringify({ id: request.id, result: { userAgent: "fixture" } }));
+    if (request.method === "account/rateLimits/read") {
+      console.log(JSON.stringify({ id: request.id, result: {
+        accountId: "fixture-account", ordinaryUsageAllowed: true,
+        rateLimits: { limitId: "codex", primary: { usedPercent: 0 } },
+      } }));
+      break;
+    }
+  }
+  lines.close();
+  process.stdin.pause();
+} else if (args.includes("--version"))`));
+  const first = await f.client("0.6.0", { env: { CODEX_WF_AUTO_RESUME_QUOTA: "0" } });
+  const created = rpcBody(await first.call("workflow_create", {
+    workspace: f.project,
+    script: 'return await agent("reviewer").ask("check");',
+    sandbox: "read-only",
+    world_commands: "deny",
+  }));
+  const args = { run_id: created.run_id };
+  await first.close();
+  const file = path.join(f.home, "dynamic-workflows", "runs", created.run_id, "meta.json");
+  const meta = JSON.parse(fs.readFileSync(file, "utf8"));
+  // Persist the equivalent of a prior approved run stopped by the quota stub.
+  fs.writeFileSync(file, JSON.stringify({
+    ...meta, status: "stopped", startedAt: meta.createdAt, stopReason: "model_quota",
+    modelFailure: { category: "quota", message: "You’ve hit your usage limit.", action: "Wait for quota to renew." },
+    quotaResumeAt: Date.now() - 1000,
+    quotaResumeContext: { home: f.home, accountHash: createHash("sha256").update("fixture-account").digest("hex") },
+    codexRuntime: { command: codexBin, argsPrefix: [], launcher: codexBin, source: "override", version: "0.173.0", checkedAt: meta.createdAt },
+  }));
+
+  const env = { CODEX_BIN: codexBin, CODEX_WF_AUTO_RESUME_QUOTA: "1" };
+  const off = await f.client("0.6.1", { env: { ...env, CODEX_WF_MODE: "off" } });
+  assert.equal(rpcBody(await off.call("workflow_status", args)).status, "stopped");
+  await off.close();
+
+  const otherHome = await f.client("0.6.2", { env: {
+    ...env, CODEX_WF_MODE: "explicit", CODEX_HOME: path.join(f.root, "other-home"),
+    CODEX_WF_DATA_DIR: path.join(f.home, "dynamic-workflows"),
+  } });
+  assert.equal(rpcBody(await otherHome.call("workflow_status", args)).status, "stopped");
+  await otherHome.close();
+
+  const otherLauncher = await f.client("0.6.2", { env: {
+    ...env, CODEX_WF_MODE: "explicit", CODEX_BIN: path.join(f.root, "missing-codex"),
+  } });
+  assert.equal(rpcBody(await otherLauncher.call("workflow_status", args)).status, "stopped");
+  await otherLauncher.close();
+
+  const restarted = await f.client("0.6.2", { env: { ...env, CODEX_WF_MODE: "explicit" } });
+  let status = rpcBody(await restarted.call("workflow_status", args));
+  const until = Date.now() + 10_000;
+  while (status.status !== "completed" && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    status = rpcBody(await restarted.call("workflow_status", args));
+  }
+  assert.equal(status.status, "completed");
+  assert.equal(status.id, created.run_id);
+  assert.equal(status.result, "ok: check");
+  assert.equal(status.quotaAutoResumes, 1);
+  assert.equal(status.quotaResumeAt, undefined);
+});
+
 test("only the owning MCP process can change a running workflow, and recovery works after it exits", async (t) => {
   const f = fixture(t);
   const owner = await f.client("0.6.0");
@@ -82,6 +162,60 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   const ended = rpcBody(await observer.call("workflow_status", args));
   assert.equal(ended.status, "stopped");
   assert.equal(ended.log.filter((line) => /entered/.test(line)).length, 2);
+});
+
+test("a checkpoint question is visible to an observer and answerable by its owner", async (t) => {
+  const f = fixture(t);
+  const oldBin = process.env.CODEX_BIN;
+  const codexBin = setupStub(path.join(f.root, "stub"));
+  if (oldBin === undefined) delete process.env.CODEX_BIN;
+  else process.env.CODEX_BIN = oldBin;
+  const owner = await f.client("0.6.0", { env: { CODEX_BIN: codexBin } });
+  const observer = await f.client("0.6.1");
+  const created = rpcBody(await owner.call("workflow_create", {
+    workspace: f.project,
+    script: `
+await agent("reviewer").ask("ESCALATE from the owning session");
+await new Promise<void>(() => {});
+`,
+  }));
+  const args = { run_id: created.run_id };
+  rpcBody(await owner.call("workflow_start", args));
+  try {
+    let owned = rpcBody(await owner.call("workflow_status", args));
+    for (let attempt = 0; attempt < 8 && !owned.questions.length; attempt++) {
+      owned = rpcBody(await owner.call("workflow_wait", { ...args, timeout_ms: 1000 }));
+    }
+    const [question] = owned.questions;
+    assert.ok(question);
+    assert.deepEqual(rpcBody(await observer.call("workflow_status", args)).questions, [question]);
+
+    const watch = () => {
+      const stdout = execFileSync(process.execPath, [
+        path.join(observer.plugin, "dist", "index.js"), "watch", created.run_id, "--timeout-ms", "10",
+      ], {
+        cwd: observer.plugin, encoding: "utf8", timeout: 8000, stdio: "pipe",
+        env: { ...process.env, CODEX_HOME: f.home, CODEX_WF_ROOT: "", CODEX_WF_DATA_DIR: "" },
+      });
+      return JSON.parse(stdout.split(/\r?\n/, 1)[0]);
+    };
+    const watching = watch();
+    assert.equal(watching.execution, "other_session");
+    assert.equal(watching.pendingQuestions, 1);
+
+    const answer = { question_id: question.id, answer: "Use 94." };
+    const rejected = await observer.call("workflow_answer_question", answer);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.content[0].text, /no pending question/i);
+    assert.equal(rpcBody(await owner.call("workflow_answer_question", answer)).answered, question.id);
+
+    const after = rpcBody(await observer.call("workflow_status", args));
+    assert.equal(after.status, "running");
+    assert.deepEqual(after.questions, []);
+    assert.equal(watch().pendingQuestions, 0);
+  } finally {
+    rpcBody(await owner.call("workflow_stop", args));
+  }
 });
 
 test("an unhandled rejection fails its own workflow while a sibling keeps running", async (t) => {
