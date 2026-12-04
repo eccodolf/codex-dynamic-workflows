@@ -112,6 +112,11 @@ It starts lazily, binds only to loopback, rejects foreign Host/Origin and write 
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
 after restarting the MCP server, request a new one.
 
+For an optional read-only MCP Apps card, set `CODEX_WF_MCP_APP=1` in this plugin's MCP server environment. Ask the host to call `workflow_inspect { run_id }` for a project run.
+If the host supplies no working directory, also pass the absolute `workspace` path. The card shows a point-in-time status and counts. Hosts that do not advertise the MCP Apps HTML capability receive a text summary. Use `workflow_view` for live updates, outputs, and artifacts.
+This option adds a tool and a static UI resource to the local stdio server. Inline rendering depends on the client build and its MCP Apps support.
+See [OpenAI's MCP UI guide](https://developers.openai.com/plugins/build/chatgpt-ui) and the [Codex App Server protocol](https://learn.chatgpt.com/docs/app-server).
+
 The compiler follows plain variable flow, awaited operations, futures, joins, branches,
 loop feedback and channel streams. Independent siblings are not linked by source order.
 Container mutation and opaque flow produce graph warnings rather than guessed edges;

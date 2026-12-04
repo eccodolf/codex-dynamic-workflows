@@ -233925,7 +233925,7 @@ function errLike(err) {
   }
   return new Error(stringify(err));
 }
-function realmContext(bridge) {
+function realmContext(bridge2) {
   let iterations = 0;
   let deadline;
   const checkLoop = () => {
@@ -233942,7 +233942,7 @@ function realmContext(bridge) {
     if (now > deadline)
       return `Workflow synchronous execution limit exceeded after ${WORKFLOW_SYNC_TIMEOUT_MS} ms in one loop slice`;
   };
-  const context = vm.createContext({ __wf: { ...bridge, checkLoop } }, {
+  const context = vm.createContext({ __wf: { ...bridge2, checkLoop } }, {
     codeGeneration: { strings: false, wasm: false }
   });
   vm.runInContext(REALM_BOOTSTRAP, context, { filename: "wf-bootstrap.js" });
@@ -234553,7 +234553,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
        */
       buildBridge() {
         const generation = this.execGeneration;
-        const bridge = {
+        const bridge2 = {
           phase: (name) => {
             this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
             if (this.phaseNames.size < 200)
@@ -234589,7 +234589,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           gitLog: (o) => this.inspect("git.log", [o?.limit], () => gitLog(this.meta.workspace, o?.limit)),
           gitChanged: (base) => this.cachedRead(`g|git|${base ?? ""}`, `git.changedFiles`, () => gitChangedFiles(this.meta.workspace, base), (result) => ({ k: "git", key: `g|git|${base ?? ""}`, base, result }))
         };
-        return Object.fromEntries(Object.entries(bridge).map(([name, call]) => [name, (...args) => {
+        return Object.fromEntries(Object.entries(bridge2).map(([name, call]) => [name, (...args) => {
           if (generation === this.execGeneration)
             return call(...args);
         }]));
@@ -239755,6 +239755,154 @@ data: ${snapshot}
 
 // dist/tools.js
 init_history();
+
+// dist/mcp-app.js
+init_util2();
+import { createHash as createHash4 } from "node:crypto";
+var MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
+var MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+var MCP_APP_RESOURCE = {
+  uri: "ui://codex-dynamic-workflows/run/v1.html",
+  name: "Workflow run summary",
+  mimeType: MCP_APP_MIME_TYPE
+};
+var MCP_APP_TOOL = {
+  name: "workflow_inspect",
+  description: "Read a compact run summary for the current project. Use workflow_view for the full local monitor. Uses no models and does not change the run.",
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: {
+    type: "object",
+    properties: {
+      run_id: { type: "string", description: "Workflow run id." },
+      workspace: { type: "string", description: "Absolute project directory if the caller root is unknown." }
+    },
+    required: ["run_id"],
+    additionalProperties: false
+  }
+};
+function inspectionResult(run) {
+  const snapshot = run.snapshot();
+  const monitor = snapshot.monitor;
+  const counts = (value) => Array.isArray(value) ? value.length : 0;
+  const summary = {
+    run_id: run.id,
+    name: truncate(run.meta.name, 160),
+    status: run.meta.status,
+    execution: snapshot.execution,
+    phases: counts(snapshot.phases),
+    questions: counts(snapshot.questions),
+    continuations: counts(snapshot.holes),
+    artifacts: counts(snapshot.artifacts),
+    agents: monitor.agents.length + monitor.agentsDiscarded
+  };
+  return {
+    text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
+    structuredContent: summary
+  };
+}
+var bridge = `(() => {
+  if (window.parent === window) return;
+  const version = "2026-01-26";
+  const statuses = {
+    awaiting_confirmation: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
+    running: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",
+    waiting_holes: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F",
+    completed: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D",
+    errored: "\u041E\u0448\u0438\u0431\u043A\u0430",
+    stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D",
+    superseded: "\u0415\u0441\u0442\u044C \u043D\u043E\u0432\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F",
+  };
+  const execution = {
+    local: "\u0412 \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0441\u0435\u0441\u0441\u0438\u0438",
+    other_session: "\u0412 \u0434\u0440\u0443\u0433\u043E\u0439 \u0441\u0435\u0441\u0441\u0438\u0438",
+    interrupted: "\u041F\u0440\u0435\u0440\u0432\u0430\u043D",
+    idle: "\u041D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0430",
+    unknown: "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E",
+  };
+  const set = (id, value) => { document.getElementById(id).textContent = String(value); };
+  let origin;
+  let previousHeight;
+  let observer;
+  const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, origin && origin !== "null" ? origin : "*");
+  const reportSize = () => {
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    if (height === previousHeight) return;
+    previousHeight = height;
+    send({ method: "ui/notifications/size-changed", params: { height } });
+  };
+  function receive(event) {
+    if (event.source !== window.parent || (origin !== undefined && event.origin !== origin)) return;
+    const message = event.data;
+    if (message?.jsonrpc !== "2.0") return;
+    if (origin === undefined) {
+      if (message.id !== 1 || message.result?.protocolVersion !== version) return;
+      origin = event.origin;
+      send({ method: "ui/notifications/initialized" });
+      if (typeof ResizeObserver === "function") {
+        observer = new ResizeObserver(reportSize);
+        observer.observe(document.body);
+      }
+      return;
+    }
+    if (message.method === "ui/resource-teardown" && message.id !== undefined) {
+      observer?.disconnect();
+      window.removeEventListener("message", receive);
+      send({ id: message.id, result: {} });
+    } else if (message.method === "ping" && message.id !== undefined) {
+      send({ id: message.id, result: {} });
+    } else if (message.method === "ui/notifications/tool-result") {
+      const result = message.params;
+      const summary = result?.structuredContent;
+      if (result?.isError || typeof summary?.run_id !== "string") {
+        document.getElementById("summary").hidden = true;
+        set("message", "\u0421\u0432\u0435\u0434\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B.");
+        return;
+      }
+      set("title", typeof summary.name === "string" ? summary.name : "\u0417\u0430\u043F\u0443\u0441\u043A workflow");
+      set("run-id", summary.run_id);
+      set("message", Object.hasOwn(statuses, summary.status) ? statuses[summary.status] : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D");
+      set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E");
+      for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
+        set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "\u2014");
+      }
+      document.getElementById("summary").hidden = false;
+    }
+  }
+  window.addEventListener("message", receive);
+  send({
+    id: 1, method: "ui/initialize",
+    params: {
+      protocolVersion: version,
+      appInfo: { name: "Workflow run summary", version: "1.0.0" },
+      appCapabilities: { availableDisplayModes: ["inline"] },
+    },
+  });
+})();`;
+var scriptHash = createHash4("sha256").update(bridge).digest("base64");
+var MCP_APP_CONTENT = {
+  ...MCP_APP_RESOURCE,
+  _meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } } },
+  text: `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>\u0421\u0432\u043E\u0434\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}
+body{margin:0;padding:16px;box-sizing:border-box;color:CanvasText;background:Canvas}
+h1{font-size:1.15rem;margin:0}p{margin:.5rem 0}code,h1{overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem;margin:.75rem 0}
+dt{font-weight:500}dd{margin:0;font-variant-numeric:tabular-nums}
+</style></head>
+<body><main><h1 id="title">\u0421\u0432\u043E\u0434\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</h1><p id="message" role="status">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0435\u2026</p>
+<div id="summary" hidden><p><code id="run-id"></code> \xB7 <span id="execution"></span></p>
+<dl><div><dt>\u0424\u0430\u0437\u044B</dt><dd id="phases"></dd></div><div><dt>\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u0430\u043C</dt><dd id="agents"></dd></div>
+<div><dt>\u0412\u043E\u043F\u0440\u043E\u0441\u044B</dt><dd id="questions"></dd></div><div><dt>\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F</dt><dd id="continuations"></dd></div>
+<div><dt>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</dt><dd id="artifacts"></dd></div></dl>
+<p>\u0414\u043B\u044F \u0436\u0438\u0432\u043E\u0433\u043E \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0430 \u0438 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u043E\u0432 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 <code>workflow_view</code> \u0432 Codex.</p></div></main>
+<script>${bridge}</script></body></html>`
+};
+
+// dist/tools.js
 init_util2();
 var confirmationKey = randomBytes3(32);
 var str = (description) => ({ type: "string", description });
@@ -240116,6 +240264,19 @@ async function callTool(ctx, name, args) {
       }
       case "workflow_status":
         return { text: json(engine.getRun(reqRunId(args)).snapshot()) };
+      case MCP_APP_TOOL.name: {
+        if (!ctx.mcpAppEnabled)
+          throw new Error("Workflow inspection is disabled. Use workflow_view.");
+        const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
+        if (caller && args.workspace !== void 0 && (typeof args.workspace !== "string" || !path15.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+          throw new Error("Workspace does not match the caller project.");
+        }
+        const workspace2 = caller ?? await selectWorkspace(ctx, args);
+        const run = engine.getRun(reqRunId(args));
+        if (projectKey(run.meta.workspace) !== projectKey(workspace2))
+          throw new Error("Workflow run not found in this project.");
+        return inspectionResult(run);
+      }
       case "workflow_view": {
         const runId = reqRunId(args);
         ctx.viewer ??= new WorkflowViewer(engine);
@@ -240647,7 +240808,7 @@ async function evalSnippet(ctx, args) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
   const logs = [];
-  const bridge = {
+  const bridge2 = {
     log: (...values) => logs.push(values.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ")),
     worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd) ? runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o) : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
     filesGlob: (pattern) => globFiles(workspace2, pattern),
@@ -240659,7 +240820,7 @@ async function evalSnippet(ctx, args) {
     gitDiff: (base) => gitDiff(workspace2, base),
     gitLog: (o) => gitLog(workspace2, o?.limit)
   };
-  const context = realmContext(bridge);
+  const context = realmContext(bridge2);
   const execJs = buildExecSource(code);
   const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
   main2.catch(() => void 0);
@@ -240746,12 +240907,14 @@ process.on("uncaughtException", (err) => {
 `);
 });
 async function serve() {
-  const server2 = new Server({ name: "codex-dynamic-workflows", version: version2 }, { capabilities: { tools: {} } });
+  const mcpAppEnabled = process.env.CODEX_WF_MCP_APP === "1";
+  const server2 = new Server({ name: "codex-dynamic-workflows", version: version2 }, { capabilities: { tools: {}, ...mcpAppEnabled ? { resources: {}, extensions: { [MCP_APP_EXTENSION]: {} } } : {} } });
   const ctx = {
     engine: new Engine(workspace, storageOptions(workspace, pluginRoot)),
     store: new Store(workspace),
     pluginRoot,
     explicitWorkspace: !!process.env.CODEX_WF_ROOT,
+    mcpAppEnabled,
     workspaceHint: async () => {
       if (!server2.getClientCapabilities()?.roots)
         return void 0;
@@ -240767,13 +240930,39 @@ async function serve() {
   server2.onclose = () => {
     void ctx.viewer?.close();
   };
-  server2.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  const clientSupportsApp = () => {
+    const app = server2.getClientCapabilities()?.extensions?.[MCP_APP_EXTENSION];
+    const mimeTypes = app && "mimeTypes" in app ? app.mimeTypes : void 0;
+    return Array.isArray(mimeTypes) && mimeTypes.includes(MCP_APP_MIME_TYPE);
+  };
+  if (mcpAppEnabled) {
+    server2.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: clientSupportsApp() ? [MCP_APP_RESOURCE] : [] }));
+    server2.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+      if (params.uri !== MCP_APP_RESOURCE.uri || !clientSupportsApp())
+        throw new McpError(ErrorCode.InvalidParams, "Resource not found.");
+      return { contents: [MCP_APP_CONTENT] };
+    });
+  }
+  server2.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (!mcpAppEnabled)
+      return { tools: TOOLS };
+    if (!clientSupportsApp())
+      return { tools: [...TOOLS, MCP_APP_TOOL] };
+    const visibility = ["model"];
+    const tools = TOOLS.map((tool) => ({ ...tool, _meta: { ui: { visibility } } }));
+    return { tools: [...tools, { ...MCP_APP_TOOL, _meta: { ui: {
+      visibility,
+      resourceUri: MCP_APP_RESOURCE.uri,
+      preferredModelDisplayMode: "inline"
+    } } }] };
+  });
   server2.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
     const result = await callTool(ctx, name, args ?? {});
     return {
       content: [{ type: "text", text: result.text }],
-      isError: result.isError === true
+      isError: result.isError === true,
+      ...result.structuredContent ? { structuredContent: result.structuredContent } : {}
     };
   });
   const transport = new StdioServerTransport();

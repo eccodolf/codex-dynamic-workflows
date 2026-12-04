@@ -5,13 +5,18 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
+  ErrorCode,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Engine } from "./engine.js";
 import { Store } from "./store.js";
 import { storageOptions } from "./storage.js";
 import { TOOLS, callTool, type ToolContext } from "./tools.js";
+import { MCP_APP_CONTENT, MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL } from "./mcp-app.js";
 
 declare const __WF_PACKAGE_VERSION__: string;
 const version = typeof __WF_PACKAGE_VERSION__ === "undefined" ? "development" : __WF_PACKAGE_VERSION__;
@@ -23,9 +28,10 @@ process.on("uncaughtException", (err) => {
 });
 
 async function serve(): Promise<void> {
+  const mcpAppEnabled = process.env.CODEX_WF_MCP_APP === "1";
   const server = new Server(
     { name: "codex-dynamic-workflows", version },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {}, ...(mcpAppEnabled ? { resources: {}, extensions: { [MCP_APP_EXTENSION]: {} } } : {}) } },
   );
 
   const ctx: ToolContext = {
@@ -33,6 +39,7 @@ async function serve(): Promise<void> {
     store: new Store(workspace),
     pluginRoot,
     explicitWorkspace: !!process.env.CODEX_WF_ROOT,
+    mcpAppEnabled,
     workspaceHint: async () => {
       if (!server.getClientCapabilities()?.roots) return undefined;
       try {
@@ -46,7 +53,27 @@ async function serve(): Promise<void> {
   };
   server.onclose = () => { void ctx.viewer?.close(); };
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  const clientSupportsApp = () => {
+    const app = server.getClientCapabilities()?.extensions?.[MCP_APP_EXTENSION];
+    const mimeTypes = app && "mimeTypes" in app ? app.mimeTypes : undefined;
+    return Array.isArray(mimeTypes) && mimeTypes.includes(MCP_APP_MIME_TYPE);
+  };
+  if (mcpAppEnabled) {
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: clientSupportsApp() ? [MCP_APP_RESOURCE] : [] }));
+    server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+      if (params.uri !== MCP_APP_RESOURCE.uri || !clientSupportsApp()) throw new McpError(ErrorCode.InvalidParams, "Resource not found.");
+      return { contents: [MCP_APP_CONTENT] };
+    });
+  }
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (!mcpAppEnabled) return { tools: TOOLS };
+    if (!clientSupportsApp()) return { tools: [...TOOLS, MCP_APP_TOOL] };
+    const visibility = ["model"];
+    const tools = TOOLS.map((tool) => ({ ...tool, _meta: { ui: { visibility } } }));
+    return { tools: [...tools, { ...MCP_APP_TOOL, _meta: { ui: {
+      visibility, resourceUri: MCP_APP_RESOURCE.uri, preferredModelDisplayMode: "inline",
+    } } }] };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name, arguments: args } = request.params;
@@ -54,6 +81,7 @@ async function serve(): Promise<void> {
     return {
       content: [{ type: "text", text: result.text }],
       isError: result.isError === true,
+      ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}),
     };
   });
 

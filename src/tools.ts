@@ -9,7 +9,8 @@ import { buildExecSource, spliceHoleFills } from "./transform.js";
 import * as world from "./world.js";
 import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
-import { listRunPage } from "./history.js";
+import { listRunPage, projectKey } from "./history.js";
+import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { clamp, sha256, truncate } from "./util.js";
 
 const confirmationKey = randomBytes(32);
@@ -320,10 +321,11 @@ export interface ToolContext {
   viewer?: WorkflowViewer;
   pluginRoot?: string;
   explicitWorkspace?: boolean;
+  mcpAppEnabled?: boolean;
   workspaceHint?: () => Promise<string | undefined>;
 }
 
-export async function callTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
+export async function callTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean; structuredContent?: Record<string, unknown> }> {
   const { engine, store } = ctx;
   try {
     if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name)) await callerWorkspace(ctx, args);
@@ -377,6 +379,18 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
       }
       case "workflow_status":
         return { text: json(engine.getRun(reqRunId(args)).snapshot()) };
+      case MCP_APP_TOOL.name: {
+        if (!ctx.mcpAppEnabled) throw new Error("Workflow inspection is disabled. Use workflow_view.");
+        const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
+        if (caller && args.workspace !== undefined && (typeof args.workspace !== "string" ||
+            !path.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
+          throw new Error("Workspace does not match the caller project.");
+        }
+        const workspace = caller ?? await selectWorkspace(ctx, args);
+        const run = engine.getRun(reqRunId(args));
+        if (projectKey(run.meta.workspace) !== projectKey(workspace)) throw new Error("Workflow run not found in this project.");
+        return inspectionResult(run);
+      }
       case "workflow_view": {
         const runId = reqRunId(args);
         ctx.viewer ??= new WorkflowViewer(engine);
