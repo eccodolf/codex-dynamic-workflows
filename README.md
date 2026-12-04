@@ -217,6 +217,31 @@ output unless you pass `--include-output`. Log pruning previews files by
 default. Repeat with the returned `--confirmation` to remove those logs while
 retaining journals, results and artifacts.
 
+### Publish selected results to a team folder
+
+Choose a new absolute destination under a mounted team share or volume. Run
+`publish` to preview the exact report and a manifest with each file's size and
+SHA-256. Repeat the same command with the returned `--confirmation` to publish.
+
+```bash
+node dist/index.js publish <run-id> --destination /mnt/team/review-42 --format markdown --include result --include reports --attachment summary:1
+```
+
+The default report contains the run ID, status and timing. Use repeatable
+`--include` flags to add the final result or reported items. The report redacts
+known local workspace and history paths, common credential fields and Bearer
+values. Review selected free text and attachment contents before sharing. An
+`--attachment` refers to an artifact ID published by the workflow. Use
+`ID:VERSION` to select a version or omit the version for the latest entry. A
+workspace-backed artifact copies the file bytes available at preview time.
+Changes to the selection, destination or content require a new confirmation.
+
+Team members can open `bundle/report.json` or `bundle/report.md` in the new
+folder and verify the corresponding files against `bundle/manifest.json`.
+The share's filesystem permissions govern access. Each publication uses a new
+folder. If the publisher is interrupted, consumers should use folders only
+after `bundle/manifest.json` appears.
+
 ### Runtime settings
 
 Set `CODEX_WF_MODE` to `explicit` (default), `off`, or `auto` before

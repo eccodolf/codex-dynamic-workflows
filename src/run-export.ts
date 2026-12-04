@@ -80,7 +80,15 @@ export function exportRun(run: WfRun, includeOutput: boolean) {
   };
 }
 
-export function exportMarkdown(report: ReturnType<typeof exportRun>): string {
+export function exportMarkdown(report: {
+  run: { id: string };
+  statistics?: unknown;
+  result?: unknown;
+  error?: unknown;
+  reports?: unknown;
+  artifacts?: unknown;
+  publicOutput?: unknown;
+}): string {
   const sections: [string, unknown][] = [
     ["Run", report.run], ["Statistics", report.statistics], ["Result", report.result], ["Error", report.error],
     ["Reports", report.reports], ["Artifacts", report.artifacts], ["Public output", report.publicOutput],
