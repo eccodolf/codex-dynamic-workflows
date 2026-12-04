@@ -3,12 +3,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import spawn from "cross-spawn";
 import type { ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
+import { CodexEventStream, type PublicCodexEvent } from "./codex-events.js";
 import { killProcessTree } from "./util.js";
 import { resolveCodexLaunch, prepareCodexRuntime, type CodexRuntime, type LaunchOptions } from "./launcher.js";
 export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 
 export interface AskRequest {
   runtime?: CodexRuntime;
+  /** Public available-event output, not necessarily token-level deltas. */
+  onEvent?: (event: PublicCodexEvent) => void;
   cwd: string;
   prompt: string;
   /** Persona frozen at agent creation. */
@@ -27,7 +31,7 @@ export interface AskResult {
   sessionId?: string;
   tokens?: number;
   cachedTokens?: number;
-  /** error events codex emitted (config problems etc.) — surfaced to the user, never fatal */
+  /** Advisory item errors/config warnings; top-level turn failures reject the ask. */
   warnings: string[];
 }
 
@@ -170,73 +174,131 @@ export async function codexAsk(
       outFile,
       "-",
     );
-    const child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
-    childOut?.(child, runtime);
-
-    let events = "";
-    let stderrText = "";
-    let settled = false;
-    const warnings: string[] = [];
-
-    const timer = setTimeout(() => {
-      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    const fail = (err: Error): void => {
-      if (settled) return;
-      settled = true;
-      killProcessTree(child);
-      cleanup();
-      clearTimeout(timer);
-      reject(err);
-    };
-    const done = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      let text = "";
-      try {
-        text = fs.readFileSync(outFile, "utf8");
-      } catch {
-        text = "";
-      }
-      cleanup();
-      const exitOk = text.trim().length > 0;
-      if (!exitOk) {
-        reject(new Error(`codex exec produced no final message (stderr: ${stderrText.slice(0, 500) || "none"})`));
-        return;
-      }
-      const usage = extractUsage(events);
-      resolve({
-        runtime,
-        text,
-        sessionId: extractSessionId(events),
-        tokens: usage?.tokens,
-        cachedTokens: usage?.cached,
-        warnings,
-      });
-    };
-    const cleanup = (): void => {
+    const removeOutput = (): void => {
       try {
         fs.rmSync(path.dirname(outFile), { recursive: true, force: true });
       } catch {
         // best effort
       }
     };
+    let child: ChildProcess;
+    try {
+      child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+    } catch (err) {
+      removeOutput();
+      reject(new Error(`codex exec failed to start: ${(err as Error).message}`));
+      return;
+    }
 
-    child.stdout?.on("data", (b: Buffer) => {
-      const chunk = b.toString("utf8");
-      events += chunk;
-      collectWarnings(chunk, warnings);
-    });
-    child.stderr?.on("data", (b: Buffer) => {
-      stderrText += b.toString("utf8");
-    });
+    let settled = false;
+    let stderrText = "";
+    let stderrEnded = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stderrDecoder = new StringDecoder("utf8");
+    const notify = (event: PublicCodexEvent): void => {
+      if (settled) return;
+      try {
+        const result: unknown = req.onEvent?.(event);
+        if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+          void Promise.resolve(result).catch(() => {});
+        }
+      } catch {
+        // Activity observers cannot interrupt model work.
+      }
+    };
+    const parser = new CodexEventStream(notify);
+    const onStdout = (chunk: Buffer | string): void => {
+      if (!settled) parser.write(chunk);
+    };
+    const onStdoutEnd = (): void => {
+      if (!settled) parser.end();
+    };
+    const stderr = (text: string): void => {
+      if (!text) return;
+      // Only a bounded diagnostic tail is retained; stdout lives solely in the parser.
+      stderrText = (stderrText + text).slice(-16 * 1024);
+      const bytes = Buffer.from(text, "utf8");
+      let start = 0;
+      while (start < bytes.length && !settled) {
+        let end = Math.min(start + 16 * 1024, bytes.length);
+        while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+        notify({ kind: "stderr", text: bytes.toString("utf8", start, end) });
+        start = end;
+      }
+    };
+    const onStderr = (chunk: Buffer | string): void => {
+      if (!settled) stderr(stderrDecoder.write(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk));
+    };
+    const endStderr = (): void => {
+      if (stderrEnded) return;
+      stderrEnded = true;
+      stderr(stderrDecoder.end());
+    };
+    const onStderrEnd = (): void => {
+      if (!settled) endStderr();
+    };
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      child.stdout?.off("data", onStdout);
+      child.stdout?.off("end", onStdoutEnd);
+      child.stderr?.off("data", onStderr);
+      child.stderr?.off("end", onStderrEnd);
+      removeOutput();
+    };
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      killProcessTree(child);
+      cleanup();
+      reject(err);
+    };
+    const done = (code: number | null, signal: NodeJS.Signals | null): void => {
+      if (settled) return;
+      // Stream `end` normally flushed these before `close`. Finalize metadata as a
+      // fallback, but never deliver activity after close or after timeout ownership ended.
+      settled = true;
+      parser.end();
+      endStderr();
+      const diagnostic = stderrText.slice(-500) || "none";
+      let problem = signal
+        ? `codex exec terminated by signal ${signal} (stderr: ${diagnostic})`
+        : code !== 0
+          ? `codex exec exited with code ${code ?? "unknown"} (stderr: ${diagnostic})`
+          : parser.failure ? `codex exec failed: ${parser.failure}` : undefined;
+      let text = "";
+      if (!problem) {
+        try { text = fs.readFileSync(outFile, "utf8"); } catch { /* No final message. */ }
+        if (!text.trim()) problem = `codex exec produced no final message (stderr: ${diagnostic})`;
+      }
+      cleanup();
+      if (problem) {
+        reject(new Error(problem));
+        return;
+      }
+      resolve({
+        runtime,
+        text,
+        sessionId: parser.sessionId,
+        tokens: parser.tokens,
+        cachedTokens: parser.cachedTokens,
+        warnings: parser.warnings,
+      });
+    };
+
+    child.stdout?.on("data", onStdout);
+    child.stdout?.on("end", onStdoutEnd);
+    child.stderr?.on("data", onStderr);
+    child.stderr?.on("end", onStderrEnd);
     child.on("error", (err) => fail(new Error(`codex exec failed to start: ${err.message}`)));
-    child.on("close", () => done());
+    child.once("close", done);
+    child.stdin?.on("error", (err) => fail(new Error(`codex exec input failed: ${err.message}`)));
+    timer = setTimeout(() => {
+      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
+    }, timeoutMs);
 
     try {
-      child.stdin?.end(buildPrompt(req), "utf8");
+      childOut?.(child, runtime);
+      if (!settled) child.stdin?.end(buildPrompt(req), "utf8");
     } catch (err) {
       fail(err as Error);
     }

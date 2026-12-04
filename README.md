@@ -107,7 +107,25 @@ the graph is a conservative analysis of the supported DSL, not a JavaScript proo
 Runtime effects carry lexical phase stamps so interleaved futures stay in their own
 phase. The existing `phasesTimeline` remains available alongside `phaseGraph`.
 
-Declare a streaming chart once, then publish real observations:
+Automatic agent telemetry does **not** require `artifact.chart` or tagged reports.
+Every ask gets queue/start/process/question/retry/terminal states in `snapshot.monitor`,
+including the observed PID, CLI version, requested model, lexical phase and time of the
+last public CLI event. A reloaded active record is `unknown`, not proof of a live process.
+Usage remains unknown until the CLI reports it. Quiet time is not fabricated progress.
+
+Public messages, commands/output, stderr, file-change summaries, tool names, plans and
+errors are streamed from `codex exec --json`; reasoning and unknown payloads are omitted.
+This is available-event streaming, not a promise of token-by-token output. Authenticated
+read-only `/api/output` pages use an ask filter and a numeric cursor; SSE snapshots carry
+only the cursor/compact metadata, not the console history. Output events do not wake the
+workflow controller on every chunk. The journal retains up to 2000 events / 2 MiB in
+memory and compacts the on-disk log at 4 MiB; individual text records are limited to
+16,384 characters (CLI event text: 16 KiB), and the last 500 ask cards are retained. Truncation and recording errors are
+explicit. Telemetry write failures do not fail agent work. Legacy journals provide saved
+final answers only, without invented live history or timestamps. New workflow outcomes
+are persisted so a completed run's final result remains visible after an engine restart.
+
+Declare a custom streaming chart when there is a measured metric to watch:
 
 ```ts
 await artifact.chart("latency", {

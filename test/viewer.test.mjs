@@ -76,6 +76,34 @@ test("snapshot access requires a token and rejects foreign origins, hosts, write
   assert.equal((await valid.json()).id, run.id);
 });
 
+test("agent output API is authenticated, read-only, cursor-paginated and never treats ask ids as paths", async () => {
+  link = await open();
+  assert.equal((await fetch(api("/api/output", { token: null }))).status, 401);
+  assert.equal((await fetch(api("/api/output", { token: "0".repeat(64) }))).status, 401);
+  const old = ctx.engine.createRun({ name: "saved-public-output", script: "return 1;" });
+  old.journal.append({ k: "ask", key: "saved-answer", agent: "historical", seq: 1, prompt: "task", result: "Saved public answer <script>not executable</script>" });
+  old.meta.status = "completed"; old.saveMeta(); old.journal.close(); ctx.engine.runs.delete(old.id);
+  const url = api("/api/output", { id: old.id });
+  const response = await fetch(url);
+  assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.events.length, 1); assert.equal(body.events[0].kind, "result"); assert.equal(body.events[0].historical, true);
+  assert.match(body.events[0].text, /Saved public answer/);
+  url.searchParams.set("after", String(body.nextCursor));
+  assert.equal((await (await fetch(url)).json()).events.length, 0);
+  for (const [key, value] of [["after", "-1"], ["after", "NaN"], ["after", "1.5"], ["limit", "0"], ["limit", "501"], ["ask", "../../journal"]]) {
+    const bad = api("/api/output", { id: old.id }); bad.searchParams.set(key, value);
+    assert.equal((await fetch(bad)).status, 400, key + "=" + value);
+  }
+  assert.equal((await fetch(api("/api/output"), { method: "POST" })).status, 405);
+  assert.equal((await fetch(api("/api/output"), { headers: { origin: "https://evil.invalid" } })).status, 403);
+  assert.equal((await fetch(api("/api/output", { id: "wf-missing-run" }))).status, 404);
+  const selected = api("/api/output", { id: old.id }); selected.searchParams.set("ask", body.events[0].askId);
+  assert.equal((await (await fetch(selected)).json()).events.length, 1);
+  selected.searchParams.set("ask", "ask-" + "0".repeat(24));
+  assert.equal((await (await fetch(selected)).json()).events.length, 0);
+});
+
 test("SSE carries live projections and detaches listeners when the browser disconnects", async () => {
   const chartRun = ctx.engine.createRun({ name: "streaming-view", script: `
 await artifact.chart("perf", { x: { field: "round" }, y: { field: "ms" } });

@@ -25,6 +25,7 @@ export type JournalEntry =
   | { k: "question"; id: string; agent: string; question: string; evidence?: string; key?: string }
   | { k: "question_answer"; id: string; answer: string }
   | { k: "runtime"; runtime: CodexRuntime }
+  | { k: "outcome"; result?: unknown; error?: unknown }
   | { k: "warning"; message: string }
   | { k: "status"; status: string; detail?: string };
 

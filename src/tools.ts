@@ -69,7 +69,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "workflow_view",
-    description: "Open the read-only local viewer for a run: returns a private loopback link with its phase dependency graph, live report dashboards and progress. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
+    description: "Open the read-only local viewer for a run: returns a private loopback link with automatic agent activity/public output, its phase dependency graph and optional report dashboards. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
     inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical).") }, required: ["run_id"], additionalProperties: false },
   },
   {

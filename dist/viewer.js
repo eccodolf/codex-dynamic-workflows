@@ -68,7 +68,7 @@ export class WorkflowViewer {
                 res.end(asset[1]);
                 return;
             }
-            if (url.pathname !== "/api/snapshot" && url.pathname !== "/events") {
+            if (!["/api/snapshot", "/api/output", "/events"].includes(url.pathname)) {
                 this.error(res, 404, "Not found.");
                 return;
             }
@@ -93,6 +93,17 @@ export class WorkflowViewer {
             if (url.pathname === "/api/snapshot") {
                 res.setHeader("Content-Type", "application/json; charset=utf-8");
                 res.end(JSON.stringify(run.snapshot()));
+            }
+            else if (url.pathname === "/api/output") {
+                const after = Number(url.searchParams.get("after") ?? 0);
+                const limit = Number(url.searchParams.get("limit") ?? 200);
+                const askId = url.searchParams.get("ask") ?? undefined;
+                if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500 || (askId !== undefined && !/^ask-[a-f0-9]{24}$/.test(askId))) {
+                    this.error(res, 400, "Invalid output cursor, limit or ask id.");
+                    return;
+                }
+                res.setHeader("Content-Type", "application/json; charset=utf-8");
+                res.end(JSON.stringify(run.agentOutput({ after, limit, askId })));
             }
             else {
                 if (this.clients.size >= 32) {
@@ -142,12 +153,14 @@ export class WorkflowViewer {
                 clearTimeout(scheduled);
                 clearInterval(heartbeat);
                 run.events.removeListener("change", change);
+                run.events.removeListener("activity", change);
                 this.clients.delete(client);
             },
         };
         this.clients.add(client);
         res.once("close", client.cleanup);
         run.events.on("change", change);
+        run.events.on("activity", change);
         send();
     }
     error(res, status, message) {

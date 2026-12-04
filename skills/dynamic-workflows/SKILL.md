@@ -91,9 +91,10 @@ Every `agent()` call is a new session; sharing means sharing the *variable*:
 items.map((i) => agent(`judge-${i.id}`).ask<Verdict>(`Judge ${i.id}`));
 
 // Calibrated: one session sees every item in sequence, so later verdicts stay consistent
-// with earlier ones. Asks queue FIFO — this serializes.
+// with earlier ones. Await each ask: concurrent calls on one handle are not FIFO.
 const judge = agent("judge", { system: "You rank consistently across a whole batch." });
-items.map((i) => judge.ask<Verdict>(`Judge ${i.id}`));
+const verdicts: Verdict[] = [];
+for (const i of items) verdicts.push(await judge.ask<Verdict>(`Judge ${i.id}`));
 ```
 
 Loops are bounded, with feedback carried forward:

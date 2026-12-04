@@ -7,6 +7,7 @@ import { buildExecSource, spliceHoleFills } from "./transform.js";
 import { Journal } from "./journal.js";
 import { analyzePhases } from "./graph.js";
 import { Dashboards, renderChart } from "./dashboards.js";
+import { ActivityStore, askActivityId } from "./activity.js";
 import { prepareCodexRuntime } from "./launcher.js";
 import * as world from "./world.js";
 import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
@@ -122,6 +123,7 @@ export class WfRun {
     importedCache = new Map();
     compile;
     runtimePromise;
+    activity;
     executing = false;
     settled = false;
     mainPending = false;
@@ -167,6 +169,7 @@ export class WfRun {
         this.meta = opts.meta;
         this.askPool = new Pool(opts.meta.maxConcurrency);
         this.journal = new Journal(opts.dir, this.readOnly);
+        this.activity = new ActivityStore(opts.dir, this.readOnly);
         if (opts.importedCache)
             this.importedCache = opts.importedCache;
         this.rebuildLiveView();
@@ -187,6 +190,8 @@ export class WfRun {
             throw new Error(`run ${this.id} is already executing`);
         this.executing = true;
         this.runtimePromise = undefined;
+        this.result = undefined;
+        this.error = undefined;
         this.stopped = false;
         this.settled = false;
         this.execGeneration++;
@@ -282,10 +287,12 @@ export class WfRun {
         // codex process can still resolve its ask after a stop, and the resumed execution
         // must re-dispatch it instead of replaying a late write
         this.execGeneration++;
+        this.activity.finishPending("stopped", `run ${status}`);
         this.killChildren();
         activeExecutions.delete(this);
         this.meta.status = status;
         this.saveMeta();
+        this.journal.append({ k: "outcome", result: this.result, error: this.error });
         this.journal.append({
             k: "status",
             status,
@@ -462,105 +469,91 @@ export class WfRun {
                 if (typeof prompt !== "string" || prompt.length === 0) {
                     return Promise.reject(new Error(`ask() needs a non-empty prompt`));
                 }
-                const key = `a|${agentName}|${++seq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", askModel(), typeName ?? ""]))}`;
+                const askSeq = ++seq;
+                const key = `a|${agentName}|${askSeq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", askModel(), typeName ?? ""]))}`;
+                const activityId = askActivityId(key);
                 const cached = this.lookup(key);
                 if (cached && cached.k === "ask") {
                     this.replayedAsks++;
                     if (cached.sessionId)
                         sessionId = cached.sessionId;
+                    this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
                     return Promise.resolve(cached.result);
                 }
                 this.attributeToPhase("asks", phase);
                 const generation = this.execGeneration;
-                return this.facadeOp(`ask ${agentName}#${seq}`, (resolve, reject) => {
+                this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined });
+                this.notify();
+                return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve, reject) => {
                     void this.askPool
                         .run(async () => {
                         try {
-                            // an unanswered escalation from a previous execution of this script
-                            // re-parks instead of re-dispatching: the subagent already asked once
+                            if (generation !== this.execGeneration || this.stopped)
+                                throw new Error("Run stopped before queued ask started.");
+                            // Re-park an unanswered escalation instead of paying for another dispatch.
                             const reopened = this.unansweredQuestionFor(key);
                             let first;
                             let escalated;
                             let text;
                             if (reopened) {
+                                this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
                                 const answer = await this.reparkQuestion(reopened);
                                 escalated = { question: reopened.question, evidence: reopened.evidence, answer };
                                 first = { text: answer };
                                 text = answer;
                             }
                             else {
-                                first = await this.dispatchAsk(agentName, prompt, typeName, { system: opts?.system, model: askModel() }, sessionId);
+                                first = await this.dispatchAsk(agentName, prompt, typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
                                 text = first.text;
+                                if (generation !== this.execGeneration) {
+                                    resolve(text);
+                                    return;
+                                }
                                 sessionId = first.sessionId ?? sessionId;
                                 const esc = parseEscalation(text);
                                 if (esc) {
+                                    this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
                                     escalated = { ...esc, answer: await this.parkQuestion(key, agentName, esc) };
                                     text = escalated.answer;
                                 }
                             }
+                            let result = text;
                             if (!escalated && typeName && this.compile?.typeText[typeName]) {
                                 let parsed = extractJson(text);
-                                if (parsed !== undefined && !matchesShape(parsed, this.compile.typeShape[typeName])) {
+                                if (parsed !== undefined && !matchesShape(parsed, this.compile.typeShape[typeName]))
                                     parsed = undefined;
-                                }
                                 if (parsed === undefined) {
-                                    const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, { system: opts?.system, model: askModel() }, sessionId);
+                                    this.activity.transition(activityId, "retrying", "retry: invalid typed response");
+                                    this.notify();
+                                    const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
                                     text = retry.text;
                                     sessionId = retry.sessionId ?? sessionId;
                                     parsed = extractJson(text);
                                 }
-                                if (parsed === undefined) {
-                                    reject(new Error(`subagent "${agentName}" (ask #${seq}) never produced JSON matching type ${typeName} (required fields: ${(this.compile.typeShape[typeName]?.required ?? []).join(", ") || "—"}); last reply: ${truncate(text, 800)}`));
-                                    return;
-                                }
-                                if (generation !== this.execGeneration) {
-                                    resolve(parsed);
-                                    return;
-                                }
-                                this.journal.append({
-                                    k: "ask",
-                                    key,
-                                    phase,
-                                    agent: agentName,
-                                    seq,
-                                    prompt,
-                                    typeName,
-                                    model: askModel() || undefined,
-                                    result: parsed,
-                                    sessionId,
-                                    tokens: first.tokens,
-                                    cachedTokens: first.cachedTokens,
-                                    escalated,
-                                });
-                                this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
-                                this.enforceBudget();
-                                resolve(parsed);
-                                return;
+                                if (parsed === undefined)
+                                    throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName} (required fields: ${(this.compile.typeShape[typeName]?.required ?? []).join(", ") || "—"}); last reply: ${truncate(text, 800)}`);
+                                result = parsed;
                             }
                             if (generation !== this.execGeneration) {
-                                resolve(text);
+                                resolve(result);
                                 return;
                             }
                             this.journal.append({
-                                k: "ask",
-                                key,
-                                phase,
-                                agent: agentName,
-                                seq,
-                                prompt,
-                                typeName,
-                                model: askModel() || undefined,
-                                result: text,
-                                sessionId,
-                                tokens: first.tokens,
-                                cachedTokens: first.cachedTokens,
-                                escalated,
+                                k: "ask", key, phase, agent: agentName, seq: askSeq, prompt, typeName,
+                                model: askModel() || undefined, result, sessionId,
+                                tokens: first.tokens, cachedTokens: first.cachedTokens, escalated,
                             });
-                            this.live(`ask ${agentName}#${seq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
+                            this.activity.complete(activityId, result);
+                            this.notify();
+                            this.live(`ask ${agentName}#${askSeq} settled${first.tokens ? ` (${first.tokens} tokens${first.cachedTokens ? `, ${first.cachedTokens} cached` : ""})` : ""}`);
                             this.enforceBudget();
-                            resolve(text);
+                            resolve(result);
                         }
                         catch (err) {
+                            if (generation === this.execGeneration) {
+                                this.activity.transition(activityId, this.stopped ? "stopped" : "errored", "ask failed", { error: truncate(errLike(err).message, 1000) });
+                                this.notify();
+                            }
                             reject(errLike(err));
                         }
                     })
@@ -569,15 +562,18 @@ export class WfRun {
             },
         };
     }
-    async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
-        // callers pass the already-resolved per-agent id in opts.model; the run default applies below
+    async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId) {
         const generation = this.execGeneration;
+        const current = () => this.executing && !this.stopped && generation === this.execGeneration;
+        this.activity.transition(activityId, "starting", "checking Codex launcher");
+        this.notify();
         const runtime = await this.prepareRuntime();
-        if (!this.executing || this.stopped || generation !== this.execGeneration)
+        if (!current())
             throw new Error("Run stopped before Codex launch.");
         const attempt = async () => {
-            if (!this.executing || this.stopped || generation !== this.execGeneration)
+            if (!current())
                 throw new Error("Run stopped before Codex launch.");
+            const attemptId = this.activity.beginAttempt(activityId, runtime.version);
             const res = await codexAsk({
                 runtime,
                 cwd: this.meta.workspace,
@@ -587,21 +583,49 @@ export class WfRun {
                 sandbox: this.meta.sandbox,
                 typeText: typeName ? this.compile?.typeText[typeName] : undefined,
                 resumeSessionId: sessionId,
+                onEvent: (event) => {
+                    if (!current())
+                        return;
+                    this.activity.observe(activityId, attemptId, event);
+                    if (event.kind === "warning")
+                        this.recordWarning(event.text);
+                    this.events.emit("activity");
+                },
             }, (child) => {
+                if (!current()) {
+                    killProcessTree(child);
+                    return;
+                }
                 this.children.add(child);
-                child.on("close", () => this.children.delete(child));
+                child.once("spawn", () => {
+                    if (!current()) {
+                        killProcessTree(child);
+                        return;
+                    }
+                    this.activity.transition(activityId, "running", "Codex process started", { pid: child.pid, cliVersion: runtime.version });
+                    this.notify();
+                });
+                child.once("close", () => {
+                    this.children.delete(child);
+                    if (current()) {
+                        this.activity.processExited(activityId, attemptId);
+                        this.notify();
+                    }
+                });
             });
-            for (const w of res.warnings)
-                this.recordWarning(w);
+            if (current())
+                for (const w of res.warnings)
+                    this.recordWarning(w);
             return res;
         };
         try {
             return await attempt();
         }
         catch (err) {
-            // a stalled turn gets exactly one retry before the run hears about it
-            if (isAskTimeout(err)) {
+            if (isAskTimeout(err) && current()) {
                 this.live(`ask ${agent} stalled; retrying once`);
+                this.activity.transition(activityId, "retrying", "retry: Codex turn timed out", { pid: undefined });
+                this.notify();
                 return await attempt();
             }
             throw err;
@@ -994,6 +1018,7 @@ export class WfRun {
         this.reports = [];
         this.artifacts = [];
         const filled = new Set();
+        const legacyActivity = this.activity.snapshot(false).agents.length === 0;
         for (const [index, e] of this.journal.all().entries()) {
             if (e.k === "hole_filled") {
                 filled.add(e.id);
@@ -1001,6 +1026,10 @@ export class WfRun {
             }
             else if (e.k === "hole_open" && !filled.has(e.id)) {
                 this.holesPending.set(e.id, { id: e.id, name: e.name, prompt: e.prompt });
+            }
+            else if (e.k === "outcome") {
+                this.result = e.result;
+                this.error = e.error;
             }
             else if (e.k === "log") {
                 this.logTail.push(e.line);
@@ -1027,6 +1056,8 @@ export class WfRun {
             else if ((e.k === "ask" || e.k === "run") && e.phase) {
                 this.attributeToPhase(e.k === "ask" ? "asks" : "worldRuns", e.phase);
             }
+            if (e.k === "ask" && legacyActivity)
+                this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
         }
     }
     graphSnapshot() {
@@ -1077,6 +1108,7 @@ export class WfRun {
             phases: [...this.phaseNames],
             phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
             agents: [...agents.values()],
+            monitor: this.activity.snapshot(this.executing && !this.settled),
             replayedAsks: this.replayedAsks,
             holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
             questions: [...this.questionsPending.values()].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1000) : undefined })),
@@ -1094,6 +1126,9 @@ export class WfRun {
             supersedes: this.meta.supersedes,
             supersededBy: this.meta.supersededBy,
         };
+    }
+    agentOutput(options = {}) {
+        return this.activity.output(options);
     }
     async waitChange(timeoutMs) {
         const events = this.events;

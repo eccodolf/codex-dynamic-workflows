@@ -1,0 +1,196 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { Engine } from "../dist/engine.js";
+import { WorkflowViewer } from "../dist/viewer.js";
+import { askActivityId } from "../dist/activity.js";
+import { waitFor } from "./helpers.mjs";
+
+const STUB = String.raw`
+import * as fs from "node:fs";
+const args=process.argv.slice(2);
+if(args.includes("--version")){console.log("codex-cli 0.173.0");}else{
+const prompt=fs.readFileSync(0,"utf8"),out=args[args.indexOf("-o")+1];
+const emit=(event)=>process.stdout.write(JSON.stringify(event)+"\n");
+const sleep=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+emit({type:"thread.started",thread_id:"monitor-session"});emit({type:"turn.started"});
+emit({type:"item.completed",item:{id:"hidden",type:"reasoning",text:"PRIVATE_REASONING_MUST_NOT_LEAK"}});
+emit({type:"item.completed",item:{id:"msg",type:"agent_message",text:"Public progress before completion"}});
+emit({type:"item.started",item:{id:"cmd",type:"command_execution",command:"node --version",status:"in_progress"}});
+emit({type:"item.updated",item:{id:"cmd",type:"command_execution",command:"node --version",aggregated_output:"public command output\n",status:"in_progress"}});
+process.stderr.write("public diagnostic\n");
+if(prompt.includes("FLOOD"))for(let i=0;i<2200;i++)emit({type:"item.completed",item:{id:"m"+i,type:"agent_message",text:"public line "+i+" "+"x".repeat(2000)}});
+else if(prompt.includes("CHATTER")){for(let i=0;i<6;i++){await sleep(100);emit({type:"item.completed",item:{id:"progress-"+i,type:"agent_message",text:"streamed public update "+i}});}await sleep(600);}
+else await sleep(prompt.includes("SLOW")?900:450);
+emit({type:"item.completed",item:{id:"cmd",type:"command_execution",command:"node --version",aggregated_output:"public command output\n",status:"completed",exit_code:0}});
+let reply="monitor final result";
+if(prompt.includes("ESCALATE"))reply=JSON.stringify({escalate:true,question:"Choose a threshold?"});
+else if(prompt.includes("Reply with ONLY valid JSON"))reply=prompt.includes("BADJSON")&&!prompt.includes("Reply again")?"not JSON":JSON.stringify({approved:true});
+emit({type:"turn.completed",usage:{input_tokens:40,cached_input_tokens:10,output_tokens:2}});
+fs.writeFileSync(out,reply);
+if(prompt.includes("FAIL_EXIT"))process.exitCode=2;
+}
+`;
+
+function fixture(t) {
+  const ws=fs.mkdtempSync(path.join(os.tmpdir(),"wf-monitor-"));
+  const file=path.join(ws,"fixture.mjs");fs.writeFileSync(file,STUB);
+  const old=process.env.CODEX_BIN;process.env.CODEX_BIN=file;
+  const engine=new Engine(ws);
+  t.after(async()=>{
+    for(const run of engine.runs.values())if(!run.readOnly)run.stop("test cleanup");
+    if(old===undefined)delete process.env.CODEX_BIN;else process.env.CODEX_BIN=old;
+    await new Promise(resolve=>setTimeout(resolve,100));
+    fs.rmSync(ws,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  });
+  return {ws,engine};
+}
+function prepared(engine,script,extra={}){
+  const run=engine.createRun({name:"monitor",script,...extra});
+  assert.ok(run.snapshot().monitor,"every run needs an automatic monitor without declaring charts");
+  return run;
+}
+const entries=(run)=>run.snapshot().monitor.agents;
+
+test("monitor shows queued asks, observed processes and real output before the final response",async(t)=>{
+  const {engine}=fixture(t);
+  const run=prepared(engine,`const a=future(async()=>{phase("First");return await agent("one").ask("LIVE SLOW");});const b=future(async()=>{phase("Second");return await agent("two").ask("LIVE SLOW");});return await Promise.all([a,b]);`,{maxConcurrency:1});
+  const done=run.startExecution();
+  await waitFor(()=>entries(run).some(item=>item.state==="running")&&entries(run).some(item=>item.state==="queued"));
+  const one=entries(run).find(item=>item.agent==="one"),two=entries(run).find(item=>item.agent==="two");
+  assert.equal(one.phase,"First");assert.equal(two.phase,"Second");
+  assert.ok(one.pid>0);assert.equal(one.cliVersion,"0.173.0");assert.equal(one.tokens,undefined);
+  await waitFor(()=>run.agentOutput().events.some(event=>event.text.includes("Public progress before completion")));
+  assert.equal(run.journal.all().some(entry=>entry.k==="ask"),false,"output must arrive before the settled journal ask");
+  assert.ok(one.startedAt);assert.ok(entries(run)[0].lastEventAt);
+  assert.equal(run.snapshot().dashboards.length,0);
+  assert.equal(run.snapshot().monitor.owned,true);
+  await done;
+  assert.equal(run.meta.status,"completed");assert.ok(entries(run).every(item=>item.state==="completed"));
+  assert.ok(entries(run).every(item=>item.tokens===42&&item.cachedTokens===10));
+  const output=run.agentOutput({askId:one.id,limit:500});
+  assert.ok(output.events.every(event=>event.askId===one.id));
+  for(const kind of ["message","command","stdout","stderr","result"])assert.ok(output.events.some(event=>event.kind===kind),kind);
+  assert.ok(!JSON.stringify(output).includes("PRIVATE_REASONING_MUST_NOT_LEAK"));
+  assert.ok(!JSON.stringify(run.snapshot()).includes("Public progress before completion"),"snapshots stay compact; output has its own endpoint");
+});
+
+test("CLI output updates the viewer without waking the workflow controller for every output event",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'return await agent("chatty").ask("CHATTER");');
+  const done=run.startExecution();
+  await waitFor(()=>run.agentOutput().events.some(event=>event.kind==="message"));
+  let controlChanges=0,activityChanges=0;
+  const control=()=>{controlChanges++;},activity=()=>{activityChanges++;};
+  run.events.on("change",control);run.events.on("activity",activity);
+  await waitFor(()=>run.agentOutput().events.some(event=>event.text.includes("streamed public update 1")));
+  run.events.off("change",control);run.events.off("activity",activity);
+  assert.equal(controlChanges,0,"streaming output must not flood workflow_wait snapshots");
+  assert.ok(activityChanges>0,"the viewer needs separate live output notifications");
+  await done;
+});
+
+test("viewer SSE advertises live output cursors without embedding the console history",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'return await agent("stream").ask("CHATTER");');
+  const viewer=new WorkflowViewer(engine),link=new URL(await viewer.open(run.id));
+  t.after(()=>viewer.close());
+  const query=link.hash.slice(1),controller=new AbortController();
+  const response=await fetch(new URL("/events?"+query,link),{signal:controller.signal});
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffered="";
+  const next=async()=>{for(;;){const end=buffered.indexOf("\n\n");if(end>=0){const frame=buffered.slice(0,end);buffered=buffered.slice(end+2);const data=frame.split("\n").find(line=>line.startsWith("data: "));if(data)return JSON.parse(data.slice(6));}else{const part=await reader.read();assert.equal(part.done,false);buffered+=decoder.decode(part.value,{stream:true});}}};
+  assert.equal((await next()).monitor.agents.length,0);
+  const done=run.startExecution();
+  try{
+    const record=await waitFor(()=>run.agentOutput().events.find(event=>event.text.includes("streamed public update 1")));
+    let snapshot;do{snapshot=await next();}while(snapshot.monitor.outputCursor<record.id);
+    assert.equal(snapshot.status,"running");assert.ok(!JSON.stringify(snapshot).includes("streamed public update"));
+    const output=await (await fetch(new URL("/api/output?"+query,link))).json();
+    assert.ok(output.events.some(event=>event.text.includes("streamed public update 1")));
+  }finally{controller.abort();await reader.cancel().catch(()=>undefined);}
+  await waitFor(()=>run.events.listenerCount("change")===0&&run.events.listenerCount("activity")===0);
+  await done;
+});
+
+test("historical activity and output survive reload, while another process's active record is unconfirmed",async(t)=>{
+  const {engine,ws}=fixture(t),run=prepared(engine,'return await agent("worker").ask("LIVE SLOW");');
+  const done=run.startExecution();
+  await waitFor(()=>entries(run)[0]?.state==="running"&&run.agentOutput().events.some(event=>event.kind==="message"));
+  const observer=new Engine(ws).getRun(run.id).snapshot().monitor;
+  assert.equal(observer.owned,false);assert.equal(observer.agents[0].state,"unknown");
+  assert.equal(observer.agents[0].lastKnownState,"running");
+  await done;
+  const restored=new Engine(ws).getRun(run.id);
+  assert.equal(restored.snapshot().monitor.agents[0].state,"completed");
+  assert.equal(restored.snapshot().result,"monitor final result");
+  assert.ok(restored.agentOutput().events.some(event=>event.kind==="result"&&event.text.includes("monitor final result")));
+});
+
+test("escalations are waiting for an answer, not pretending that a Codex process is still running",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'return await agent("questioner").ask("ESCALATE");');
+  const done=run.startExecution();
+  await waitFor(()=>run.questionsPending.size===1);
+  assert.equal(entries(run)[0].state,"waiting_question");assert.equal(entries(run)[0].pid,undefined);
+  run.answerQuestion([...run.questionsPending.keys()][0],"94");
+  await done;assert.equal(entries(run)[0].state,"completed");assert.equal(run.snapshot().result,"94");
+});
+
+test("a corrective turn belongs to the same ask and records its real attempts",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'interface Verdict { approved:boolean } return await agent("judge").ask<Verdict>("BADJSON");');
+  await run.startExecution();
+  assert.equal(run.meta.status,"completed",JSON.stringify(run.snapshot().error));
+  assert.equal(entries(run).length,1);assert.equal(entries(run)[0].attempt,2);
+  const output=run.agentOutput({limit:500});
+  assert.ok(output.events.some(event=>event.attempt===1));assert.ok(output.events.some(event=>event.attempt===2));
+  assert.ok(output.events.some(event=>event.kind==="lifecycle"&&/retry/i.test(event.text)));
+});
+
+test("concurrent asks on one handle keep their captured sequence and stopped work cannot overwrite a resumed attempt",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'const a=agent("shared");return await Promise.all([a.ask("LIVE SLOW"),a.ask("LIVE")]);');
+  await run.startExecution();
+  assert.deepEqual(run.journal.all().filter(entry=>entry.k==="ask").map(entry=>entry.seq).sort(),[1,2]);
+  assert.deepEqual(entries(run).map(item=>item.seq).sort(),[1,2]);
+  const stopping=prepared(engine,'return await agent("slow").ask("LIVE SLOW");');
+  const abandoned=stopping.startExecution();await waitFor(()=>entries(stopping)[0]?.state==="running");
+  stopping.stop("user");await abandoned;
+  assert.equal(entries(stopping)[0].state,"stopped");
+  stopping.resume();await waitFor(()=>stopping.meta.status==="completed");
+  assert.equal(entries(stopping)[0].state,"completed");assert.ok(entries(stopping)[0].attempt>=2);
+});
+
+test("monitor persistence errors do not fail work, and a failed CLI exit is visible as an error",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'return await agent("writer").ask("LIVE");');
+  fs.mkdirSync(path.join(run.dir,"activity.json"));fs.mkdirSync(path.join(run.dir,"agent-output.jsonl"));
+  await run.startExecution();assert.equal(run.meta.status,"completed",JSON.stringify(run.snapshot().error));
+  assert.ok(run.snapshot().monitor.storageError);
+  const bad=prepared(engine,'return await agent("broken").ask("FAIL_EXIT");');
+  await bad.startExecution();assert.equal(bad.meta.status,"errored");assert.equal(entries(bad)[0].state,"errored");
+  assert.match(entries(bad)[0].error,/exit|code|failed/i);
+});
+
+test("reloading a bounded modern monitor does not replace retained live history with legacy saved answers",(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,"return 1;"),cards=[];
+  for(let i=0;i<501;i++){
+    const key="completed-key-"+i;
+    run.journal.append({k:"ask",key,agent:"worker-"+i,seq:1,prompt:"task",result:"answer"});
+    if(i>0)cards.push({id:askActivityId(key),agent:"worker-"+i,seq:1,state:"completed",attempt:1,history:"live"});
+  }
+  fs.writeFileSync(path.join(run.dir,"activity.json"),JSON.stringify({version:1,cursor:0,agents:cards,agentsDiscarded:1}));
+  run.journal.close();engine.runs.delete(run.id);
+  const restored=engine.getRun(run.id).snapshot().monitor;
+  assert.equal(restored.agents.length,500);
+  assert.ok(restored.agents.every(item=>item.history==="live"));
+  assert.equal(restored.agentsDiscarded,1);
+});
+
+test("output history is bounded, cursor-paginated and honestly marks discarded history",async(t)=>{
+  const {engine}=fixture(t),run=prepared(engine,'return await agent("verbose").ask("FLOOD");');
+  await run.startExecution();assert.equal(run.meta.status,"completed");
+  const first=run.agentOutput({limit:2});assert.equal(first.events.length,2);assert.equal(first.truncated,true);assert.equal(first.hasMore,true);
+  const next=run.agentOutput({after:first.nextCursor,limit:2});
+  assert.ok(next.events.every(event=>event.id>first.nextCursor));
+  assert.ok(fs.statSync(path.join(run.dir,"agent-output.jsonl")).size<=4*1024*1024);
+  assert.ok(run.snapshot().monitor.retainedFrom>1);
+  const reloaded=new Engine(run.meta.workspace).getRun(run.id).agentOutput({limit:500});
+  assert.equal(reloaded.truncated,true);assert.ok(reloaded.events.length<=500);
+});

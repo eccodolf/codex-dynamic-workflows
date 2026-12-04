@@ -58,7 +58,7 @@ export class WorkflowViewer {
       };
       const asset = Object.hasOwn(assets, url.pathname) ? assets[url.pathname] : undefined;
       if (asset) { res.setHeader("Content-Type", asset[0]); res.end(asset[1]); return; }
-      if (url.pathname !== "/api/snapshot" && url.pathname !== "/events") { this.error(res, 404, "Not found."); return; }
+      if (!["/api/snapshot", "/api/output", "/events"].includes(url.pathname)) { this.error(res, 404, "Not found."); return; }
       const supplied = url.searchParams.get("token") ?? req.headers.authorization?.replace(/^Bearer /, "") ?? "";
       if (!/^[a-f0-9]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(this.token))) {
         this.error(res, 401, "Open the private link returned by workflow_view."); return;
@@ -70,6 +70,15 @@ export class WorkflowViewer {
       if (url.pathname === "/api/snapshot") {
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(JSON.stringify(run.snapshot()));
+      } else if (url.pathname === "/api/output") {
+        const after = Number(url.searchParams.get("after") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 200);
+        const askId = url.searchParams.get("ask") ?? undefined;
+        if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500 || (askId !== undefined && !/^ask-[a-f0-9]{24}$/.test(askId))) {
+          this.error(res, 400, "Invalid output cursor, limit or ask id."); return;
+        }
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify(run.agentOutput({ after, limit, askId })));
       } else {
         if (this.clients.size >= 32) { this.error(res, 429, "Too many open viewers."); return; }
         this.stream(run, res);
@@ -103,12 +112,14 @@ export class WorkflowViewer {
       cleanup: () => {
         clearTimeout(scheduled); clearInterval(heartbeat);
         run.events.removeListener("change", change);
+        run.events.removeListener("activity", change);
         this.clients.delete(client);
       },
     };
     this.clients.add(client);
     res.once("close", client.cleanup);
     run.events.on("change", change);
+    run.events.on("activity", change);
     send();
   }
 
