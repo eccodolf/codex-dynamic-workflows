@@ -44,6 +44,7 @@ test("the tool surface is complete", () => {
     "workflow_eval_snippet",
     "workflow_save",
     "workflow_list_saved",
+    "workflow_list_models",
     "workflow_list_runs",
   ]);
 });

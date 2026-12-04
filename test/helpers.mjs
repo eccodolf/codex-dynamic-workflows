@@ -19,7 +19,8 @@ const outFile = oIdx >= 0 ? args[oIdx + 1] : null;
 let stdin = "";
 try { stdin = fs.readFileSync(0, "utf8"); } catch {}
 const logFile = process.env.WF_STUB_LOG;
-if (logFile) fs.appendFileSync(logFile, JSON.stringify({ resumed: args.includes("resume"), args, cwd: process.cwd(), prompt: stdin.slice(-300) }) + "\n");
+const mIdx = args.indexOf("-m");
+if (logFile) fs.appendFileSync(logFile, JSON.stringify({ resumed: args.includes("resume"), model: mIdx >= 0 ? args[mIdx + 1] : null, args, cwd: process.cwd(), prompt: stdin.slice(-300) }) + "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sid = "s-" + Math.random().toString(36).slice(2, 10);
 process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: sid }) + "\n");

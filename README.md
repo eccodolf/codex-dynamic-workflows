@@ -46,6 +46,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Hardened sandbox** | the script runs in a sealed vm realm: the facade is realm-native, every value crossing back is cloned, and no host promise, error or object reference is reachable from script code (the `.constructor.constructor` chain is cut and guarded by tests) |
 | **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
 | **Cost visibility & caps** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts; `max_tokens` caps a run's total spend — over budget it stops as `budget_exceeded`, and an amend with a higher cap continues from the journal |
+| **Model routing** | one typed table per script: `agent(n, { model: model(kind, ROUTES) })` — the key must exist in the table (compile error otherwise), ids are cross-checked against codex's own local model registry (read for free from `~/.codex/models_cache.json` via `workflow_list_models`), and each ask journals which model actually ran |
 
 ## Install
 
@@ -91,7 +92,7 @@ override per run via `workflow_create`'s `sandbox` field.
 `workflow_create` · `workflow_start` · `workflow_status` · `workflow_wait` ·
 `workflow_stop` · `workflow_resume` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
-`workflow_list_saved` · `workflow_list_runs`
+`workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 
 The authoring contract Codex reads lives in [`skills/dynamic-workflows/SKILL.md`](skills/dynamic-workflows/SKILL.md).
 

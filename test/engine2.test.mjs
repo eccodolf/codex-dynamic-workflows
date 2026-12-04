@@ -317,6 +317,63 @@ return "fine";
   assert.equal(run.snapshot().budget, undefined);
 });
 
+test("model routing: the table decides which codex -m each subagent runs on", async () => {
+  const run = await runScript(`
+const ROUTES = { judge: "m-judge", scout: "m-scout" } as const;
+interface Routed { kind: "judge" | "scout" }
+const r1 = await agent("judy", { model: model("judge", ROUTES) }).ask("route judge");
+const r2 = await agent("scouty", { model: model("scout", ROUTES) }).ask("route scout");
+const r3 = await agent("plain").ask("no explicit model");
+return [r1, r2, r3].length;
+`, { name: "routing" });
+  assert.equal(run.meta.status, "completed");
+  const calls = readStubCalls(ws).filter((c) => /route (judge|scout)|no explicit model/.test(c.prompt));
+  assert.equal(calls.find((c) => c.prompt.includes("route judge")).model, "m-judge");
+  assert.equal(calls.find((c) => c.prompt.includes("route scout")).model, "m-scout");
+  assert.equal(calls.find((c) => c.prompt.includes("no explicit model")).model, null);
+  // journal and per-agent breakdown record the model that actually ran
+  const journal = run.journal.all().filter((e) => e.k === "ask");
+  assert.deepEqual(journal.map((e) => e.model), ["m-judge", "m-scout", undefined]);
+  const agents = Object.fromEntries(run.snapshot().agents.map((a) => [a.name, a.model]));
+  assert.deepEqual(agents, { judy: "m-judge", scouty: "m-scout", plain: undefined });
+});
+
+test("the run-level model applies where an agent declares none; amending a table value re-routes", async () => {
+  const engine2 = new Engine(ws);
+  const run = await (async () => {
+    const r = engine2.createRun({
+      name: "routed-default",
+      model: "m-run-default",
+      script: `
+const ROUTES = { judge: "m-a" } as const;
+await agent("one", { model: model("judge", ROUTES) }).ask("first routed");
+await agent("two").ask("inherits run default");
+return "done";
+`,
+    });
+    await r.startExecution();
+    await waitFor(() => ["completed", "errored"].includes(r.meta.status));
+    return r;
+  })();
+  assert.equal(run.meta.status, "completed");
+  const models = readStubCalls(ws).filter((c) => /first routed|inherits run default/.test(c.prompt)).map((c) => c.model);
+  assert.deepEqual(models, ["m-a", "m-run-default"]);
+  // amend the table value: the routed agent's cache key changes (model is part of it) and re-dispatches on the new model
+  const revised = engine2.amendRun(run, {
+    script: `
+const ROUTES = { judge: "m-b" } as const;
+await agent("one", { model: model("judge", ROUTES) }).ask("first routed");
+await agent("two").ask("inherits run default");
+return "done";
+`,
+  });
+  await waitFor(() => ["completed", "errored"].includes(revised.meta.status));
+  assert.equal(revised.meta.status, "completed");
+  const after = readStubCalls(ws).filter((c) => /first routed/.test(c.prompt)).map((c) => c.model);
+  assert.deepEqual(after, ["m-a", "m-b"]); // re-routed, while the default agent replayed free
+  assert.ok(revised.snapshot().replayedAsks >= 1);
+});
+
 test("codex event-stream warnings are recorded and surface in the snapshot", async () => {
   const run = await runScript(`
 const v = await agent("warned").ask("CONFIGWARN probe");

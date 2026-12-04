@@ -104,6 +104,25 @@ Reuse the same subagents across rounds — an asked-again subagent keeps its con
 round five is cheap. Fresh eyes still matter: put the final draft in front of a reviewer
 that has never seen an earlier round.
 
+**Model routing lives in one table.** When different subagents deserve different models,
+route them through a single table — never scatter ids across asks:
+
+```ts
+const ROUTES = { judge: "gpt-5.4-mini", builder: "gpt-5.5" } as const;
+interface Kind { kind: keyof typeof ROUTES }
+// a one-turn judge or scout fits the mini tier; the heavy builder gets the flagship
+const verdict = await agent(`judge-${i}`, { model: model(kind, ROUTES) }).ask<Verdict>(`Judge ${i}`);
+```
+
+- Check `workflow_list_models` first: it reads codex's own local model registry for free
+  and marks the config default — those slugs are exactly what `model()` and `-m` accept.
+  At the time of writing, `gpt-5.4-mini` is the documented fit for subagent workloads
+  and heavier work goes on the flagship tier.
+- Use only models the user named, or the registry default; never invent slugs — a typo
+  that clears the compiler still fails on its first ask with codex's own error.
+- `workflow_create` cross-checks the script's routed ids against the registry and lists
+  unknown ones in the summary before anything runs.
+
 ## 4. Pipelines: join only where the next step needs every item
 
 `Promise.all` is a barrier. Chain stages per item inside one fan-out and join once:

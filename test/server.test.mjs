@@ -75,7 +75,7 @@ const callTool = async (name, args) => send("tools/call", { name, arguments: arg
 test("tools/list exposes the workflow tool surface over MCP", async () => {
   const res = await send("tools/list", {});
   const names = res.result.tools.map((t) => t.name);
-  assert.equal(names.length, 13);
+  assert.equal(names.length, 14);
   assert.ok(names.includes("workflow_create"));
   assert.ok(res.result.tools.every((t) => t.inputSchema && t.description));
 });

@@ -19,11 +19,22 @@ declare const git: {
 const RUN_ONLY = `
 declare function phase(name: string): void;
 declare function report(item: unknown, tag?: string): void;
+declare const __wfModelBrand: unique symbol;
+/** A resolved model reference; obtain it from model(), never hand-write it. */
+type ModelRef = { readonly [__wfModelBrand]: string };
+/**
+ * Route a typed key to a codex model id through ONE table, so model choices live in
+ * one place and the router's type decides what exists:
+ *   const ROUTES = { judge: "gpt-5.1-codex", scout: "gpt-5.1-mini" } as const;
+ *   agent(name, { model: model(kind, ROUTES) })
+ * Table values are string literals (the names the user uses with codex -m).
+ */
+declare function model<T extends string>(key: T, table: Record<T, string>): ModelRef;
 declare function agent(name?: string, opts?: {
   /** Persona frozen at creation: the role and the standard of judgement. */
   system?: string;
-  /** Model id for this subagent only; the name the user used. */
-  model?: string;
+  /** Model for this subagent only: a literal id or model(key, table). */
+  model?: string | ModelRef;
   budget?: { webSearch?: number };
 }): Subagent;
 interface Subagent {

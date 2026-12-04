@@ -117,3 +117,40 @@ test("unfilled and filled holes are located in the source", () => {
   assert.equal(r.holes[0].name, "decide");
   assert.equal(r.holes[0].line, 3);
 });
+
+test("model routing tables collect their ids; the key must exist in the table", () => {
+  const r = compile(`
+const ROUTES = { judge: "m-judge", scout: "m-scout" } as const;
+interface Kind { kind: "judge" | "scout" }
+const k: Kind["kind"] = "judge";
+await agent("a").ask("unused");
+const pick = model(k, ROUTES);
+void pick;
+`);
+  assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
+  assert.deepEqual(r.models, ["m-judge", "m-scout"]);
+  // a key outside the table is a type error — the router's type decides what exists
+  const bad = compile(`
+const ROUTES = { judge: "m-judge" } as const;
+const pick = model("nope", ROUTES);
+void pick;
+`);
+  assert.equal(bad.ok, false);
+});
+
+test("model table values and agent models must be literals", () => {
+  const computed = compile(`
+const id = "m-" + "x";
+const ROUTES = { judge: id } as const;
+await agent("a", { model: model("judge", ROUTES) }).ask("hi");
+`);
+  assert.ok(computed.diagnostics.some((d) => d.message.includes("model table value is a string literal")));
+  const computedAgent = compile(`
+const m = "m-x";
+await agent("a", { model: m }).ask("hi");
+`);
+  assert.ok(computedAgent.diagnostics.some((d) => d.message.includes("the agent model is a string literal")));
+  const ok = compile(`await agent("a", { model: "m-lit" }).ask("hi");`);
+  assert.equal(ok.ok, true, formatDiagnostics(ok.diagnostics));
+  assert.deepEqual(ok.models, ["m-lit"]);
+});

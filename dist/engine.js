@@ -46,6 +46,7 @@ const REALM_BOOTSTRAP = String.raw `
   globalThis.hole = (name, prompt, body) =>
     body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
   globalThis.future = (body) => P.resolve().then(body);
+  globalThis.model = (key, table) => ({ __wfModel: table[key] });
   globalThis.channel = (name) => {
     const ch = wf.channel(name);
     return {
@@ -419,12 +420,20 @@ export class WfRun {
         }
         let seq = 0;
         let sessionId;
+        // a literal id or a ModelRef from model(key, table); undefined means the run default
+        const rawModel = opts?.model;
+        const modelId = typeof rawModel === "string"
+            ? rawModel
+            : rawModel && typeof rawModel === "object" && typeof rawModel.__wfModel === "string"
+                ? rawModel.__wfModel
+                : undefined;
+        const askModel = () => modelId ?? this.meta.model ?? "";
         return {
             ask: (prompt, typeName) => {
                 if (typeof prompt !== "string" || prompt.length === 0) {
                     return Promise.reject(new Error(`ask() needs a non-empty prompt`));
                 }
-                const key = `a|${agentName}|${++seq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", opts?.model ?? "", typeName ?? ""]))}`;
+                const key = `a|${agentName}|${++seq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", askModel(), typeName ?? ""]))}`;
                 const cached = this.lookup(key);
                 if (cached && cached.k === "ask") {
                     this.replayedAsks++;
@@ -451,7 +460,7 @@ export class WfRun {
                                 text = answer;
                             }
                             else {
-                                first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
+                                first = await this.dispatchAsk(agentName, prompt, typeName, { system: opts?.system, model: askModel() }, sessionId);
                                 text = first.text;
                                 sessionId = first.sessionId ?? sessionId;
                                 const esc = parseEscalation(text);
@@ -466,7 +475,7 @@ export class WfRun {
                                     parsed = undefined;
                                 }
                                 if (parsed === undefined) {
-                                    const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, opts, sessionId);
+                                    const retry = await this.dispatchAsk(agentName, `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`, typeName, { system: opts?.system, model: askModel() }, sessionId);
                                     text = retry.text;
                                     sessionId = retry.sessionId ?? sessionId;
                                     parsed = extractJson(text);
@@ -486,6 +495,7 @@ export class WfRun {
                                     seq,
                                     prompt,
                                     typeName,
+                                    model: askModel() || undefined,
                                     result: parsed,
                                     sessionId,
                                     tokens: first.tokens,
@@ -508,6 +518,7 @@ export class WfRun {
                                 seq,
                                 prompt,
                                 typeName,
+                                model: askModel() || undefined,
                                 result: text,
                                 sessionId,
                                 tokens: first.tokens,
@@ -528,6 +539,7 @@ export class WfRun {
         };
     }
     async dispatchAsk(agent, prompt, typeName, opts, sessionId) {
+        // callers pass the already-resolved per-agent id in opts.model; the run default applies below
         const attempt = async () => {
             const res = await codexAsk({
                 cwd: this.meta.workspace,
@@ -934,6 +946,8 @@ export class WfRun {
             a.asks++;
             a.tokens += e.tokens ?? 0;
             a.cachedTokens += e.cachedTokens ?? 0;
+            if (e.model)
+                a.model = e.model;
             agents.set(e.agent, a);
         }
         return {

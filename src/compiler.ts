@@ -29,6 +29,8 @@ export interface CompileResult {
   holes: HoleSite[];
   /** Rendered source text for every named type, including transitive references. */
   typeText: Record<string, string>;
+  /** Every model id the script names: agent({ model }) literals and model() table values. */
+  models: string[];
   /** Field shape of interface types, for runtime validation of typed ask results. */
   typeShape: Record<string, { required: string[]; optional: string[] }>;
 }
@@ -85,6 +87,8 @@ export function compileWorkflow(
   const holes: HoleSite[] = [];
   const typeDecls = new Map<string, string>();
   const typeShapes = new Map<string, { required: string[]; optional: string[] }>();
+  const models = new Set<string>();
+  const constTables = new Map<string, ts.ObjectLiteralExpression>();
   const typeUses = new Set<string>();
 
   // ---- parse (unwrapped, so positions match the file on disk) ----
@@ -131,6 +135,25 @@ export function compileWorkflow(
         const arg = node.arguments[0];
         if (arg && ts.isStringLiteral(arg)) holes.push({ name: arg.text, line: sf.getLineAndCharacterOfPosition(arg.getStart(sf)).line + 1 });
         else diag(node, "the hole name is a phase name: a compile-time string literal, unique among holes and phase markers");
+      } else if (callee === "model") {
+        const table = node.arguments[1];
+        const resolved =
+          table && ts.isObjectLiteralExpression(table)
+            ? table
+            : table && ts.isIdentifier(table)
+              ? constTables.get(table.text)
+              : undefined;
+        if (!resolved) {
+          diag(node, "model(key, table) takes an inline object literal or a const object of model ids");
+        } else {
+          for (const prop of resolved.properties) {
+            if (ts.isPropertyAssignment(prop) && ts.isStringLiteral(prop.initializer)) {
+              models.add(prop.initializer.text);
+            } else {
+              diag(prop, "a model table value is a string literal — the model id exactly as the user names it");
+            }
+          }
+        }
       } else if (callee === "report") {
         const tag = node.arguments[1];
         if (tag && !ts.isStringLiteral(tag)) diag(tag, "a report tag is a compile-time string literal");
@@ -169,6 +192,33 @@ export function compileWorkflow(
       const cmd = node.arguments[0];
       if (cmd && ts.isStringLiteral(cmd)) commands.push(cmd.text);
       else diag(node, "the world.run command must be a compile-time string literal: the user approves the script's command set; interpolate values into the args array");
+    }
+
+    // const ROUTES = { … } as const — the shape model() tables may reference
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      let init: ts.Expression = node.initializer;
+      while (ts.isAsExpression(init) || ts.isSatisfiesExpression(init) || ts.isTypeAssertionExpression(init)) {
+        init = init.expression; // unwrap `as const` and friends
+      }
+      if (ts.isObjectLiteralExpression(init)) constTables.set(node.name.text, init);
+    }
+
+    // agent({ model }) accepts a literal id or a model() reference — nothing else
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "agent"
+    ) {
+      const opts = node.arguments[1];
+      const modelProp = opts && ts.isObjectLiteralExpression(opts)
+        ? opts.properties.find((pr): pr is ts.PropertyAssignment => ts.isPropertyAssignment(pr) && pr.name.getText(sf) === "model")
+        : undefined;
+      if (modelProp) {
+        const init = modelProp.initializer;
+        if (ts.isStringLiteral(init)) models.add(init.text);
+        else if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === "model") void 0;
+        else diag(modelProp, 'the agent model is a string literal or model(key, table) — extract computed ids into a routing table');
+      }
     }
 
     // artifact ids are literals — what a run can publish is fixed at submit
@@ -268,6 +318,7 @@ export function compileWorkflow(
     holes,
     typeText,
     typeShape,
+    models: [...models].sort(),
   };
 
   function diag(n: ts.Node, message: string): void {

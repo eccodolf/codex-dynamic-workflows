@@ -4,6 +4,7 @@ import { realmContext } from "./engine.js";
 import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource } from "./transform.js";
 import * as world from "./world.js";
+import { listCodexModels } from "./models.js";
 import { clamp, truncate } from "./util.js";
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
@@ -166,6 +167,12 @@ export const TOOLS = [
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
     },
     {
+        name: "workflow_list_models",
+        description: "List the models this codex install can use, for free: read from codex's own local registry (~/.codex/models_cache.json), with the config.toml default marked. " +
+            "Use it before writing model routing tables — the slugs here are exactly what `-m` and model() accept.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
         name: "workflow_list_runs",
         description: "List this workspace's workflow runs, newest first: id, name, status, when created.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -231,6 +238,8 @@ export async function callTool(ctx, name, args) {
             }
             case "workflow_list_saved":
                 return { text: json(store.list()) };
+            case "workflow_list_models":
+                return { text: json(listCodexModels()) };
             case "workflow_list_runs":
                 return {
                     text: json({
@@ -309,6 +318,23 @@ async function workflowCreate(ctx, args) {
                 commands: compiled.commands,
                 namedSubagents: compiled.agentNames.length,
                 holes: compiled.holes.map((h) => h.name),
+                // what the run would bill: the default model and every id the script routes to.
+                // Model ids are exactly what the user passes to codex -m; a typo fails on the
+                // first ask with codex's own error in the run's error.
+                models: {
+                    default: args.model !== undefined ? String(args.model) : "(codex default)",
+                    routed: compiled.models,
+                    unknown: (() => {
+                        const registry = listCodexModels();
+                        if (!registry.available)
+                            return undefined; // no registry: skip rather than cry wolf
+                        const known = new Set(registry.models.map((m) => m.slug));
+                        if (registry.defaultModel)
+                            known.add(registry.defaultModel);
+                        const unknown = compiled.models.filter((m) => !known.has(m));
+                        return unknown.length > 0 ? unknown : [];
+                    })(),
+                },
             },
             next: args.auto_confirm === true
                 ? "auto-confirmed and started; loop workflow_wait"

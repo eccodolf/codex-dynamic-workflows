@@ -89,6 +89,7 @@ const REALM_BOOTSTRAP = String.raw`
   globalThis.hole = (name, prompt, body) =>
     body !== undefined ? P.resolve().then(body) : wrap(wf.hole(name, prompt));
   globalThis.future = (body) => P.resolve().then(body);
+  globalThis.model = (key, table) => ({ __wfModel: table[key] });
   globalThis.channel = (name) => {
     const ch = wf.channel(name);
     return {
@@ -446,7 +447,7 @@ export class WfRun {
         if (this.reports.length > 2000) this.reports.splice(0, this.reports.length - 2000);
         this.live(`report${tag ? ` (${tag})` : ""}: ${truncate(stringify(item), 300)}`);
       },
-      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as never),
+      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown } | undefined),
       hole: (name: string, prompt: string) => this.makeHole(name, prompt, undefined),
       channel: (name: string) => this.makeChannel(name),
       artifactFile: (id: string, p: string, o?: { title?: string; description?: string; primary?: boolean }) =>
@@ -496,7 +497,7 @@ export class WfRun {
 
   private makeAgent(
     name: string | undefined,
-    opts: { system?: string; model?: string; budget?: { webSearch?: number } } | undefined,
+    opts: { system?: string; model?: unknown; budget?: { webSearch?: number } } | undefined,
   ): { ask: (prompt: string, typeName?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
@@ -510,12 +511,21 @@ export class WfRun {
     }
     let seq = 0;
     let sessionId: string | undefined;
+    // a literal id or a ModelRef from model(key, table); undefined means the run default
+    const rawModel = opts?.model;
+    const modelId =
+      typeof rawModel === "string"
+        ? rawModel
+        : rawModel && typeof rawModel === "object" && typeof (rawModel as { __wfModel?: unknown }).__wfModel === "string"
+          ? (rawModel as { __wfModel: string }).__wfModel
+          : undefined;
+    const askModel = (): string => modelId ?? this.meta.model ?? "";
     return {
       ask: (prompt: string, typeName?: string) => {
         if (typeof prompt !== "string" || prompt.length === 0) {
           return Promise.reject(new Error(`ask() needs a non-empty prompt`));
         }
-        const key = `a|${agentName}|${++seq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", opts?.model ?? "", typeName ?? ""]))}`;
+        const key = `a|${agentName}|${++seq}|${sha256(JSON.stringify([prompt, opts?.system ?? "", askModel(), typeName ?? ""]))}`;
         const cached = this.lookup(key);
         if (cached && cached.k === "ask") {
           this.replayedAsks++;
@@ -540,7 +550,7 @@ export class WfRun {
                   first = { text: answer };
                   text = answer;
                 } else {
-                  first = await this.dispatchAsk(agentName, prompt, typeName, opts, sessionId);
+                  first = await this.dispatchAsk(agentName, prompt, typeName, { system: opts?.system as string | undefined, model: askModel() }, sessionId);
                   text = first.text;
                   sessionId = first.sessionId ?? sessionId;
                   const esc = parseEscalation(text);
@@ -559,7 +569,7 @@ export class WfRun {
                       agentName,
                       `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply was not valid JSON for the required type. Reply again with ONLY the JSON, no prose, no fences.`,
                       typeName,
-                      opts,
+                      { system: opts?.system as string | undefined, model: askModel() },
                       sessionId,
                     );
                     text = retry.text;
@@ -578,6 +588,7 @@ export class WfRun {
                     seq,
                     prompt,
                     typeName,
+                    model: askModel() || undefined,
                     result: parsed,
                     sessionId,
                     tokens: first.tokens,
@@ -597,6 +608,7 @@ export class WfRun {
                   seq,
                   prompt,
                   typeName,
+                  model: askModel() || undefined,
                   result: text,
                   sessionId,
                   tokens: first.tokens,
@@ -623,6 +635,7 @@ export class WfRun {
     opts: { system?: string; model?: string } | undefined,
     sessionId: string | undefined,
   ): Promise<{ text: string; sessionId?: string; tokens?: number; cachedTokens?: number }> {
+    // callers pass the already-resolved per-agent id in opts.model; the run default applies below
     const attempt = async (): Promise<Awaited<ReturnType<typeof codexAsk>>> => {
       const res = await codexAsk(
         {
@@ -1032,13 +1045,14 @@ export class WfRun {
     const tokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.tokens ? e.tokens : 0), 0);
     const cachedTokens = askEntries.reduce((sum, e) => sum + (e.k === "ask" && e.cachedTokens ? e.cachedTokens : 0), 0);
     // per-subagent cost breakdown, in dispatch order
-    const agents = new Map<string, { name: string; asks: number; tokens: number; cachedTokens: number }>();
+    const agents = new Map<string, { name: string; asks: number; tokens: number; cachedTokens: number; model?: string }>();
     for (const e of askEntries) {
       if (e.k !== "ask") continue;
       const a = agents.get(e.agent) ?? { name: e.agent, asks: 0, tokens: 0, cachedTokens: 0 };
       a.asks++;
       a.tokens += e.tokens ?? 0;
       a.cachedTokens += e.cachedTokens ?? 0;
+      if (e.model) a.model = e.model;
       agents.set(e.agent, a);
     }
     return {
