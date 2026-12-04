@@ -236098,18 +236098,583 @@ function readConfigDefaultModel(configPath) {
 import { createServer } from "node:http";
 import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 
+// dist/panel-client.mjs
+function startPanel(environment) {
+  "use strict";
+  const { document, window: window2, location, navigator: navigator2, fetch, EventSource, URLSearchParams: URLSearchParams2, Intl: Intl2, Date: Date2, AbortSignal, setInterval: setInterval2, clearInterval: clearInterval2 } = environment || globalThis;
+  const $ = (id2) => document.getElementById(id2);
+  const number3 = (n) => new Intl2.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n || 0);
+  const states = { pending: "\u043E\u0436\u0438\u0434\u0430\u0435\u0442", active: "\u0432 \u0440\u0430\u0431\u043E\u0442\u0435", settled: "\u043D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439", waiting: "\u043D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435", stopped: "\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430" };
+  const statuses = { awaiting_confirmation: "\u041D\u0443\u0436\u043D\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435", running: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F", waiting_holes: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F", completed: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D", errored: "\u041E\u0448\u0438\u0431\u043A\u0430", stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D", superseded: "\u0417\u0430\u043C\u0435\u043D\u0451\u043D" };
+  const kinds = { data: "\u0434\u0430\u043D\u043D\u044B\u0435", control: "\u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0435", stream: "\u043F\u043E\u0442\u043E\u043A", loop: "\u043F\u043E\u0432\u0442\u043E\u0440" };
+  const el = (tag, text2, className) => {
+    const n = document.createElement(tag);
+    if (text2 !== void 0)
+      n.textContent = text2;
+    if (className)
+      n.className = className;
+    return n;
+  };
+  const svg = (tag, attrs, text2) => {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {}))
+      n.setAttribute(k, String(v));
+    if (text2 !== void 0)
+      n.textContent = text2;
+    return n;
+  };
+  const text = (id2, value) => {
+    const n = $(id2);
+    if (n.textContent !== String(value))
+      n.textContent = value;
+  };
+  const agentStates = { queued: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438", starting: "\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F", running: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F", waiting_question: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430", retrying: "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441", completed: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D", errored: "\u041E\u0448\u0438\u0431\u043A\u0430", stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D", unknown: "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" };
+  const activeStates = /* @__PURE__ */ new Set(["queued", "starting", "running", "waiting_question", "retrying", "unknown"]);
+  const outputKinds = { message: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435", command: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430", stdout: "stdout", stderr: "stderr", file_change: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F", tool: "\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442", plan: "\u041F\u043B\u0430\u043D", warning: "\u041F\u0440\u0435\u0434\u0443\u043F\u0440\u0435\u0436\u0434\u0435\u043D\u0438\u0435", error: "\u041E\u0448\u0438\u0431\u043A\u0430", usage: "Usage", result: "\u0418\u0442\u043E\u0433", session: "\u0421\u0435\u0441\u0441\u0438\u044F", turn: "\u0425\u043E\u0434", lifecycle: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435" };
+  const outputGroups = { message: ["message"], command: ["command", "stdout"], stderr: ["stderr", "warning", "error"], result: ["result"], tool: ["file_change", "tool", "plan"], lifecycle: ["lifecycle", "session", "turn", "usage"] };
+  let last, displayed, paused = false, selected = "", stream, online = false;
+  let selectedAsk = "", phaseFilter = "", graphStamp = "", chartStamp = "", resultStamp = "";
+  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
+  let outputLoaded = false, outputTruncated = false, outputFailure = "", following = true;
+  const outputIds = /* @__PURE__ */ new Set(), agentRows = /* @__PURE__ */ new Map();
+  const params = new URLSearchParams2(location.hash.slice(1));
+  const run = params.get("run"), token = params.get("token");
+  const endpoint = (route) => route + "?" + new URLSearchParams2({ run, token });
+  function notice(message) {
+    $("notice").hidden = !message;
+    text("notice-text", message || "");
+  }
+  function connection(message, offline) {
+    online = !offline;
+    text("connection", message);
+    $("connection").classList.toggle("offline", !!offline);
+    if (displayed) {
+      text("run-status", offline && displayed.status === "running" ? "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : statuses[displayed.status] || displayed.status);
+      drawAgents(displayed);
+    }
+  }
+  function list(id2, values) {
+    $(id2).replaceChildren(...values.map((v) => el("li", v)));
+  }
+  function detail(graph) {
+    const n = graph.nodes.find((v) => v.id === selected);
+    if (!n) {
+      text("phase-detail", "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.");
+      return;
+    }
+    const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
+    text("phase-detail", n.label + " \u2014 " + (states[n.state] || n.state) + "; ask: " + number3(n.asks) + "; \u043A\u043E\u043C\u0430\u043D\u0434\u044B: " + number3(n.worldRuns) + (inputs.length ? "; \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043E\u0442: " + inputs.join(", ") : "; \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u043D\u0435\u0442"));
+  }
+  function drawGraph(graph) {
+    const target = $("graph"), nodes = graph.nodes || [], edges = graph.edges || [];
+    text("phase-count", number3(nodes.length) + " \u0444\u0430\u0437 \xB7 " + number3(edges.length) + " \u0441\u0432\u044F\u0437\u0435\u0439");
+    if (!nodes.length) {
+      target.replaceChildren(el("p", "\u0412 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 phase(). \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043C\u0430\u0440\u043A\u0435\u0440\u044B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0430\u0444.", "empty"));
+      list("edges", []);
+      list("graph-warnings", []);
+      return;
+    }
+    const ids = new Set(nodes.map((n) => n.id)), rank = new Map(nodes.map((n) => [n.id, 0])), degree = new Map(nodes.map((n) => [n.id, 0]));
+    const forward = edges.filter((e) => e.kind !== "loop" && e.from !== e.to && ids.has(e.from) && ids.has(e.to));
+    for (const e of forward)
+      degree.set(e.to, degree.get(e.to) + 1);
+    const queue = nodes.filter((n) => degree.get(n.id) === 0).map((n) => n.id);
+    for (let i = 0; i < queue.length; i++)
+      for (const e of forward.filter((e2) => e2.from === queue[i])) {
+        rank.set(e.to, Math.max(rank.get(e.to), rank.get(e.from) + 1));
+        degree.set(e.to, degree.get(e.to) - 1);
+        if (!degree.get(e.to))
+          queue.push(e.to);
+      }
+    const rows = /* @__PURE__ */ new Map(), positions = /* @__PURE__ */ new Map();
+    for (const n of nodes) {
+      const level = rank.get(n.id);
+      const row = rows.get(level) || 0;
+      positions.set(n.id, { x: 30 + level * 290, y: 36 + row * 112 });
+      rows.set(level, row + 1);
+    }
+    const width = Math.max(570, (Math.max(...rank.values()) + 1) * 290 + 30), height = Math.max(210, Math.max(...rows.values()) * 112 + 60);
+    const drawing = svg("svg", { viewBox: "0 0 " + width + " " + height, width, height, class: "phase-svg", role: "group", "aria-label": "\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u0444\u0430\u0437. \u0422\u0435\u043A\u0441\u0442\u043E\u0432\u044B\u0435 \u0441\u0432\u044F\u0437\u0438 \u043F\u0435\u0440\u0435\u0447\u0438\u0441\u043B\u0435\u043D\u044B \u043D\u0438\u0436\u0435." });
+    const defs = svg("defs");
+    const marker = svg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+    marker.append(svg("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "var(--edge)" }));
+    defs.append(marker);
+    drawing.append(defs);
+    for (const e of edges) {
+      const a = positions.get(e.from), b = positions.get(e.to);
+      if (!a || !b)
+        continue;
+      const x = a.x + 220, y = a.y + 35, bx = b.x, by = b.y + 35;
+      const d = bx > x ? "M " + x + " " + y + " C " + (x + 35) + " " + y + ", " + (bx - 35) + " " + by + ", " + bx + " " + by : "M " + x + " " + y + " C " + (x + 36) + " " + (y + 65) + ", " + (bx - 24) + " " + (by + 65) + ", " + bx + " " + by;
+      const path14 = svg("path", { d, class: "edge " + e.kind, "marker-end": "url(#arrow)", "data-from": e.from, "data-to": e.to });
+      path14.append(svg("title", {}, e.from + " \u2192 " + e.to + " (" + (kinds[e.kind] || e.kind) + ")"));
+      drawing.append(path14);
+    }
+    for (const n of nodes) {
+      const p = positions.get(n.id);
+      const state = states[n.state] ? n.state : "pending";
+      const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + (selected === n.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": n.label + ": " + (states[state] || state), "data-phase": n.id });
+      group.append(svg("title", {}, n.label), svg("rect", { width: 220, height: 72, rx: 8 }), svg("text", { x: 14, y: 27 }, n.label.length > 28 ? n.label.slice(0, 27) + "\u2026" : n.label), svg("text", { x: 14, y: 50, class: "node-status" }, states[state]));
+      const select = () => {
+        selected = n.id;
+        for (const g of drawing.querySelectorAll("[data-phase]"))
+          g.classList.toggle("selected", g.dataset.phase === selected);
+        detail(graph);
+        filterPhase(n.id);
+      };
+      group.addEventListener("click", select);
+      group.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          select();
+        }
+      });
+      drawing.append(group);
+    }
+    const scroll = target.scrollLeft;
+    target.replaceChildren(drawing);
+    target.scrollLeft = scroll;
+    list("edges", edges.map((e) => e.from + " \u2192 " + e.to + " \xB7 " + (kinds[e.kind] || e.kind)));
+    list("graph-warnings", (graph.warnings || []).map((w) => "\u0421\u0442\u0440\u043E\u043A\u0430 " + w.line + ": " + w.message));
+    detail(graph);
+  }
+  function drawChart(chart) {
+    const card = el("article", void 0, "chart-card");
+    card.dataset.chart = chart.id;
+    const top = el("div", void 0, "chart-top"), heading = el("div");
+    heading.append(el("h3", chart.title), el("p", chart.mode === "stream" ? "\u041F\u043E\u0442\u043E\u043A report \u2192 " + chart.id : "\u0421\u0442\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0435 \u0434\u0430\u043D\u043D\u044B\u0435", "subtle"));
+    top.append(heading);
+    const points = chart.points || [];
+    if (points.length)
+      top.append(el("span", number3(points[points.length - 1].value), "latest"));
+    card.append(top);
+    if (!points.length) {
+      card.append(el("p", "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0442\u043E\u0447\u0435\u043A. \u041F\u0443\u0431\u043B\u0438\u043A\u0443\u0439\u0442\u0435 report(item, " + JSON.stringify(chart.id) + ") \u0441 \u043F\u043E\u043B\u044F\u043C\u0438 \u043E\u0441\u0435\u0439.", "empty"));
+      return card;
+    }
+    const plot = svg("svg", { viewBox: "0 0 680 230", class: "chart-svg", role: "img", "aria-label": chart.title + ": " + points.length + " \u0442\u043E\u0447\u0435\u043A; \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F " + points[points.length - 1].label + " = " + points[points.length - 1].value });
+    const low = Math.min(0, ...points.map((p) => p.value)), high = Math.max(0, ...points.map((p) => p.value)), span = high - low || 1;
+    const x = (i) => 58 + (points.length === 1 ? 280 : i / (points.length - 1) * 590), y = (v) => 185 - (v - low) / span * 160;
+    for (let i = 0; i < 3; i++) {
+      const v = low + span * i / 2, py = y(v);
+      plot.append(svg("line", { x1: 55, x2: 652, y1: py, y2: py, class: "grid" }), svg("text", { x: 48, y: py + 4, "text-anchor": "end" }, number3(v)));
+    }
+    if (chart.type === "bar") {
+      const shown = points.slice(-200), step = 590 / shown.length;
+      for (let i = 0; i < shown.length; i++) {
+        const p = shown[i], r = svg("rect", { x: 58 + i * step, y: Math.min(y(p.value), y(0)), width: Math.max(1, step - 4), height: Math.max(1, Math.abs(y(p.value) - y(0))), class: "bar" });
+        r.append(svg("title", {}, p.label + ": " + p.value));
+        plot.append(r);
+      }
+    } else {
+      plot.append(svg("polyline", { points: points.map((p, i) => x(i) + "," + y(p.value)).join(" "), class: "series" }));
+      plot.append(svg("circle", { cx: x(points.length - 1), cy: y(points[points.length - 1].value), r: 4, class: "dot" }));
+    }
+    plot.append(svg("text", { x: 58, y: 209 }, String(points[0].label).slice(0, 32)), svg("text", { x: 652, y: 209, "text-anchor": "end" }, String(points[points.length - 1].label).slice(0, 32)));
+    card.append(plot, el("p", chart.xLabel + " / " + chart.yLabel + " \xB7 " + number3(points.length) + " \u0442\u043E\u0447\u0435\u043A" + (chart.type === "bar" && points.length > 200 ? " \xB7 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 200 \u043D\u0430 \u0433\u0440\u0430\u0444\u0438\u043A\u0435" : ""), "chart-caption"));
+    const details = el("details");
+    details.append(el("summary", "\u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u044F"));
+    const table = el("table");
+    const head = el("thead"), tr = el("tr");
+    tr.append(el("th", chart.xLabel), el("th", chart.yLabel));
+    head.append(tr);
+    const body = el("tbody");
+    for (const p of points.slice(-100)) {
+      const row = el("tr");
+      row.append(el("td", p.label), el("td", number3(p.value)));
+      body.append(row);
+    }
+    table.append(head, body);
+    details.append(table);
+    card.append(details);
+    if (chart.invalidItems)
+      card.append(el("p", "\u041F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439: " + number3(chart.invalidItems), "warnings"));
+    return card;
+  }
+  function age(start, end) {
+    const from = Date2.parse(start), to = end ? Date2.parse(end) : Date2.now();
+    if (!Number.isFinite(from) || !Number.isFinite(to))
+      return "\u0432\u0440\u0435\u043C\u044F \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E";
+    const seconds = Math.max(0, Math.floor((to - from) / 1e3));
+    return seconds < 60 ? seconds + " \u0441" : seconds < 3600 ? Math.floor(seconds / 60) + " \u043C\u0438\u043D " + seconds % 60 + " \u0441" : Math.floor(seconds / 3600) + " \u0447 " + Math.floor(seconds % 3600 / 60) + " \u043C\u0438\u043D";
+  }
+  function effectiveState(item) {
+    return activeStates.has(item.state) && (!online || !displayed?.monitor?.owned) ? "unknown" : agentStates[item.state] ? item.state : "unknown";
+  }
+  function agentTiming(item) {
+    if (item.history === "saved_result")
+      return "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442 \xB7 \u043F\u043E\u0442\u043E\u043A \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D";
+    if (effectiveState(item) === "unknown" && !item.lastEventAt)
+      return "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0441\u043D\u0438\u043C\u043E\u043A: " + (agentStates[item.lastKnownState || item.state] || "\u043D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445");
+    if (item.state === "queued")
+      return "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 " + age(item.queuedAt);
+    return item.lastEventAt ? "\u0411\u0435\u0437 \u043D\u043E\u0432\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 " + age(item.lastEventAt) : "\u0421\u043E\u0431\u044B\u0442\u0438\u0439 CLI \u0435\u0449\u0451 \u043D\u0435 \u0431\u044B\u043B\u043E";
+  }
+  function updateTimes() {
+    for (const item of displayed?.monitor?.agents || []) {
+      const row = agentRows.get(item.id);
+      if (row)
+        row.time.textContent = agentTiming(item);
+    }
+    drawAgentDetail();
+  }
+  function drawAgentDetail() {
+    const item = (displayed?.monitor?.agents || []).find((a) => a.id === selectedAsk);
+    text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 \u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B");
+    $("all-agents").setAttribute("aria-pressed", String(!selectedAsk));
+    if (!item) {
+      text("agent-detail", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u044B \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u0422\u0438\u0448\u0438\u043D\u0430 \u0441\u0430\u043C\u0430 \u043F\u043E \u0441\u0435\u0431\u0435 \u043D\u0435 \u043E\u0437\u043D\u0430\u0447\u0430\u0435\u0442 \u043E\u0448\u0438\u0431\u043A\u0443.");
+      return;
+    }
+    if (item.history === "saved_result") {
+      text("agent-detail", "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442 \u0438\u0437 \u0436\u0443\u0440\u043D\u0430\u043B\u0430. \u0418\u0441\u0442\u043E\u0440\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043F\u043E\u0442\u043E\u043A \u0438 \u0432\u0440\u0435\u043C\u044F \u0437\u0430\u043F\u0443\u0441\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B.");
+      return;
+    }
+    const parts = [item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B", "\u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt, "\u043C\u043E\u0434\u0435\u043B\u044C: " + (item.model || "\u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E Codex")];
+    const state = effectiveState(item);
+    if (item.cliVersion)
+      parts.push("CLI " + item.cliVersion);
+    if (item.pid)
+      parts.push((state === "running" ? "PID " : "\u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043D\u044B\u0439 PID ") + item.pid + (state === "unknown" ? " (\u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D)" : ""));
+    if (item.startedAt)
+      parts.push("\u0434\u043B\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C " + age(item.startedAt, item.endedAt));
+    parts.push(agentTiming(item));
+    parts.push(item.tokens === void 0 ? "usage \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D" : number3(item.tokens) + " \u0442\u043E\u043A\u0435\u043D\u043E\u0432" + (item.cachedTokens === void 0 ? " \xB7 \u043A\u044D\u0448 \u043D\u0435 \u0441\u043E\u043E\u0431\u0449\u0451\u043D" : " \xB7 " + number3(item.cachedTokens) + " \u0438\u0437 \u043A\u044D\u0448\u0430"));
+    if (item.error)
+      parts.push("\u041E\u0448\u0438\u0431\u043A\u0430: " + item.error);
+    text("agent-detail", parts.join(" \xB7 "));
+  }
+  function drawAgents(s) {
+    const monitor = s.monitor || {}, agents = monitor.agents || [], target = $("agents");
+    const count2 = (state) => agents.filter((a) => effectiveState(a) === state).length;
+    text("monitor-summary", number3(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \xB7 " + number3(count2("running")) + " \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 " + number3(count2("queued")) + " \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438" + (count2("unknown") ? " \xB7 " + number3(count2("unknown")) + " \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : ""));
+    const notes = [];
+    if (s.readOnly)
+      notes.push("\u0418\u0441\u0442\u043E\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F \u0437\u0430\u043F\u0438\u0441\u044C \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435.");
+    if (agents.some((a) => a.history === "saved_result"))
+      notes.push("\u0414\u043B\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u043E\u0442\u0432\u0435\u0442\u043E\u0432 \u0438\u0441\u0442\u043E\u0440\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043F\u043E\u0442\u043E\u043A \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D.");
+    if (agents.some((a) => effectiveState(a) === "unknown"))
+      notes.push("\u0422\u0435\u043A\u0443\u0449\u0435\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E. \u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0441\u043D\u0438\u043C\u043E\u043A \u043D\u0435 \u0434\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442, \u0447\u0442\u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441 \u0435\u0449\u0451 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442.");
+    if (monitor.truncated)
+      notes.push("\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0430: \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435.");
+    if (monitor.storageError)
+      notes.push("\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0438 \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u0438: " + monitor.storageError + " \u0420\u0430\u0431\u043E\u0442\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043E\u0442 \u044D\u0442\u043E\u0433\u043E \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442\u0441\u044F.");
+    text("monitor-note", notes.join(" ") || "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F CLI \u043F\u043E\u044F\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u043F\u043E \u043C\u0435\u0440\u0435 \u0433\u043E\u0442\u043E\u0432\u043D\u043E\u0441\u0442\u0438, \u043D\u0435 \u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u043F\u043E \u0442\u043E\u043A\u0435\u043D\u0430\u043C.");
+    const query = $("agent-search").value.trim().toLocaleLowerCase("ru-RU");
+    const shown = agents.filter((a) => (!phaseFilter || a.phase === phaseFilter) && (!query || (a.agent + " " + (a.phase || "")).toLocaleLowerCase("ru-RU").includes(query)));
+    $("agent-phase-clear").hidden = !phaseFilter;
+    text("agent-phase-clear", phaseFilter ? "\u0424\u0430\u0437\u0430: " + phaseFilter + " \xB7 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C" : "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B");
+    const ids = new Set(agents.map((a) => a.id));
+    for (const id2 of agentRows.keys())
+      if (!ids.has(id2))
+        agentRows.delete(id2);
+    const buttons = shown.map((item) => {
+      let row = agentRows.get(item.id);
+      if (!row) {
+        const button = el("button", void 0, "agent-card");
+        button.type = "button";
+        button.dataset.ask = item.id;
+        const top = el("span", void 0, "agent-top"), name = el("strong", void 0, "agent-name"), state2 = el("span", void 0, "agent-state"), caption = el("span", void 0, "agent-caption"), time3 = el("span", void 0, "agent-time");
+        top.append(name, state2);
+        button.append(top, caption, time3);
+        button.addEventListener("click", () => chooseAsk(item.id));
+        row = { button, name, state: state2, caption, time: time3 };
+        agentRows.set(item.id, row);
+      }
+      const state = effectiveState(item);
+      row.button.dataset.state = state;
+      row.button.setAttribute("aria-pressed", String(selectedAsk === item.id));
+      row.name.textContent = item.agent;
+      row.state.textContent = agentStates[state];
+      row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
+      row.time.textContent = agentTiming(item);
+      return row.button;
+    });
+    if (!buttons.length)
+      target.replaceChildren(el("p", agents.length ? "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0418\u0437\u043C\u0435\u043D\u0438\u0442\u0435 \u043F\u043E\u0438\u0441\u043A \u0438\u043B\u0438 \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B." : "\u0410\u0433\u0435\u043D\u0442\u0441\u043A\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0424\u0430\u0437\u044B \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432\u0438\u0434\u043D\u044B \u043D\u0438\u0436\u0435.", "empty"));
+    else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button))
+      target.replaceChildren(...buttons);
+    drawAgentDetail();
+  }
+  function filterPhase(id2) {
+    phaseFilter = id2;
+    if (!displayed)
+      return;
+    drawAgents(displayed);
+    const first = (displayed.monitor?.agents || []).find((a) => a.phase === id2);
+    chooseAsk(first?.id || "");
+  }
+  function chooseAsk(id2) {
+    if (selectedAsk === id2 && outputLoaded)
+      return;
+    selectedAsk = id2;
+    outputEpoch++;
+    outputRecords = [];
+    outputIds.clear();
+    outputCursor = 0;
+    outputLoaded = false;
+    outputTruncated = false;
+    outputFailure = "";
+    if (displayed)
+      drawAgents(displayed);
+    drawOutput();
+    void loadOutput();
+  }
+  function formatOutput(event) {
+    const time3 = event.time ? new Date2(event.time).toLocaleTimeString("ru-RU") : "\u0438\u0441\u0442\u043E\u0440\u0438\u044F";
+    return time3 + " \xB7 " + event.agent + " #" + event.seq + (event.attempt ? " / " + event.attempt : "") + " \xB7 " + (outputKinds[event.kind] || "\u0421\u043E\u0431\u044B\u0442\u0438\u0435") + "\n" + event.text;
+  }
+  function drawOutput() {
+    const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
+    const matching = outputRecords.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
+    const shown = matching.slice(-1e3), target = $("output"), scroll = target.scrollTop;
+    const value = shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";
+    if (target.textContent !== value) {
+      target.textContent = value;
+      target.scrollTop = following ? target.scrollHeight : scroll;
+    }
+    text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. \u0418\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + number3(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439" + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
+  }
+  async function loadOutput() {
+    const epoch = outputEpoch, targetCursor = wantedCursor;
+    if (paused || !run || !token || loadingEpoch === epoch)
+      return;
+    loadingEpoch = epoch;
+    outputFailure = "";
+    let pages = 0, more = false;
+    try {
+      do {
+        const query = new URLSearchParams2({ run, token, after: String(outputCursor), limit: "200" });
+        if (selectedAsk)
+          query.set("ask", selectedAsk);
+        const response = await fetch("/api/output?" + query, { signal: AbortSignal.timeout(1e4) }), payload = await response.json();
+        if (epoch !== outputEpoch)
+          return;
+        if (!response.ok)
+          throw new Error(payload.error || "HTTP " + response.status);
+        if (!Number.isSafeInteger(payload.nextCursor) || payload.nextCursor < outputCursor || payload.hasMore && payload.nextCursor === outputCursor)
+          throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043A\u0443\u0440\u0441\u043E\u0440 \u0432\u044B\u0432\u043E\u0434\u0430. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u043F\u0430\u043D\u0435\u043B\u044C.");
+        for (const event of payload.events || [])
+          if (Number.isSafeInteger(event.id) && typeof event.text === "string" && !outputIds.has(event.id)) {
+            outputIds.add(event.id);
+            outputRecords.push(event);
+          }
+        let chars = outputRecords.reduce((sum, event) => sum + event.text.length, 0);
+        while (outputRecords.length > 2e3 || chars > 1024 * 1024) {
+          const removed = outputRecords.shift();
+          chars -= removed.text.length;
+          outputIds.delete(removed.id);
+          outputTruncated = true;
+        }
+        outputCursor = payload.nextCursor;
+        outputLoaded = true;
+        outputTruncated ||= !!payload.truncated;
+        more = !!payload.hasMore;
+        pages++;
+        drawOutput();
+      } while (more && pages < 10 && epoch === outputEpoch && !paused);
+    } catch (error2) {
+      if (epoch === outputEpoch) {
+        outputFailure = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u044B\u0432\u043E\u0434: " + error2.message;
+        drawOutput();
+      }
+    } finally {
+      if (loadingEpoch === epoch)
+        loadingEpoch = void 0;
+      if (epoch === outputEpoch && !paused && !outputFailure && wantedCursor > targetCursor && outputCursor < wantedCursor)
+        void loadOutput();
+    }
+  }
+  function valueText(value) {
+    const result = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
+    return result.length > 2e4 ? result.slice(0, 2e4) + "\n\u2026 [\u0421\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u043E \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430]" : result;
+  }
+  function drawResults(s) {
+    const stamp = JSON.stringify([s.status, s.readOnly, s.result, s.reports, s.artifacts, s.holes, s.questions]);
+    if (resultStamp === stamp)
+      return;
+    resultStamp = stamp;
+    text("result", s.result !== void 0 ? valueText(s.result) : ["completed", "stopped", "errored", "superseded"].includes(s.status) ? "\u0418\u0442\u043E\u0433 workflow \u0432 \u044D\u0442\u043E\u0439 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u2014 \u0432 \u043A\u043E\u043D\u0441\u043E\u043B\u0438 \u0432\u044B\u0448\u0435." : "\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.");
+    text("result-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435" : statuses[s.status] || s.status);
+    const artifacts = (s.artifacts || []).map((item) => {
+      const card = el("article", void 0, "artifact-entry" + (item.primary ? " primary" : ""));
+      card.append(el("strong", (item.primary ? "\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 " : "") + (item.title || item.id)), el("code", item.path || "\u041F\u0443\u0442\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"), el("p", (item.kind || "\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442") + " \xB7 \u0432\u0435\u0440\u0441\u0438\u044F " + (item.version || 1), "subtle"));
+      if (item.description)
+        card.append(el("p", item.description, "subtle"));
+      return card;
+    });
+    $("artifacts").replaceChildren(...artifacts.length ? artifacts : [el("p", "\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B \u043D\u0435 \u043E\u043F\u0443\u0431\u043B\u0438\u043A\u043E\u0432\u0430\u043D\u044B.", "empty")]);
+    const reports = (s.reports || []).map((item) => {
+      const card = el("article", void 0, "report-entry");
+      card.append(el("span", item.tag ? "\u0422\u0435\u0433: " + item.tag : "\u0411\u0435\u0437 \u0442\u0435\u0433\u0430", "subtle"), el("pre", valueText(item.item)));
+      return card;
+    });
+    $("reports").replaceChildren(...reports.length ? reports : [el("p", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 report() \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.", "empty")]);
+    const pending = [...(s.questions || []).map((q) => "\u0412\u043E\u043F\u0440\u043E\u0441 \u043E\u0442 " + q.agent + ": " + q.question), ...(s.holes || []).map((h) => "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435 \xAB" + h.name + "\xBB: " + h.prompt)];
+    $("pending-actions").hidden = !pending.length;
+    $("pending-actions").replaceChildren(...pending.map((line) => el("p", line)), ...pending.length ? [el("p", "\u041E\u0442\u0432\u0435\u0442\u044B \u0438 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u044E\u0442\u0441\u044F \u0432 Codex, \u043D\u0435 \u0432 \u044D\u0442\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438.")] : []);
+  }
+  function usageText(s, field2) {
+    const agents = s.monitor?.agents || [], known = agents.filter((a) => typeof a[field2] === "number");
+    if (!agents.length)
+      return s.status === "completed" ? "0" : "\u2014";
+    if (!known.length)
+      return "\u2014";
+    return (known.length < agents.length || s.monitor?.agentsDiscarded ? "\u2265 " : "") + number3(known.reduce((sum, a) => sum + a[field2], 0));
+  }
+  function render(s) {
+    last = s;
+    if (paused)
+      return;
+    displayed = s;
+    text("run-name", s.name);
+    text("run-id", s.id);
+    text("run-status", !online && s.status === "running" ? "\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : statuses[s.status] || s.status);
+    text("updated", "\u0421\u043D\u0438\u043C\u043E\u043A " + new Date2().toLocaleTimeString("ru-RU"));
+    document.title = s.name + " \u2014 Workflow";
+    text("workspace", s.workspace || "\u041D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u0430");
+    text("history-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435 \xB7" : "");
+    text("cli-runtime", s.codexRuntime ? "Codex CLI " + s.codexRuntime.version + " \xB7 " + s.codexRuntime.source : "\u0412\u0435\u0440\u0441\u0438\u044F CLI \u0435\u0449\u0451 \u043D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u0430");
+    const graph = s.phaseGraph || { nodes: [], edges: [], warnings: [] };
+    text("active-count", number3(graph.nodes.filter((n) => n.state === "active").length) + " / " + number3(graph.nodes.length));
+    text("tokens", usageText(s, "tokens") + (s.budget ? " / " + number3(s.budget.cap) : ""));
+    text("cached", usageText(s, "cachedTokens"));
+    const gs = JSON.stringify(graph);
+    if (graphStamp !== gs) {
+      graphStamp = gs;
+      drawGraph(graph);
+    }
+    const charts = JSON.stringify(s.dashboards || []);
+    if (chartStamp !== charts) {
+      chartStamp = charts;
+      $("charts").replaceChildren(...(s.dashboards || []).length ? s.dashboards.map(drawChart) : [el("p", "\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438 \u043D\u0435 \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u044B. \u041C\u043E\u043D\u0438\u0442\u043E\u0440 \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u0431\u0435\u0437 artifact.chart.", "empty")]);
+    }
+    drawAgents(s);
+    drawResults(s);
+    wantedCursor = s.monitor?.outputCursor || 0;
+    if (!outputLoaded || outputCursor < wantedCursor)
+      void loadOutput();
+    text("activity", (s.log || []).join("\n") || "\u0412 \u0436\u0443\u0440\u043D\u0430\u043B\u0435 \u0435\u0449\u0451 \u043D\u0435\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 log().");
+    $("run-error").hidden = !s.error;
+    text("run-error", s.error ? s.error.message || JSON.stringify(s.error) : "");
+    list("run-warnings", s.warnings || []);
+  }
+  async function refresh() {
+    try {
+      const response = await fetch(endpoint("/api/snapshot"), { signal: AbortSignal.timeout(1e4) });
+      const payload = await response.json();
+      if (!response.ok)
+        throw new Error(payload.error || "HTTP " + response.status);
+      notice("");
+      connection("\u0421\u043D\u0438\u043C\u043E\u043A \u043F\u043E\u043B\u0443\u0447\u0435\u043D \xB7 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 SSE", false);
+      render(payload);
+      return true;
+    } catch (error2) {
+      notice(error2.message + " \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E Codex \u043E\u0442\u043A\u0440\u044B\u0442, \u0437\u0430\u0442\u0435\u043C \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
+      return false;
+    }
+  }
+  async function connect() {
+    if (!run || !token) {
+      notice("\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0443\u044E \u0441\u0441\u044B\u043B\u043A\u0443, \u043A\u043E\u0442\u043E\u0440\u0443\u044E \u0432\u043E\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442 workflow_view \u0432 Codex.");
+      connection("\u041D\u0435\u0442 \u0441\u0441\u044B\u043B\u043A\u0438", true);
+      return;
+    }
+    stream?.close();
+    connection("\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
+    if (!await refresh()) {
+      connection("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F", true);
+      return;
+    }
+    stream = new EventSource(endpoint("/events"));
+    stream.addEventListener("snapshot", (event) => {
+      try {
+        notice("");
+        connection(paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 SSE" : "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE", false);
+        render(JSON.parse(event.data));
+      } catch {
+        notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.");
+      }
+    });
+    stream.onerror = () => connection("\u041F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026", true);
+  }
+  for (const link of document.querySelectorAll('a[href^="#"]'))
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const target = $(link.getAttribute("href").slice(1));
+      target?.scrollIntoView();
+      if (target?.id === "main") {
+        target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+      }
+    });
+  $("pause").addEventListener("click", () => {
+    paused = !paused;
+    $("pause").setAttribute("aria-pressed", String(paused));
+    text("pause", paused ? "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435" : "\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F");
+    if (!paused && last)
+      render(last);
+    drawOutput();
+    text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0435\u0442\u0441\u044F" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+  });
+  $("agent-search").addEventListener("input", () => {
+    if (displayed)
+      drawAgents(displayed);
+  });
+  $("agent-phase-clear").addEventListener("click", () => {
+    phaseFilter = "";
+    selected = "";
+    if (displayed) {
+      drawAgents(displayed);
+      drawGraph(displayed.phaseGraph || { nodes: [], edges: [] });
+    }
+  });
+  $("all-agents").addEventListener("click", () => chooseAsk(""));
+  $("output-search").addEventListener("input", drawOutput);
+  $("output-kind").addEventListener("change", drawOutput);
+  $("follow").addEventListener("click", () => {
+    following = !following;
+    $("follow").setAttribute("aria-pressed", String(following));
+    text("follow", "\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: " + (following ? "\u0432\u043A\u043B." : "\u0432\u044B\u043A\u043B."));
+    if (following)
+      $("output").scrollTop = $("output").scrollHeight;
+  });
+  $("copy-output").addEventListener("click", async () => {
+    try {
+      await navigator2.clipboard.writeText($("output").textContent);
+      text("output-status", "\u0412\u044B\u0432\u043E\u0434 \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0441 \u0442\u0435\u043A\u0443\u0449\u0438\u043C \u0444\u0438\u043B\u044C\u0442\u0440\u043E\u043C.");
+    } catch {
+      text("output-status", "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C. \u0412\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0432\u044B\u0432\u043E\u0434\u0430 \u0438 \u0441\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E.");
+    }
+  });
+  const clock = setInterval2(() => {
+    if (!paused && displayed)
+      updateTimes();
+  }, 1e3);
+  $("refresh").addEventListener("click", connect);
+  window2.addEventListener("pagehide", () => {
+    stream?.close();
+    clearInterval2(clock);
+    outputEpoch++;
+  });
+  connect();
+}
+
 // dist/panel.js
 var PANEL_HTML = `<!doctype html>
 <html lang="ru" data-zcode-design><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workflow \u2014 \u043D\u0430\u0431\u043B\u044E\u0434\u0435\u043D\u0438\u0435</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
 <body>
 <a class="skip" href="#main">\u041A \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u043C\u0443</a>
-<header class="topbar" data-od-id="topbar"><div class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4v7m0 0h17m-17 0v13m17-13v13"/><circle cx="5" cy="4" r="3"/><circle cx="5" cy="24" r="3"/><circle cx="22" cy="24" r="3"/></svg><span>Workflow<span class="brand-sub">\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043F\u0430\u043D\u0435\u043B\u044C</span></span></div><nav aria-label="\u0420\u0430\u0437\u0434\u0435\u043B\u044B"><a href="#graph-section">\u0413\u0440\u0430\u0444</a><a href="#charts-section">\u0414\u0430\u0448\u0431\u043E\u0440\u0434\u044B</a><a href="#activity-section">\u0421\u043E\u0431\u044B\u0442\u0438\u044F</a></nav><span id="connection" class="connection" role="status">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026</span></header>
+<header class="topbar" data-od-id="topbar"><div class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4v7m0 0h17m-17 0v13m17-13v13"/><circle cx="5" cy="4" r="3"/><circle cx="5" cy="24" r="3"/><circle cx="22" cy="24" r="3"/></svg><span>Workflow<span class="brand-sub">\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043F\u0430\u043D\u0435\u043B\u044C</span></span></div><nav aria-label="\u0420\u0430\u0437\u0434\u0435\u043B\u044B"><a href="#monitor-section">\u0410\u0433\u0435\u043D\u0442\u044B</a><a href="#graph-section">\u0413\u0440\u0430\u0444</a><a href="#charts-section">\u041C\u0435\u0442\u0440\u0438\u043A\u0438</a><a href="#results-section">\u0418\u0442\u043E\u0433\u0438</a></nav><span id="connection" class="connection" role="status">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026</span></header>
 <main id="main">
 <div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
 <section id="notice" class="notice" role="alert" hidden><h2>\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</h2><p id="notice-text"></p></section>
-<section class="metrics" aria-label="\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" data-od-id="metrics"><div><span>\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</span><strong id="run-status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435</strong></div><div><span>\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0444\u0430\u0437\u044B</span><strong id="active-count">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B / \u043B\u0438\u043C\u0438\u0442</span><strong id="tokens">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B \u0438\u0437 \u043A\u044D\u0448\u0430</span><strong id="cached">\u2014</strong></div></section>
+<p class="run-context"><span id="history-state"></span>\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u043F\u0430\u043F\u043A\u0430: <code id="workspace">\u2014</code><span id="cli-runtime"></span></p>
+<section class="metrics" aria-label="\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" data-od-id="metrics"><div><span>\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</span><strong id="run-status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435</strong></div><div><span>\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0444\u0430\u0437\u044B</span><strong id="active-count">\u2014</strong></div><div><span>\u0423\u0447\u0442\u0451\u043D\u043D\u044B\u0435 \u0442\u043E\u043A\u0435\u043D\u044B / \u043B\u0438\u043C\u0438\u0442</span><strong id="tokens">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B \u0438\u0437 \u043A\u044D\u0448\u0430</span><strong id="cached">\u2014</strong></div></section>
+<section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">\u0412\u042B\u041F\u041E\u041B\u041D\u0415\u041D\u0418\u0415 \u0418 \u0412\u042B\u0412\u041E\u0414</p><h2>\u0410\u0433\u0435\u043D\u0442\u044B</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p><div class="monitor-layout"><div class="agent-column"><div class="agent-tools"><label>\u041D\u0430\u0439\u0442\u0438 \u0430\u0433\u0435\u043D\u0442\u0430<input id="agent-search" type="search" placeholder="\u0418\u043C\u044F \u0438\u043B\u0438 \u0444\u0430\u0437\u0430" autocomplete="off"></label><button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button></div><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div><div class="output-pane"><div class="output-heading"><h3 id="output-title">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
 <section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0421\u0442\u0440\u0435\u043B\u043A\u0438 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u044E\u0442 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0438, \u0430 \u043D\u0435 \u0441\u043E\u0441\u0435\u0434\u0441\u0442\u0432\u043E \u0444\u0430\u0437 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435. \u041F\u0443\u043D\u043A\u0442\u0438\u0440 \u2014 \u043F\u043E\u0442\u043E\u043A \u0434\u0430\u043D\u043D\u044B\u0445 \u0438\u043B\u0438 \u043F\u043E\u0432\u0442\u043E\u0440.</p><div id="graph" class="graph-wrap" aria-label="\u0413\u0440\u0430\u0444 \u0444\u0430\u0437"><p class="empty">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0433\u0440\u0430\u0444\u0430\u2026</p></div><div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div><div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
-<section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u0416\u0438\u0432\u044B\u0435 \u0434\u0430\u0448\u0431\u043E\u0440\u0434\u044B</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
+<section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
+<section id="results-section" class="panel" data-od-id="results"><div class="section-heading"><div><p class="eyebrow">\u0421\u041E\u0425\u0420\u0410\u041D\u0401\u041D\u041D\u042B\u0415 \u0420\u0415\u0417\u0423\u041B\u042C\u0422\u0410\u0422\u042B</p><h2>\u0418\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</h2></div><span id="result-state" class="subtle"></span></div><pre id="result" class="workflow-result">\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.</pre><div id="pending-actions" class="pending-actions" hidden></div><h3 class="result-heading">\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B</h3><div id="artifacts" class="artifact-list"></div><h3 class="result-heading">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F report()</h3><div id="reports" class="report-list"></div></section>
 <section id="activity-section" class="panel" data-od-id="activity"><div class="section-heading"><h2>\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</h2><span class="subtle">\u0416\u0443\u0440\u043D\u0430\u043B \u0437\u0430\u043F\u0443\u0441\u043A\u0430</span></div><pre id="activity">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0439\u2026</pre><div id="run-error" class="notice" hidden></div><ul id="run-warnings" class="warnings"></ul></section>
 <footer>\u0422\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440. \u0417\u0430\u043F\u0443\u0441\u043A, \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0438 \u043E\u0442\u0432\u0435\u0442\u044B \u043D\u0430 \u0432\u043E\u043F\u0440\u043E\u0441\u044B \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u0432 Codex. \u042F\u0432\u043D\u044B\u0439 \u0432\u0445\u043E\u0434: <code>$workflow</code>.</footer>
 </main></body></html>`;
@@ -236117,125 +236682,13 @@ var PANEL_CSS = `
 :root{--bg:#f6f6f1;--surface:#fff;--fg:#111827;--muted:#58616f;--border:#d9ddd9;--accent:#c3420b;--success:#246c41;--success-bg:#eef7ef;--warn:#965600;--warn-bg:#fff6e5;--danger:#a32626;--danger-bg:#fff0ed;--edge:#707a86;--radius:12px;--space:24px;--font:"Segoe UI",Arial,sans-serif;--mono:"Cascadia Code",Consolas,"Courier New",monospace;--font-display:"Segoe UI",Arial,sans-serif;--motion:150ms}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:94px}body{margin:0;color:var(--fg);background:var(--bg);font:15px/1.55 var(--font)}button,a{-webkit-tap-highlight-color:transparent}button{font:inherit;cursor:pointer;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:7px;min-height:44px;padding:9px 14px;transition:background var(--motion)}button:hover{background:var(--bg)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}a{color:inherit}h1,h2,p{margin:0}h1,h2{font-family:var(--font-display)}h1{font-size:30px;font-weight:600;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}h2{font-size:19px;font-weight:600;line-height:1.3}code,pre{font-family:var(--mono)}[hidden]{display:none!important}
 .skip{position:fixed;top:0;left:12px;transform:translateY(-120%);background:var(--surface);padding:12px;z-index:10}.skip:focus{transform:none}.topbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:32px;padding:16px 32px;background:var(--surface);border-bottom:1px solid var(--border)}.brand{display:flex;gap:12px;align-items:center;font-weight:600;line-height:1.1}.brand svg{width:28px;height:28px;fill:var(--surface);stroke:var(--accent);stroke-width:1.8}.brand-sub{display:block;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.02em;margin-top:5px}nav{display:flex;gap:6px}nav a{padding:10px;text-decoration:none;border-radius:6px;font-size:14px}nav a:hover{background:var(--bg)}.connection{margin-left:auto;color:var(--success);font-size:13px;letter-spacing:.01em}.connection.offline{color:var(--warn)}main{max-width:1320px;margin:auto;padding:36px 32px 24px}.heading{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-bottom:30px}.eyebrow{font-size:10px;letter-spacing:.09em;color:var(--muted);margin-bottom:7px;font-weight:600}.run-meta{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:12px;margin-top:12px;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-shrink:0}.subtle{font-size:12px;color:var(--muted);letter-spacing:.01em}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:30px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.metrics>div{padding:18px 20px 18px 0}.metrics span{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}.metrics strong{font-family:var(--mono);font-size:20px;font-weight:500;overflow-wrap:anywhere}.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--space);margin-bottom:30px}.section-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.explanation{font-size:13px;color:var(--muted);margin:-7px 0 18px;max-width:80ch}.graph-wrap{overflow:auto;border:1px solid var(--border);border-radius:8px;background-color:var(--bg);background-image:radial-gradient(var(--border) .7px,transparent .7px);background-size:16px 16px;min-height:210px}.phase-svg{display:block;max-width:none;margin-inline:auto}.phase-svg .edge{stroke:var(--edge);stroke-width:1.6;fill:none}.phase-svg .edge.loop,.phase-svg .edge.stream{stroke-dasharray:5 4}.phase-node{cursor:pointer}.phase-node rect{fill:var(--surface);stroke:var(--edge);stroke-width:1.1}.phase-node.active rect{stroke:var(--accent);stroke-width:2}.phase-node.settled rect{fill:var(--success-bg);stroke:var(--success)}.phase-node.waiting rect,.phase-node.stopped rect{fill:var(--warn-bg);stroke:var(--warn)}.phase-node:focus rect,.phase-node.selected rect{stroke:var(--accent);stroke-width:2.5}.phase-node text{fill:var(--fg);font-family:var(--font);font-size:13px}.phase-node .node-status{fill:var(--muted);font-family:var(--mono);font-size:10px}.legend{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:11px;color:var(--muted);margin-top:14px}.legend span{display:flex;align-items:center;gap:6px}.swatch{width:9px;height:9px;border:1px solid var(--edge);border-radius:2px;background:var(--surface)}.swatch.active{border:2px solid var(--accent)}.swatch.settled{background:var(--success-bg);border-color:var(--success)}.swatch.waiting{background:var(--warn-bg);border-color:var(--warn)}.phase-detail{font-size:13px;color:var(--muted);padding:14px 0;min-height:50px;overflow-wrap:anywhere}summary{cursor:pointer;padding:10px 0;font-size:13px;min-height:44px}.edge-list,.warnings{font-size:12px;padding-left:20px;overflow-wrap:anywhere}.warnings{color:var(--warn);margin:12px 0 0}.edge-list li,.warnings li{padding:3px 0}.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:30px}.chart-card{padding:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);min-width:0}.chart-card h3{margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere}.chart-top{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:12px}.chart-top .latest{font:24px var(--mono)}.chart-caption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}.chart-svg{width:100%;display:block}.chart-svg text{fill:var(--muted);font:11px var(--font)}.chart-svg .grid{stroke:var(--border);stroke-width:1}.chart-svg .series{stroke:var(--success);stroke-width:2.3;fill:none}.chart-svg .bar{fill:var(--success)}.chart-svg .dot{fill:var(--success)}.empty{padding:40px 24px;color:var(--muted);font-size:14px;text-align:center;max-width:70ch;margin:auto}.chart-grid>.empty{grid-column:1/-1;border:1px dashed var(--border);border-radius:var(--radius);width:100%}table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}th{font-weight:600}pre{margin:0;font-size:12px;line-height:1.8;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}.notice{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger);border-radius:8px;padding:16px;margin:0 0 24px;overflow-wrap:anywhere}.notice h2{font-size:16px;margin-bottom:6px}.notice p{font-size:13px}footer{font-size:12px;color:var(--muted);padding:0 0 12px;max-width:90ch}
-@media(max-width:900px){.topbar{padding:14px 20px;gap:16px}main{padding:28px 20px}.heading{align-items:start;flex-direction:column;gap:18px}.chart-grid{grid-template-columns:1fr}.metrics strong{font-size:18px}}
-@media(max-width:540px){.topbar{flex-wrap:wrap;padding:12px 16px;gap:12px}.topbar nav{order:3;width:100%;justify-content:space-between}.connection{font-size:11px}.brand-sub{font-size:10px}main{padding:24px 16px}.heading{margin-bottom:22px}h1{font-size:25px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.metrics>div{padding:14px 0}.panel{padding:16px;margin-bottom:24px}.section-heading{align-items:start;flex-direction:column;gap:8px}.actions{width:100%}.actions button{flex:1;padding:9px 8px;font-size:13px}.chart-card{padding:16px}.legend{gap:8px 12px}.run-meta{gap:7px}html{scroll-padding-top:130px}}
+.run-context{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--muted);margin:-14px 0 22px;overflow-wrap:anywhere}.run-context code{color:var(--fg)}#history-state:empty{display:none}.monitor-note{font-size:13px;color:var(--muted);margin:-7px 0 20px;max-width:95ch;overflow-wrap:anywhere}.monitor-layout{display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.8fr);gap:24px}.agent-column,.output-pane{min-width:0}.agent-tools{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}input,select{min-width:0;width:100%;min-height:44px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--fg);font:14px var(--font);padding:9px 11px}input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.agent-list{display:flex;flex-direction:column;gap:8px;max-height:430px;overflow:auto;padding:3px}.agent-card{width:100%;text-align:left;padding:13px;display:flex;flex-direction:column;gap:7px;line-height:1.5}.agent-card[aria-pressed=true]{border-color:var(--fg);background:var(--bg)}.agent-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px}.agent-name{font-size:14px;font-weight:600;overflow-wrap:anywhere}.agent-state{font-size:11px;color:var(--muted)}.agent-card[data-state=running] .agent-state,.agent-card[data-state=completed] .agent-state{color:var(--success)}.agent-card[data-state=waiting_question] .agent-state,.agent-card[data-state=retrying] .agent-state,.agent-card[data-state=unknown] .agent-state{color:var(--warn)}.agent-card[data-state=errored] .agent-state{color:var(--danger)}.agent-caption,.agent-time{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.output-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.output-heading h3{margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere}.output-heading button{font-size:12px;padding:7px 11px;flex-shrink:0}.agent-detail{color:var(--muted);font-size:12px;min-height:48px;overflow-wrap:anywhere;margin-bottom:12px}.output-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}.output-search{flex:1 1 200px}.output-toolbar>label:not(.output-search){flex:1 1 150px}.console-actions{display:flex;gap:8px}.console-actions button{font-size:12px;padding:8px 11px;white-space:nowrap}.output-status{font-size:12px;color:var(--muted);margin:4px 0 10px;min-height:19px;overflow-wrap:anywhere}.output-console{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:16px;height:330px;max-height:440px;line-height:1.7;tab-size:2}.output-console:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.workflow-result{max-height:300px;padding:16px;background:var(--bg);border:1px solid var(--border);border-radius:8px}.result-heading{font-size:15px;font-weight:600;margin:22px 0 10px}.artifact-list,.report-list{display:flex;flex-direction:column;gap:10px}.artifact-entry,.report-entry{border:1px solid var(--border);border-radius:8px;padding:14px;min-width:0;overflow-wrap:anywhere}.artifact-entry.primary{border-color:var(--success)}.artifact-entry strong{display:block;font-weight:600;font-size:14px}.artifact-entry code{display:block;font-size:12px;margin:7px 0;overflow-wrap:anywhere}.report-entry pre{max-height:180px;margin-top:7px}.artifact-list>.empty,.report-list>.empty{padding:14px 0;margin:0;text-align:left;font-size:13px}.pending-actions{padding:14px;background:var(--warn-bg);color:var(--warn);border-radius:8px;margin-top:16px;font-size:13px;overflow-wrap:anywhere}.pending-actions p+p{margin-top:8px}
+@media(max-width:1050px){.monitor-layout{grid-template-columns:minmax(230px,.85fr) minmax(0,1.5fr);gap:18px}}
+@media(max-width:900px){.monitor-layout{grid-template-columns:1fr}.agent-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:300px}.agent-tools{flex-direction:row;align-items:end}.agent-tools label{flex:1}.output-console{height:330px}.topbar{padding:14px 20px;gap:16px}main{padding:28px 20px}.heading{align-items:start;flex-direction:column;gap:18px}.chart-grid{grid-template-columns:1fr}.metrics strong{font-size:18px}}
+@media(max-width:540px){.agent-list{grid-template-columns:1fr;max-height:300px}.agent-tools{align-items:stretch;flex-direction:column}.console-actions{width:100%}.console-actions button{flex:1;white-space:normal}.output-heading{align-items:start}.output-console{padding:12px;height:300px}.output-toolbar>label{flex-basis:100%}.run-context{font-size:11px;gap:6px}.topbar{flex-wrap:wrap;padding:12px 16px;gap:12px}.topbar nav{order:3;width:100%;justify-content:space-between}.connection{font-size:11px}.brand-sub{font-size:10px}main{padding:24px 16px}.heading{margin-bottom:22px}h1{font-size:25px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.metrics>div{padding:14px 0}.panel{padding:16px;margin-bottom:24px}.section-heading{align-items:start;flex-direction:column;gap:8px}.actions{width:100%}.actions button{flex:1;padding:9px 8px;font-size:13px}.chart-card{padding:16px}.legend{gap:8px 12px}.run-meta{gap:7px}html{scroll-padding-top:130px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 `;
-var PANEL_SCRIPT = String.raw`
-(() => {
-  'use strict';
-  const $ = (id) => document.getElementById(id);
-  const number = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(n || 0);
-  const states = { pending:'ожидает', active:'в работе', settled:'нет активных операций', waiting:'нужно продолжение', stopped:'остановлена' };
-  const statuses = { awaiting_confirmation:'Нужно подтверждение', running:'Выполняется', waiting_holes:'Ожидает продолжения', completed:'Завершён', errored:'Ошибка', stopped:'Остановлен', superseded:'Заменён' };
-  const kinds = { data:'данные', control:'ожидание', stream:'поток', loop:'повтор' };
-  const el = (tag, text, className) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; };
-  const svg = (tag, attrs, text) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k,v] of Object.entries(attrs || {})) n.setAttribute(k,String(v)); if (text !== undefined) n.textContent = text; return n; };
-  const text = (id, value) => { const n = $(id); if (n.textContent !== String(value)) n.textContent = value; };
-  let last, paused = false, selected = '', stream;
-  const params = new URLSearchParams(location.hash.slice(1));
-  const run = params.get('run'), token = params.get('token');
-  const endpoint = (route) => route + '?' + new URLSearchParams({ run, token });
-  function notice(message) { $('notice').hidden = !message; text('notice-text', message || ''); }
-  function connection(message, offline) { text('connection', message); $('connection').classList.toggle('offline', !!offline); }
-  function list(id, values) { $(id).replaceChildren(...values.map((v) => el('li',v))); }
-  function detail(graph) {
-    const n = graph.nodes.find((v) => v.id === selected);
-    if (!n) { text('phase-detail','Выберите узел, чтобы увидеть его связи и число операций.'); return; }
-    const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
-    text('phase-detail', n.label + ' — ' + (states[n.state] || n.state) + '; ask: ' + number(n.asks) + '; команды: ' + number(n.worldRuns) + (inputs.length ? '; зависит от: ' + inputs.join(', ') : '; входящих зависимостей нет'));
-  }
-  function drawGraph(graph) {
-    const target = $('graph'), nodes = graph.nodes || [], edges = graph.edges || [];
-    text('phase-count',number(nodes.length) + ' фаз · ' + number(edges.length) + ' связей');
-    if (!nodes.length) { target.replaceChildren(el('p','В скрипте пока нет phase(). Добавьте маркеры, чтобы увидеть граф.','empty')); list('edges',[]); list('graph-warnings',[]); return; }
-    const ids = new Set(nodes.map((n) => n.id)), rank = new Map(nodes.map((n) => [n.id,0])), degree = new Map(nodes.map((n) => [n.id,0]));
-    const forward = edges.filter((e) => e.kind !== 'loop' && e.from !== e.to && ids.has(e.from) && ids.has(e.to));
-    for (const e of forward) degree.set(e.to, degree.get(e.to) + 1);
-    const queue = nodes.filter((n) => degree.get(n.id) === 0).map((n) => n.id);
-    for (let i=0; i<queue.length; i++) for (const e of forward.filter((e) => e.from === queue[i])) {
-      rank.set(e.to,Math.max(rank.get(e.to), rank.get(e.from) + 1));
-      degree.set(e.to,degree.get(e.to)-1); if (!degree.get(e.to)) queue.push(e.to);
-    }
-    const rows = new Map(), positions = new Map();
-    for (const n of nodes) { const level = rank.get(n.id); const row = rows.get(level) || 0; positions.set(n.id,{x:30+level*290,y:36+row*112}); rows.set(level,row+1); }
-    const width = Math.max(570,(Math.max(...rank.values())+1)*290+30), height = Math.max(210,Math.max(...rows.values())*112+60);
-    const drawing = svg('svg',{viewBox:'0 0 '+width+' '+height,width,height,class:'phase-svg',role:'group','aria-label':'Граф зависимостей фаз. Текстовые связи перечислены ниже.'});
-    const defs = svg('defs'); const marker = svg('marker',{id:'arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'}); marker.append(svg('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'var(--edge)'})); defs.append(marker); drawing.append(defs);
-    for (const e of edges) {
-      const a=positions.get(e.from),b=positions.get(e.to); if(!a||!b)continue;
-      const x=a.x+220,y=a.y+35, bx=b.x,by=b.y+35;
-      const d=bx>x ? 'M '+x+' '+y+' C '+(x+35)+' '+y+', '+(bx-35)+' '+by+', '+bx+' '+by : 'M '+x+' '+y+' C '+(x+36)+' '+(y+65)+', '+(bx-24)+' '+(by+65)+', '+bx+' '+by;
-      const path=svg('path',{d,class:'edge '+e.kind,'marker-end':'url(#arrow)','data-from':e.from,'data-to':e.to}); path.append(svg('title',{},e.from+' → '+e.to+' ('+(kinds[e.kind]||e.kind)+')')); drawing.append(path);
-    }
-    for (const n of nodes) {
-      const p=positions.get(n.id); const state=states[n.state]?n.state:'pending';
-      const group=svg('g',{transform:'translate('+p.x+','+p.y+')',class:'phase-node '+state+(selected===n.id?' selected':''),tabindex:0,role:'button','aria-label':n.label+': '+(states[state]||state),'data-phase':n.id});
-      group.append(svg('title',{},n.label),svg('rect',{width:220,height:72,rx:8}),svg('text',{x:14,y:27},n.label.length>28?n.label.slice(0,27)+'…':n.label),svg('text',{x:14,y:50,class:'node-status'},states[state]));
-      const select=()=>{selected=n.id; for(const g of drawing.querySelectorAll('[data-phase]'))g.classList.toggle('selected',g.dataset.phase===selected); detail(graph);};
-      group.addEventListener('click',select);group.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});drawing.append(group);
-    }
-    const scroll=target.scrollLeft;target.replaceChildren(drawing);target.scrollLeft=scroll;
-    list('edges',edges.map((e)=>e.from+' → '+e.to+' · '+(kinds[e.kind]||e.kind)));
-    list('graph-warnings',(graph.warnings||[]).map((w)=>'Строка '+w.line+': '+w.message)); detail(graph);
-  }
-  function drawChart(chart) {
-    const card=el('article',undefined,'chart-card');card.dataset.chart=chart.id;
-    const top=el('div',undefined,'chart-top'),heading=el('div');heading.append(el('h3',chart.title),el('p',chart.mode==='stream'?'Поток report → '+chart.id:'Статические данные','subtle'));top.append(heading);
-    const points=chart.points||[]; if(points.length)top.append(el('span',number(points[points.length-1].value),'latest'));card.append(top);
-    if(!points.length){card.append(el('p','Ожидание точек. Публикуйте report(item, '+JSON.stringify(chart.id)+') с полями осей.','empty'));return card;}
-    const plot=svg('svg',{viewBox:'0 0 680 230',class:'chart-svg',role:'img','aria-label':chart.title+': '+points.length+' точек; последняя '+points[points.length-1].label+' = '+points[points.length-1].value});
-    const low=Math.min(0,...points.map((p)=>p.value)),high=Math.max(0,...points.map((p)=>p.value)),span=(high-low)||1;
-    const x=(i)=>58+(points.length===1?280:i/(points.length-1)*590), y=(v)=>185-(v-low)/span*160;
-    for(let i=0;i<3;i++){const v=low+span*i/2,py=y(v);plot.append(svg('line',{x1:55,x2:652,y1:py,y2:py,class:'grid'}),svg('text',{x:48,y:py+4,'text-anchor':'end'},number(v)));}
-    if(chart.type==='bar') {
-      const shown=points.slice(-200),step=590/shown.length;
-      for(let i=0;i<shown.length;i++){const p=shown[i],r=svg('rect',{x:58+i*step,y:Math.min(y(p.value),y(0)),width:Math.max(1,step-4),height:Math.max(1,Math.abs(y(p.value)-y(0))),class:'bar'});r.append(svg('title',{},p.label+': '+p.value));plot.append(r);}
-    } else {
-      plot.append(svg('polyline',{points:points.map((p,i)=>x(i)+','+y(p.value)).join(' '),class:'series'}));
-      plot.append(svg('circle',{cx:x(points.length-1),cy:y(points[points.length-1].value),r:4,class:'dot'}));
-    }
-    plot.append(svg('text',{x:58,y:209},String(points[0].label).slice(0,32)),svg('text',{x:652,y:209,'text-anchor':'end'},String(points[points.length-1].label).slice(0,32)));
-    card.append(plot,el('p',chart.xLabel+' / '+chart.yLabel+' · '+number(points.length)+' точек'+(chart.type==='bar'&&points.length>200?' · последние 200 на графике':''),'chart-caption'));
-    const details=el('details');details.append(el('summary','Посмотреть значения'));
-    const table=el('table');const head=el('thead'),tr=el('tr');tr.append(el('th',chart.xLabel),el('th',chart.yLabel));head.append(tr);const body=el('tbody');
-    for(const p of points.slice(-100)){const row=el('tr');row.append(el('td',p.label),el('td',number(p.value)));body.append(row);}table.append(head,body);details.append(table);card.append(details);
-    if(chart.invalidItems)card.append(el('p','Пропущено некорректных записей: '+number(chart.invalidItems),'warnings'));
-    return card;
-  }
-  function render(s) {
-    last=s; if(paused)return;
-    text('run-name',s.name);text('run-id',s.id);text('run-status',statuses[s.status]||s.status);
-    text('updated','Обновлено '+new Date().toLocaleTimeString('ru-RU'));document.title=s.name+' — Workflow';
-    const graph=s.phaseGraph||{nodes:[],edges:[],warnings:[]};text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
-    text('tokens',number(s.tokens)+(s.budget?' / '+number(s.budget.cap):''));text('cached',number(s.cachedTokens));drawGraph(graph);
-    $('charts').replaceChildren(...((s.dashboards||[]).length?s.dashboards.map(drawChart):[el('p','Дашбордов пока нет. Объявите artifact.chart с осями x/y и направьте в него report(item, tag).','empty')]));
-    text('activity',(s.log||[]).join('\n')||'В журнале ещё нет сообщений log().');
-    $('run-error').hidden=!s.error;text('run-error',s.error?(s.error.message||JSON.stringify(s.error)):'');list('run-warnings',s.warnings||[]);
-  }
-  async function refresh() {
-    try {
-      const response=await fetch(endpoint('/api/snapshot'),{signal:AbortSignal.timeout(10000)});const payload=await response.json();
-      if(!response.ok)throw new Error(payload.error||'HTTP '+response.status);notice('');render(payload);return true;
-    } catch(error){notice(error.message+' Проверьте, что Codex открыт, затем нажмите «Обновить».');return false;}
-  }
-  async function connect() {
-    if(!run||!token){notice('Откройте приватную ссылку, которую возвращает workflow_view в Codex.');connection('Нет ссылки',true);return;}
-    stream?.close();connection('Подключение…',true);
-    if(!await refresh()){connection('Нет соединения',true);return;}
-    stream=new EventSource(endpoint('/events'));
-    stream.addEventListener('snapshot',(event)=>{try{notice('');render(JSON.parse(event.data));connection(paused?'Отображение на паузе':'Подключено · SSE',paused);}catch{notice('Не удалось прочитать обновление. Нажмите «Обновить».');}});
-    stream.onerror=()=>connection('Переподключение…',true);
-  }
-  // Keep the private run/token fragment intact when navigating between sections.
-  for (const link of document.querySelectorAll('a[href^="#"]')) link.addEventListener('click',(event)=>{
-    event.preventDefault();const target=$(link.getAttribute('href').slice(1));
-    target?.scrollIntoView();if(target?.id==='main'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
-  });
-  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);connection(paused?'Отображение на паузе':'Подключено · SSE',paused);});
-  $('refresh').addEventListener('click',connect);window.addEventListener('pagehide',()=>stream?.close());connect();
-})();
-`;
+var PANEL_SCRIPT = "(" + startPanel.toString() + ")();";
 var PANEL_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f6f6f1"/><path d="M9 6v8h14v12M9 14v12" fill="none" stroke="#c3420b" stroke-width="2"/><g fill="#f6f6f1" stroke="#c3420b" stroke-width="2"><circle cx="9" cy="6" r="3"/><circle cx="9" cy="26" r="3"/><circle cx="23" cy="26" r="3"/></g></svg>`;
 
 // dist/viewer.js

@@ -93,8 +93,12 @@ Invoke **`$workflow`**, or select **Workflow** in `/skills`. The small entry ski
 `dynamic-workflows` when a script needs to be authored. No native `/workflow` command
 or Codex fork is required.
 
-`workflow_view { run_id }` returns a private `http://127.0.0.1:...` link. It shows the
-planned/live dependency graph, per-phase activity, report-backed dashboards and logs.
+`workflow_view { run_id }` returns a private `http://127.0.0.1:...` link. Agent cards and
+a public-output console appear first, without chart setup: choose an ask or a phase,
+search/filter output, pause display, toggle follow and copy the current filtered view.
+The workspace and verified CLI version are visible. Final results, ordinary `report()`
+items and artifact paths have their own section; generated HTML is never executed.
+The planned/live dependency graph and report-backed metric charts remain available.
 The viewer is read-only: execution, approvals, holes and questions stay in Codex.
 It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
