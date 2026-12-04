@@ -50,6 +50,24 @@ test("MCP rejects an unknown caller root and persists explicit-workspace runs ac
   assert.ok(rpcBody(await next.call("workflow_list_runs")).runs.some((run) => run.id === created.run_id));
 });
 
+test("selected and advertised caller projects expose their legacy history read-only", async (t) => {
+  const f=fixture(t),id="wf-project-00000001",legacy=path.join(f.project,".codex-workflow","runs",id);
+  fs.mkdirSync(legacy,{recursive:true});const scriptPath=path.join(legacy,"script.ts");
+  fs.writeFileSync(scriptPath,"return 1;");
+  const meta=JSON.stringify({id,name:"project-local legacy",status:"completed",createdAt:"2026-12-01T00:00:00.000Z",workspace:f.project,scriptPath,maxConcurrency:4,sandbox:"read-only",args:{}});
+  fs.writeFileSync(path.join(legacy,"meta.json"),meta);
+  const advertised=await f.client("0.6.0",{roots:[{uri:pathToFileURL(f.project).href}]});
+  const listed=rpcBody(await advertised.call("workflow_list_runs"));
+  assert.ok(listed.runs.some(run=>run.id===id&&run.readOnly));
+  assert.equal(rpcBody(await advertised.call("workflow_status",{run_id:id})).readOnly,true);
+  await advertised.close();
+  const explicit=await f.client("0.6.1");
+  assert.equal(rpcBody(await explicit.call("workflow_status",{run_id:id,workspace:f.project})).readOnly,true);
+  assert.ok(rpcBody(await explicit.call("workflow_list_runs",{workspace:f.project})).runs.some(run=>run.id===id));
+  assert.equal(fs.readFileSync(path.join(legacy,"meta.json"),"utf8"),meta);
+  assert.deepEqual(fs.readdirSync(legacy).sort(),["meta.json","script.ts"]);
+});
+
 test("MCP uses one advertised file root, but never guesses among multiple roots", async (t) => {
   const f = fixture(t);
   const one = await f.client("0.6.0", { roots: [{ uri: pathToFileURL(f.project).href, name: "Project" }] });

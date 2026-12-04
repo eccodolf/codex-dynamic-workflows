@@ -23,7 +23,7 @@ export interface AgentActivity {
   tokens?: number;
   cachedTokens?: number;
   error?: string;
-  history: "live" | "saved_result";
+  history: "live" | "saved_result" | "replayed";
 }
 export interface OutputRecord {
   id: number;
@@ -51,6 +51,7 @@ export function askActivityId(key: string): string {
 /** Compact lifecycle metadata and a bounded private public-output journal, separate from replay. */
 export class ActivityStore {
   private agents = new Map<string, AgentActivity>();
+  private ownedAsks = new Set<string>();
   private records: OutputRecord[] = [];
   private sizes: number[] = [];
   private bytes = 0;
@@ -65,12 +66,18 @@ export class ActivityStore {
     this.load();
   }
 
+  beginExecution(): void {
+    this.ownedAsks.clear();
+  }
+
   queue(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "model">): void {
     const previous = this.agents.get(input.id);
+    this.ownedAsks.add(input.id);
     this.agents.set(input.id, { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: new Date().toISOString(), history: "live" });
     if (this.agents.size > LIMITS.agents) {
       const oldest = this.agents.keys().next().value!;
       this.agents.delete(oldest);
+      this.ownedAsks.delete(oldest);
       this.agentsDiscarded++;
     }
     this.transition(input.id, "queued", "queued");
@@ -97,7 +104,7 @@ export class ActivityStore {
 
   observe(id: string, attempt: number, event: PublicCodexEvent): void {
     const item = this.agents.get(id);
-    if (!item || item.attempt !== attempt || !ACTIVE.has(item.state)) return;
+    if (!item || !this.ownedAsks.has(id) || item.attempt !== attempt || !ACTIVE.has(item.state)) return;
     item.lastEventAt = new Date().toISOString();
     item.lastEvent = event.event ?? event.kind;
     if (event.sessionId) item.sessionId = event.sessionId;
@@ -115,7 +122,7 @@ export class ActivityStore {
 
   processExited(id: string, attempt: number): void {
     const item = this.agents.get(id);
-    if (item?.attempt === attempt) { item.pid = undefined; this.flush(); }
+    if (this.ownedAsks.has(id) && item?.attempt === attempt) { item.pid = undefined; this.flush(); }
   }
 
   complete(id: string, value: unknown): void {
@@ -126,22 +133,33 @@ export class ActivityStore {
   }
 
   finishPending(state: "stopped" | "errored", reason: string): void {
-    for (const item of this.agents.values()) if (ACTIVE.has(item.state)) this.transition(item.id, state, reason, { pid: undefined });
+    for (const item of this.agents.values()) if (this.ownedAsks.has(item.id) && ACTIVE.has(item.state)) this.transition(item.id, state, reason, { pid: undefined });
   }
 
-  /** Legacy runs have settled answers, not a recoverable historical event stream. No writes. */
+  /** Seed legacy answers without writes; reconcile interrupted modern completions on replay. */
   savedResult(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "model" | "tokens" | "cachedTokens">, value: unknown): void {
-    if (this.agents.has(input.id)) return;
+    const existing = this.agents.get(input.id);
+    if (existing) {
+      if (!this.ownedAsks.has(input.id) && (existing.state !== "completed" || existing.pid !== undefined)) {
+        Object.assign(existing, { state: "completed", pid: undefined, endedAt: undefined, history: "replayed" });
+        this.writeOutput(existing, { kind: "result", text: display(value), historical: true, event: "replay" });
+        this.flush();
+      }
+      return;
+    }
     const item: AgentActivity = { ...input, state: "completed", attempt: 0, history: "saved_result" };
     this.agents.set(item.id, item);
-    if (this.agents.size > LIMITS.agents) { this.agents.delete(this.agents.keys().next().value!); this.agentsDiscarded++; }
+    if (this.agents.size > LIMITS.agents) {
+      const oldest = this.agents.keys().next().value!;
+      this.agents.delete(oldest); this.ownedAsks.delete(oldest); this.agentsDiscarded++;
+    }
     this.retain({ id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
   }
 
   snapshot(owned: boolean) {
     return {
       owned,
-      agents: [...this.agents.values()].map((item) => !owned && ACTIVE.has(item.state)
+      agents: [...this.agents.values()].map((item) => (!owned || !this.ownedAsks.has(item.id)) && ACTIVE.has(item.state)
         ? { ...item, state: "unknown" as const, lastKnownState: item.state }
         : { ...item }),
       outputCursor: this.cursor,
@@ -170,11 +188,11 @@ export class ActivityStore {
     };
   }
 
-  private writeOutput(item: AgentActivity, event: Pick<OutputRecord, "kind" | "text" | "itemId" | "event" | "exitCode">): void {
+  private writeOutput(item: AgentActivity, event: Pick<OutputRecord, "kind" | "text" | "itemId" | "event" | "exitCode" | "historical">): void {
     const record: OutputRecord = {
       id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: item.attempt,
-      time: new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
-      itemId: event.itemId, event: event.event, exitCode: event.exitCode,
+      time: event.historical ? undefined : new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
+      itemId: event.itemId, event: event.event, exitCode: event.exitCode, historical: event.historical,
     };
     this.retain(record);
     if (this.readOnly) return;

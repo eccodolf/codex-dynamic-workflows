@@ -240,6 +240,7 @@ export class WfRun {
     this.assertWritable();
     if (this.executing) throw new Error(`run ${this.id} is already executing`);
     this.executing = true;
+    this.activity.beginExecution();
     this.runtimePromise = undefined;
     this.result = undefined;
     this.error = undefined;
@@ -1281,11 +1282,19 @@ export interface EngineOptions {
 
 export class Engine {
   readonly runs = new Map<string, WfRun>();
+  private readonly legacyRunDirs: Set<string>;
 
-  constructor(public readonly workspace: string, private readonly options: EngineOptions = {}) {}
+  constructor(public readonly workspace: string, private readonly options: EngineOptions = {}) {
+    this.legacyRunDirs = new Set(options.legacyRunDirs ?? []);
+  }
 
   runsDir(): string {
     return this.options.runsRoot ?? path.join(this.workspace, ".codex-workflow", "runs");
+  }
+
+  includeWorkspaceHistory(workspace: string): void {
+    const dir = path.join(workspace, ".codex-workflow", "runs");
+    if (path.resolve(dir) !== path.resolve(this.runsDir())) this.legacyRunDirs.add(dir);
   }
 
   createRun(opts: {
@@ -1362,7 +1371,7 @@ export class Engine {
     if (!/^wf-[a-z0-9]+-[a-z0-9]+$/.test(id)) throw new Error(`no workflow run "${id}": invalid run id`);
     const live = this.runs.get(id);
     if (live) return live;
-    for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
       const dir = path.join(root, id);
       if (!fs.existsSync(path.join(dir, "meta.json"))) continue;
       const run = WfRun.load(dir, path.resolve(root) !== path.resolve(this.runsDir()));
@@ -1374,7 +1383,7 @@ export class Engine {
 
   listRuns(): WfRun[] {
     const out = new Map<string, WfRun>();
-    for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+    for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
       if (!fs.existsSync(root)) continue;
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory() || out.has(entry.name)) continue;

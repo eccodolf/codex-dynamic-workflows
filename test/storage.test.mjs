@@ -13,7 +13,7 @@ function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"wf-storage-"));
   const cache=path.join(root,"plugin-cache"),project=path.join(root,"actual-project"),runsRoot=path.join(root,"persistent","runs");
   fs.mkdirSync(cache);fs.mkdirSync(project);fs.writeFileSync(path.join(project,"note.txt"),"project data");
-  const engine=new Engine(cache,storageOptions(project,cache,{CODEX_HOME:path.join(root,"home"),CODEX_WF_DATA_DIR:path.dirname(runsRoot)}));
+  const engine=new Engine(cache,storageOptions(cache,cache,{CODEX_HOME:path.join(root,"home"),CODEX_WF_DATA_DIR:path.dirname(runsRoot)}));
   const ctx={engine,store:new Store(cache),pluginRoot:cache};
   t.after(async()=>{await ctx.viewer?.close();fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
   return {root,cache,project,runsRoot,engine,ctx};
@@ -26,6 +26,13 @@ test("a plugin-root default is rejected instead of silently writing into the ver
   assert.equal(response.isError,true);
   assert.match(response.text,/workspace|working directory/i);
   assert.equal(fs.existsSync(path.join(f.cache,".codex-workflow")),false);
+});
+
+test("an unknown MCP caller root is rejected even when the server cwd is outside the plugin", async(t)=>{
+  const f=fixture(t);f.ctx.engine=new Engine(f.project,{runsRoot:f.runsRoot});f.ctx.workspaceHint=async()=>undefined;
+  const result=await callTool(f.ctx,"workflow_create",{script:"return 1;"});
+  assert.equal(result.isError,true);assert.match(result.text,/workspace|working directory/i);
+  assert.equal(fs.existsSync(path.join(f.project,".codex-workflow")),false);
 });
 
 test("explicit workspace controls relative paths, files and world.run, while history stays outside the plugin", async(t)=>{
@@ -130,6 +137,13 @@ test("storage discovery stays within this plugin's immediate version siblings", 
   const external=storageOptions(f.project,f.cache,{CODEX_WF_DATA_DIR:path.join(f.root,"state")});
   assert.equal(external.runsRoot,path.join(f.root,"state","runs"));
   assert.equal(fs.existsSync(path.join(f.root,"state")),false,"discovery must not write");
+});
+
+test("stored run status remains readable when an optional caller workspace no longer exists",async(t)=>{
+  const f=fixture(t);f.ctx.engine=new Engine(path.join(f.root,"deleted-project"),{runsRoot:f.runsRoot});f.ctx.explicitWorkspace=true;
+  const run=f.ctx.engine.createRun({name:"stored",workspace:f.project,script:"return 1;"});
+  const result=parse(await callTool(f.ctx,"workflow_status",{run_id:run.id}));
+  assert.equal(result.id,run.id);assert.equal(result.workspace,f.project);
 });
 
 test("new prepared runs survive a server restart and invalid run ids cannot escape the store", (t)=>{

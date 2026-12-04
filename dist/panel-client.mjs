@@ -32,7 +32,7 @@ export function startPanel(environment) {
         text('connection', message);
         $('connection').classList.toggle('offline', !!offline);
         if (displayed) {
-            text('run-status', offline && displayed.status === 'running' ? 'Нет подтверждения' : statuses[displayed.status] || displayed.status);
+            text('run-status', displayed.status === 'running' && (!online || !displayed.monitor?.owned) ? 'Нет подтверждения' : statuses[displayed.status] || displayed.status);
             drawAgents(displayed);
         }
     }
@@ -179,6 +179,8 @@ export function startPanel(environment) {
     function agentTiming(item) {
         if (item.history === 'saved_result')
             return 'Сохранённый ответ · поток не записан';
+        if (item.history === 'replayed')
+            return 'Ответ восстановлен из журнала';
         if (effectiveState(item) === 'unknown' && !item.lastEventAt)
             return 'Последний снимок: ' + (agentStates[item.lastKnownState || item.state] || 'нет данных');
         if (item.state === 'queued')
@@ -205,6 +207,10 @@ export function startPanel(environment) {
             text('agent-detail', 'Сохранённый ответ из журнала. Исторический поток и время запуска недоступны.');
             return;
         }
+        if (item.history === 'replayed') {
+            text('agent-detail', 'Ответ восстановлен из журнала без нового запуска CLI. Точное время завершения не записано.');
+            return;
+        }
         const parts = [item.phase || 'Без фазы', 'попытка ' + item.attempt, 'модель: ' + (item.model || 'по умолчанию Codex')];
         const state = effectiveState(item);
         if (item.cliVersion)
@@ -228,6 +234,8 @@ export function startPanel(environment) {
             notes.push('Историческая запись · только чтение.');
         if (agents.some((a) => a.history === 'saved_result'))
             notes.push('Для сохранённых ответов исторический поток недоступен.');
+        if (agents.some((a) => a.history === 'replayed'))
+            notes.push('Часть ответов восстановлена из журнала; точное время их завершения неизвестно.');
         if (agents.some((a) => effectiveState(a) === 'unknown'))
             notes.push('Текущее выполнение не подтверждено. Последний снимок не доказывает, что процесс ещё работает.');
         if (monitor.truncated)
@@ -323,7 +331,7 @@ export function startPanel(environment) {
                 if (selectedAsk)
                     query.set('ask', selectedAsk);
                 const response = await fetch('/api/output?' + query, { signal: AbortSignal.timeout(10000) }), payload = await response.json();
-                if (epoch !== outputEpoch)
+                if (epoch !== outputEpoch || paused)
                     return;
                 if (!response.ok)
                     throw new Error(payload.error || 'HTTP ' + response.status);
@@ -402,7 +410,7 @@ export function startPanel(environment) {
         displayed = s;
         text('run-name', s.name);
         text('run-id', s.id);
-        text('run-status', !online && s.status === 'running' ? 'Нет подтверждения' : statuses[s.status] || s.status);
+        text('run-status', s.status === 'running' && (!online || !s.monitor?.owned) ? 'Нет подтверждения' : statuses[s.status] || s.status);
         text('updated', 'Снимок ' + new Date().toLocaleTimeString('ru-RU'));
         document.title = s.name + ' — Workflow';
         text('workspace', s.workspace || 'Не записана');

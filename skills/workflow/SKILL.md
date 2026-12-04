@@ -42,6 +42,10 @@ description: "Use when the user explicitly invokes $workflow, asks to use a dyna
 
 ## Существующий запуск
 
+Передавай текущий абсолютный `workspace` также в `workflow_status`, `workflow_view`
+или `workflow_list_runs`, если нужна старая проектная история. Это помогает найти
+её только для чтения и не меняет записанную рабочую папку существующего run.
+
 | Запрос пользователя | Действие |
 | --- | --- |
 | Посмотреть прогресс или граф | `workflow_status`, затем `workflow_view` |

@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const require = createRequire(import.meta.url);
+const packageVersion = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 await build({
   entryPoints: ["dist/index.js"],
@@ -18,6 +19,7 @@ await build({
   target: "node20",
   outfile: "dist/index.js",
   allowOverwrite: true,
+  define: { __WF_PACKAGE_VERSION__: JSON.stringify(packageVersion) },
   banner: {
     js: [
       "import { createRequire as __wfCreateRequire } from 'node:module';",

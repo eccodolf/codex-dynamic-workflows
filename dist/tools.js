@@ -12,6 +12,7 @@ import { clamp, truncate } from "./util.js";
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
+const historyWorkspaceField = str("Optional absolute project directory for discovering read-only legacy project-local history. Does not change a run's recorded workspace.");
 export const TOOLS = [
     {
         name: "workflow_create",
@@ -55,12 +56,12 @@ export const TOOLS = [
         name: "workflow_status",
         description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. " +
             "Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
-        inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
+        inputSchema: { type: "object", properties: { run_id: str("Run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false },
     },
     {
         name: "workflow_view",
         description: "Open the read-only local viewer for a run: returns a private loopback link with automatic agent activity/public output, its phase dependency graph and optional report dashboards. No model calls. The viewer is scoped to this MCP session; do not share its private link.",
-        inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical).") }, required: ["run_id"], additionalProperties: false },
+        inputSchema: { type: "object", properties: { run_id: str("Run to view (prepared, running or historical)."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false },
     },
     {
         name: "workflow_wait",
@@ -186,12 +187,14 @@ export const TOOLS = [
     {
         name: "workflow_list_runs",
         description: "List the persistent run history and read-only legacy histories, newest first: id, name, status, workspace, when created.",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        inputSchema: { type: "object", properties: { workspace: historyWorkspaceField }, additionalProperties: false },
     },
 ];
 export async function callTool(ctx, name, args) {
     const { engine, store } = ctx;
     try {
+        if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
+            await callerWorkspace(ctx, args);
         switch (name) {
             case "workflow_create":
                 return await workflowCreate(ctx, args);
@@ -511,19 +514,35 @@ function oneOf(args, a, b, readB) {
     }
     return undefined;
 }
-async function selectWorkspace(ctx, args) {
+async function callerWorkspace(ctx, args, required = false) {
     const explicit = args.workspace !== undefined || ctx.explicitWorkspace === true;
-    const value = args.workspace ?? (ctx.explicitWorkspace ? ctx.engine.workspace : await ctx.workspaceHint?.()) ?? ctx.engine.workspace;
-    if (typeof value !== "string" || !path.isAbsolute(value) || !fs.existsSync(value) || !fs.statSync(value).isDirectory()) {
-        throw new Error("workspace must be an existing absolute working directory");
-    }
-    const workspace = fs.realpathSync(value);
-    if (!explicit && ctx.pluginRoot) {
-        const relative = path.relative(fs.realpathSync(ctx.pluginRoot), workspace);
-        if (relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) {
-            throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory, not the plugin directory");
+    const value = args.workspace !== undefined ? args.workspace : ctx.explicitWorkspace ? ctx.engine.workspace : (await ctx.workspaceHint?.()) ?? (ctx.pluginRoot ? undefined : ctx.engine.workspace);
+    if (value === undefined)
+        return undefined;
+    try {
+        if (typeof value !== "string" || !path.isAbsolute(value) || !fs.existsSync(value) || !fs.statSync(value).isDirectory()) {
+            throw new Error("workspace must be an existing absolute working directory");
         }
+        const workspace = fs.realpathSync(value);
+        if (!explicit && ctx.pluginRoot) {
+            const relative = path.relative(fs.realpathSync(ctx.pluginRoot), workspace);
+            if (relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) {
+                throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory, not the plugin directory");
+            }
+        }
+        ctx.engine.includeWorkspaceHistory(workspace);
+        return workspace;
     }
+    catch (error) {
+        if (required || args.workspace !== undefined)
+            throw error;
+        return undefined; // history lookup does not require the caller project to still exist
+    }
+}
+async function selectWorkspace(ctx, args) {
+    const workspace = await callerWorkspace(ctx, args, true);
+    if (!workspace)
+        throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory");
     return workspace;
 }
 function path2name(p) {

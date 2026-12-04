@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { Engine } from "../dist/engine.js";
 import { WorkflowViewer } from "../dist/viewer.js";
 import { askActivityId } from "../dist/activity.js";
@@ -124,6 +125,20 @@ test("historical activity and output survive reload, while another process's act
   assert.equal(restored.snapshot().monitor.agents[0].state,"completed");
   assert.equal(restored.snapshot().result,"monitor final result");
   assert.ok(restored.agentOutput().events.some(event=>event.kind==="result"&&event.text.includes("monitor final result")));
+});
+
+test("resume reconciles a journaled answer whose completion telemetry was interrupted",async(t)=>{
+  const {engine,ws}=fixture(t),run=prepared(engine,'const first=await agent("settled").ask("cached");const second=await agent("later").ask("LIVE SLOW");return {first,second};');
+  const key='a|settled|1|'+createHash('sha256').update(JSON.stringify(["cached","","",""])).digest('hex');
+  run.journal.append({k:"ask",key,agent:"settled",seq:1,prompt:"cached",result:"cached answer"});
+  run.meta.status="running";run.saveMeta();run.journal.close();
+  fs.writeFileSync(path.join(run.dir,"activity.json"),JSON.stringify({version:1,cursor:0,agents:[{id:askActivityId(key),agent:"settled",seq:1,state:"running",attempt:1,pid:54321,history:"live"}]}));
+  const resumed=new Engine(ws).getRun(run.id);engine.runs.set(run.id,resumed);resumed.resume();
+  await waitFor(()=>entries(resumed).some(item=>item.agent==="later"&&item.state==="running"));
+  const old=entries(resumed).find(item=>item.agent==="settled");
+  assert.equal(old.state,"completed");assert.equal(old.pid,undefined);assert.equal(old.history,"replayed");
+  await waitFor(()=>resumed.meta.status==="completed");
+  assert.equal(resumed.snapshot().result.first,"cached answer");assert.equal(resumed.replayedAsks,1);
 });
 
 test("escalations are waiting for an answer, not pretending that a Codex process is still running",async(t)=>{

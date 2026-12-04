@@ -102,6 +102,18 @@ test("agent selection, output filters, search and phase filtering operate on rea
   const hash=app.location.hash;app.click('nav a[href="#monitor-section"]');assert.equal(app.location.hash,hash);
 });
 
+test("an in-flight output response cannot change the console while display is paused",async(t)=>{
+  let release,requested=false;const gate=new Promise(resolve=>{release=resolve;});
+  const late={id:5,askId:A,agent:"reader",seq:1,attempt:1,kind:"message",text:"late while paused"};
+  const app=mount(t,{respond:async(url)=>{if(url.searchParams.get("after")==="4"){requested=true;await gate;return {ok:true,json:async()=>({events:[late],nextCursor:5,lastCursor:5,hasMore:false,truncated:false})};}}});
+  await app.ready();const previous=app.document.getElementById("output").textContent;
+  const next=structuredClone(app.state);next.monitor.outputCursor=5;app.emit(next);await waitFor(()=>requested);
+  app.click("#pause");release();await app.flush();
+  assert.equal(app.document.getElementById("output").textContent,previous);
+  app.click("#pause");await app.flush();
+  assert.match(app.document.getElementById("output").textContent,/late while paused/);
+});
+
 test("display pause, follow and copy never stop work or lose incoming output",async(t)=>{
   const app=mount(t);await app.ready();
   const consoleView=app.document.getElementById("output");
@@ -128,6 +140,7 @@ test("disconnected or unowned records are unconfirmed, and quiet-time labels use
   assert.match(app.document.getElementById("agents").textContent,/подтверж|неизвест/i);
   assert.equal(app.document.getElementById("output").textContent,before);
   const passive=structuredClone(app.state);passive.monitor.owned=false;app.emit(passive);await app.flush();
+  assert.match(app.document.getElementById("run-status").textContent,/подтверж|неизвест/i);
   assert.match(app.document.getElementById("agents").textContent,/подтверж|неизвест/i);
   assert.ok(!app.document.getElementById("agents").textContent.includes("thinking"));
 });
@@ -246,6 +259,13 @@ test("large results are visibly clipped, pending questions stay read-only and de
   const dead=structuredClone(state);dead.monitor.agents[0].state="errored";dead.monitor.agents[0].error="launch failed";dead.monitor.storageError="recording unavailable";dead.monitor.truncated=true;app.emit(dead);
   assert.match(app.document.getElementById('agent-detail').textContent,/launch failed/);
   assert.match(app.document.getElementById('monitor-note').textContent,/recording unavailable/);
+});
+
+test("reconciled cached answers do not display a growing duration or a live process",async(t)=>{
+  const state=snapshot();Object.assign(state.monitor.agents[0],{state:"completed",history:"replayed",pid:undefined,endedAt:undefined});
+  const app=mount(t,{snapshot:state});await app.ready();app.click('[data-ask="'+A+'"]');await app.flush();app.tick(60000);
+  const detail=app.document.getElementById('agent-detail').textContent;
+  assert.match(detail,/журнал/);assert.ok(!detail.includes('длительность'));assert.ok(!detail.includes('PID'));
 });
 
 test("legacy answers are labelled as historical and never acquire fake live timestamps",async(t)=>{

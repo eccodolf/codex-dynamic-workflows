@@ -8,6 +8,7 @@ import { setupStub, makeWorkspace, stubLogPath, waitFor } from "./helpers.mjs";
 
 let ws;
 let server;
+let serverInfo;
 let nextId = 1;
 const pending = new Map();
 let buffer = "";
@@ -67,6 +68,7 @@ before(async () => {
     clientInfo: { name: "test", version: "0" },
   });
   assert.ok(init.result);
+  serverInfo = init.result.serverInfo;
   server.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 });
 
@@ -77,6 +79,11 @@ after(() => {
 });
 
 const callTool = async (name, args) => send("tools/call", { name, arguments: args });
+
+test("the standalone bundle advertises the package version over MCP", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
+  assert.equal(serverInfo.version, manifest.version);
+});
 
 test("tools/list exposes the workflow tool surface over MCP", async () => {
   const res = await send("tools/list", {});

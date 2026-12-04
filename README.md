@@ -33,7 +33,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Subagents as real sessions** | every `agent()` is a `codex exec` session; asks on the same subagent resume that session, so context accumulates |
 | **Typed results, validated** | `ask<T>()` — the declared interface (with its JSDoc) becomes the subagent's JSON contract; the reply is checked against the declared fields, with one corrective retry, then a hard error naming the missing fields |
 | **Background runs** | `workflow_create` → confirm with the user → `workflow_start`; the run executes in the engine, Codex loops `workflow_wait` |
-| **Journals & replay** | every settled step lands in `.codex-workflow/runs/<id>/journal.jsonl`; resume/amend replay finished work at zero token cost — an interrupted run (engine process restarted) resumes, and an escalation that was waiting is re-parked under its original id without a new dispatch |
+| **Journals & replay** | every settled step lands in `<run>/journal.jsonl`; resume/amend replay finished work at zero token cost — an interrupted run (engine process restarted) resumes, and an escalation that was waiting is re-parked under its original id without a new dispatch |
 | **Human-visible progress** | `<run>/live.log` — every phase, log line, settled ask with token cost, and status transition, timestamped: `tail -f` it while the run works |
 | **Amend, don't restart** | `workflow_amend` starts a successor run importing the old run's cache — unchanged asks (same name + byte-identical prompt) settle from the journal |
 | **Holes** | `hole<T>()` parks the run mid-script; `workflow_fill_hole` splices statements in WHERE THE HOLE STANDS and replays |

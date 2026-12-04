@@ -13,11 +13,13 @@ import { Store } from "./store.js";
 import { storageOptions } from "./storage.js";
 import { TOOLS, callTool, type ToolContext } from "./tools.js";
 
+declare const __WF_PACKAGE_VERSION__: string;
+const version = typeof __WF_PACKAGE_VERSION__ === "undefined" ? "development" : __WF_PACKAGE_VERSION__;
 const workspace = path.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 const pluginRoot = fileURLToPath(new URL("../", import.meta.url));
 
 const server = new Server(
-  { name: "codex-dynamic-workflows", version: "0.1.0" },
+  { name: "codex-dynamic-workflows", version },
   { capabilities: { tools: {} } },
 );
 

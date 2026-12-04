@@ -62,6 +62,31 @@ test("a resumed request preserves already observed spend instead of resetting it
   assert.equal(next.snapshot(true).agents[0].cachedTokens,15);
 });
 
+test("loaded active rows stay unconfirmed even when another request owns the current execution",(t)=>{
+  const dir=fixture(t);fs.writeFileSync(path.join(dir,"activity.json"),JSON.stringify({version:1,cursor:0,agents:[{...request,state:"running",attempt:1,pid:54321,history:"live"}]}));
+  const store=new ActivityStore(dir);
+  assert.equal(store.snapshot(true).agents[0].state,"unknown");
+  store.queue({...request,id:"ask-"+"b".repeat(24),agent:"current"});
+  assert.equal(store.snapshot(true).agents.find(item=>item.id===request.id).state,"unknown");
+  store.finishPending("stopped","current run stopped");
+  assert.equal(store.snapshot(true).agents.find(item=>item.id===request.id).state,"unknown");
+});
+
+test("a journaled cached answer reconciles a stale active row without inventing an end timestamp",(t)=>{
+  const dir=fixture(t);fs.writeFileSync(path.join(dir,"activity.json"),JSON.stringify({version:1,cursor:0,agents:[{...request,state:"running",attempt:1,pid:54321,history:"live"}]}));
+  const store=new ActivityStore(dir);store.savedResult(request,"cached answer");
+  const row=store.snapshot(true).agents[0];
+  assert.equal(row.state,"completed");assert.equal(row.pid,undefined);assert.equal(row.endedAt,undefined);assert.equal(row.history,"replayed");
+  assert.equal(store.output().events[0].text,"cached answer");assert.equal(store.output().events[0].time,undefined);
+  assert.equal(new ActivityStore(dir).snapshot(false).agents[0].state,"completed");
+});
+
+test("a new execution must reclaim each ask before certifying its process",(t)=>{
+  const store=new ActivityStore(fixture(t));store.queue(request);store.beginAttempt(request.id,"0.173.0");store.transition(request.id,"running","started",{pid:54321});
+  store.beginExecution();assert.equal(store.snapshot(true).agents[0].state,"unknown");
+  store.queue(request);assert.equal(store.snapshot(true).agents[0].state,"queued");assert.equal(store.snapshot(true).agents[0].pid,undefined);
+});
+
 test("legacy saved answers have no invented timestamps or live history and do not write files",(t)=>{
   const dir=fixture(t),store=new ActivityStore(dir,true);
   store.savedResult(request,{approved:true});store.savedResult(request,"do not duplicate");

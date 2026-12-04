@@ -189,6 +189,7 @@ export class WfRun {
         if (this.executing)
             throw new Error(`run ${this.id} is already executing`);
         this.executing = true;
+        this.activity.beginExecution();
         this.runtimePromise = undefined;
         this.result = undefined;
         this.error = undefined;
@@ -1198,12 +1199,19 @@ export class Engine {
     workspace;
     options;
     runs = new Map();
+    legacyRunDirs;
     constructor(workspace, options = {}) {
         this.workspace = workspace;
         this.options = options;
+        this.legacyRunDirs = new Set(options.legacyRunDirs ?? []);
     }
     runsDir() {
         return this.options.runsRoot ?? path.join(this.workspace, ".codex-workflow", "runs");
+    }
+    includeWorkspaceHistory(workspace) {
+        const dir = path.join(workspace, ".codex-workflow", "runs");
+        if (path.resolve(dir) !== path.resolve(this.runsDir()))
+            this.legacyRunDirs.add(dir);
     }
     createRun(opts) {
         const id = newId("wf");
@@ -1267,7 +1275,7 @@ export class Engine {
         const live = this.runs.get(id);
         if (live)
             return live;
-        for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+        for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
             const dir = path.join(root, id);
             if (!fs.existsSync(path.join(dir, "meta.json")))
                 continue;
@@ -1279,7 +1287,7 @@ export class Engine {
     }
     listRuns() {
         const out = new Map();
-        for (const root of [this.runsDir(), ...(this.options.legacyRunDirs ?? [])]) {
+        for (const root of [this.runsDir(), ...this.legacyRunDirs]) {
             if (!fs.existsSync(root))
                 continue;
             for (const entry of fs.readdirSync(root, { withFileTypes: true })) {

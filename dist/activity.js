@@ -12,6 +12,7 @@ export class ActivityStore {
     dir;
     readOnly;
     agents = new Map();
+    ownedAsks = new Set();
     records = [];
     sizes = [];
     bytes = 0;
@@ -26,12 +27,17 @@ export class ActivityStore {
         this.readOnly = readOnly;
         this.load();
     }
+    beginExecution() {
+        this.ownedAsks.clear();
+    }
     queue(input) {
         const previous = this.agents.get(input.id);
+        this.ownedAsks.add(input.id);
         this.agents.set(input.id, { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: new Date().toISOString(), history: "live" });
         if (this.agents.size > LIMITS.agents) {
             const oldest = this.agents.keys().next().value;
             this.agents.delete(oldest);
+            this.ownedAsks.delete(oldest);
             this.agentsDiscarded++;
         }
         this.transition(input.id, "queued", "queued");
@@ -61,7 +67,7 @@ export class ActivityStore {
     }
     observe(id, attempt, event) {
         const item = this.agents.get(id);
-        if (!item || item.attempt !== attempt || !ACTIVE.has(item.state))
+        if (!item || !this.ownedAsks.has(id) || item.attempt !== attempt || !ACTIVE.has(item.state))
             return;
         item.lastEventAt = new Date().toISOString();
         item.lastEvent = event.event ?? event.kind;
@@ -84,7 +90,7 @@ export class ActivityStore {
     }
     processExited(id, attempt) {
         const item = this.agents.get(id);
-        if (item?.attempt === attempt) {
+        if (this.ownedAsks.has(id) && item?.attempt === attempt) {
             item.pid = undefined;
             this.flush();
         }
@@ -98,17 +104,26 @@ export class ActivityStore {
     }
     finishPending(state, reason) {
         for (const item of this.agents.values())
-            if (ACTIVE.has(item.state))
+            if (this.ownedAsks.has(item.id) && ACTIVE.has(item.state))
                 this.transition(item.id, state, reason, { pid: undefined });
     }
-    /** Legacy runs have settled answers, not a recoverable historical event stream. No writes. */
+    /** Seed legacy answers without writes; reconcile interrupted modern completions on replay. */
     savedResult(input, value) {
-        if (this.agents.has(input.id))
+        const existing = this.agents.get(input.id);
+        if (existing) {
+            if (!this.ownedAsks.has(input.id) && (existing.state !== "completed" || existing.pid !== undefined)) {
+                Object.assign(existing, { state: "completed", pid: undefined, endedAt: undefined, history: "replayed" });
+                this.writeOutput(existing, { kind: "result", text: display(value), historical: true, event: "replay" });
+                this.flush();
+            }
             return;
+        }
         const item = { ...input, state: "completed", attempt: 0, history: "saved_result" };
         this.agents.set(item.id, item);
         if (this.agents.size > LIMITS.agents) {
-            this.agents.delete(this.agents.keys().next().value);
+            const oldest = this.agents.keys().next().value;
+            this.agents.delete(oldest);
+            this.ownedAsks.delete(oldest);
             this.agentsDiscarded++;
         }
         this.retain({ id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
@@ -116,7 +131,7 @@ export class ActivityStore {
     snapshot(owned) {
         return {
             owned,
-            agents: [...this.agents.values()].map((item) => !owned && ACTIVE.has(item.state)
+            agents: [...this.agents.values()].map((item) => (!owned || !this.ownedAsks.has(item.id)) && ACTIVE.has(item.state)
                 ? { ...item, state: "unknown", lastKnownState: item.state }
                 : { ...item }),
             outputCursor: this.cursor,
@@ -146,8 +161,8 @@ export class ActivityStore {
     writeOutput(item, event) {
         const record = {
             id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: item.attempt,
-            time: new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
-            itemId: event.itemId, event: event.event, exitCode: event.exitCode,
+            time: event.historical ? undefined : new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
+            itemId: event.itemId, event: event.event, exitCode: event.exitCode, historical: event.historical,
         };
         this.retain(record);
         if (this.readOnly)
