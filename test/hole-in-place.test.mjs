@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { waitFor } from "./helpers.mjs";
+import { waitFor, workflowFixture } from "./helpers.mjs";
 
 function createWorkspace(t) {
   const temp = fs.realpathSync(os.tmpdir());
@@ -29,12 +29,12 @@ test("filling a pending hole uses local bindings without restarting a live comma
     '}, 10);';
   const started = path.join(workspace, "started");
   const release = path.join(workspace, "continue");
-  const run = engine.createRun({ name: "live hole", script: `
+  const run = engine.createRun({ name: "live hole", script: workflowFixture(`
 const localBinding = 21;
 const command = world.run("node", ["-e", ${JSON.stringify(command)}], { timeoutMs: 10000 });
 const value = await hole<number>("local value", "Use the binding");
 return { value, child: (await command).stdout };
-` });
+`) });
   const execution = run.startExecution();
   let filled;
   try {
@@ -54,7 +54,7 @@ return { value, child: (await command).stdout };
 
 test("a failed hole commit restores the original source and can be retried", async (t) => {
   const { engine } = createWorkspace(t);
-  const script = 'return await hole<number>("pending", "fill");';
+  const script = workflowFixture('return await hole<number>("pending", "fill");');
   const run = engine.createRun({ name: "failed hole commit", script });
   await run.startExecution();
   assert.equal(run.meta.status, "waiting_holes");
@@ -83,7 +83,7 @@ test("a live fill reads and writes the bindings of every occurrence", async (t) 
   const command = 'const fs = require("node:fs"); const poll = setInterval(() => {' +
     'if (fs.existsSync("continue")) clearInterval(poll); }, 10);';
   const release = path.join(workspace, "continue");
-  const run = engine.createRun({ name: "repeated hole", script: `
+  const run = engine.createRun({ name: "repeated hole", script: workflowFixture(`
 const child = world.run("node", ["-e", ${JSON.stringify(command)}]);
 function noReceiver(this: void) { "use strict"; return this === undefined; }
 const solve = async (seed: number) => {
@@ -96,7 +96,7 @@ const second = solve(7);
 const results = [await first, await second, await solve(3)];
 await child;
 return results;
-` });
+`) });
   const execution = run.startExecution();
   try {
     await waitFor(() => run.holesPending.size === 1);

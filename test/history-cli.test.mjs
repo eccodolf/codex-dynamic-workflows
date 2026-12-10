@@ -7,14 +7,14 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace } from "./helpers.mjs";
+import { makeWorkspace, workflowFixture } from "./helpers.mjs";
 
 test("the history CLI lists, watches and exports an existing run without Codex", async () => {
   const workspace = makeWorkspace("wf-history-cli");
   try {
     const dataDir = path.join(workspace, "isolated-history");
     const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
-    const run = engine.createRun({ name: "history-cli", script: 'report({ ok: true }); return "sample result";' });
+    const run = engine.createRun({ name: "history-cli", script: workflowFixture('report({ ok: true }); return "sample result";') });
     await run.startExecution();
     const env = {
       ...process.env, CODEX_WF_DATA_DIR: dataDir, CODEX_WF_ROOT: workspace,
@@ -42,8 +42,8 @@ test("history list exposes filters and pagination and invalid commands exit with
     const dataDir = path.join(workspace, "isolated-history");
     const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
     const savedWorkflow = { id: "saved-cli-template", revision: 3, name: "review", scope: "project" };
-    const first = engine.createRun({ name: "Alpha review", script: "return 1;", savedWorkflow });
-    const second = engine.createRun({ name: "Beta review", script: "return 2;" });
+    const first = engine.createRun({ name: "Alpha review", script: workflowFixture("return 1;"), savedWorkflow });
+    const second = engine.createRun({ name: "Beta review", script: workflowFixture("return 2;") });
     const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
     const env = { ...process.env, CODEX_WF_DATA_DIR: dataDir, CODEX_WF_ROOT: workspace };
     const call = (...args) => spawnSync(process.execPath, [entry, ...args], { cwd: workspace, env, encoding: "utf8", timeout: 8000 });
@@ -81,8 +81,8 @@ test("watch streams a live transition and times out on an idle run without write
   const workspace = makeWorkspace("wf-history-cli-watch");
   const dataDir = path.join(workspace, "isolated-history");
   const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
-  const first = engine.createRun({ name: "Live watch", script: "return 1;" });
-  const second = engine.createRun({ name: "Idle watch", script: "return 2;" });
+  const first = engine.createRun({ name: "Live watch", script: workflowFixture("return 1;") });
+  const second = engine.createRun({ name: "Idle watch", script: workflowFixture("return 2;") });
   const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
   const env = { ...process.env, CODEX_WF_DATA_DIR: dataDir, CODEX_WF_ROOT: workspace };
   const child = spawn(process.execPath, [entry, "watch", first.id, "--timeout-ms", "5000"], { cwd: workspace, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -122,7 +122,7 @@ test("prune-logs prints a preview and requires a same-plan confirmation to remov
   try {
     const dataDir = path.join(workspace, "isolated-history");
     const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
-    const run = engine.createRun({ name: "cleanup", script: 'return "preserved";' });
+    const run = engine.createRun({ name: "cleanup", script: workflowFixture('return "preserved";') });
     await run.startExecution();
     const env = { ...process.env, CODEX_WF_DATA_DIR: dataDir, CODEX_WF_ROOT: workspace };
     const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));

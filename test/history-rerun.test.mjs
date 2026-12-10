@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
-import { makeWorkspace } from "./helpers.mjs";
+import { makeWorkspace, workflowFixture } from "./helpers.mjs";
 import { rpcBody, rpcClient } from "./rpc.mjs";
 
 const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -57,7 +57,7 @@ test("MCP rerun prepares the original saved revision and starts a fresh run only
   const { root, project, data, connect } = fixture(t);
   const client = await connect();
   const catalog = new Store(project);
-  const script = 'report({label: args.label}); return args.label;';
+  const script = workflowFixture('report({label: args.label}); return args.label;');
   const definition = {
     name: "template", description: "Test", scope: "project", script,
     args: { label: { type: "string", description: "Label", default: "default" } },
@@ -72,7 +72,7 @@ test("MCP rerun prepares the original saved revision and starts a fresh run only
   const before = await finished(client, source.run_id);
   const sourceMeta = path.join(data, "runs", source.run_id, "meta.json");
   const metadata = fs.readFileSync(sourceMeta, "utf8");
-  catalog.save({ ...definition, script: 'return "catalog revision 2";', overwrite: true });
+  catalog.save({ ...definition, script: workflowFixture('return "catalog revision 2";'), overwrite: true });
 
   const draft = await call(client, "workflow_rerun", { run_id: source.run_id });
   assert.notEqual(draft.run_id, source.run_id);
@@ -114,7 +114,7 @@ test("MCP rerun rejects foreign, unfinished, unverified and edited history befor
   const { root, project, data, connect } = fixture(t);
   const engine = new Engine(project, { runsRoot: path.join(data, "runs") });
   const done = async (name) => {
-    const run = engine.createRun({ name, script: "return 1;" });
+    const run = engine.createRun({ name, script: workflowFixture("return 1;") });
     await run.startExecution();
     run.journal.close();
     return run;
@@ -122,7 +122,7 @@ test("MCP rerun rejects foreign, unfinished, unverified and edited history befor
   const source = await done("completed");
   const noDigest = await done("unverified");
   const modified = await done("modified");
-  const pending = engine.createRun({ name: "pending", script: "return 1;" });
+  const pending = engine.createRun({ name: "pending", script: workflowFixture("return 1;") });
   pending.journal.close();
   const meta = path.join(noDigest.dir, "meta.json");
   const unverified = JSON.parse(fs.readFileSync(meta, "utf8"));

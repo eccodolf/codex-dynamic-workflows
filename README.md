@@ -40,6 +40,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Escalations** | a blocked subagent replies `{"escalate": true, "question": …}`; only that ask parks; `workflow_answer_question` delivers the answer verbatim |
 | **Deterministic gates** | `world.run(cmd, args)` — exit code is a value; the command set is fixed at compile time and confirmed by the user |
 | **Pipelines** | `Promise.all` fan-out, per-item chaining, `channel<T>()` between stages (with `ChannelDeadlock` detection), bounded loops |
+| **Workflow topology** | Use a conditional branch, a loop, or parallel work. A sequence of steps alone fails workflow validation. |
 | **Determinism** | no clock, no randomness, no direct filesystem in scripts — everything replays |
 | **Saved workflows** | `workflow_save` / `workflow_list_saved`, project scope shadows global |
 | **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |

@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor, workflowFixture } from "./helpers.mjs";
 
 test("amend invalidates context when a Git worktree changed and reuses an unchanged revision", async () => {
   const workspace = makeWorkspace("wf-cache-context");
@@ -14,7 +14,7 @@ test("amend invalidates context when a Git worktree changed and reuses an unchan
     execFileSync("git", ["init"], { cwd: workspace, stdio: "pipe" });
     fs.writeFileSync(path.join(workspace, ".gitignore"), ".stub/\n.codex-workflow/\nstub-calls.jsonl\n");
     const engine = new Engine(workspace);
-    const original = engine.createRun({ name: "cached context", script: 'return await agent("review").ask("read-context");' });
+    const original = engine.createRun({ name: "cached context", script: workflowFixture('return await agent("review").ask("read-context");') });
     await original.startExecution();
     assert.equal(original.meta.status, "completed");
     fs.writeFileSync(path.join(workspace, "src", "a.ts"), "export const a = 2;\n");

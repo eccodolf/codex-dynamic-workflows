@@ -2,6 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+/** Give scripts used to test a single runtime operation a caller-controlled branch. */
+export function workflowFixture(source) {
+  return `if (args.skipFixture === true) return; ${source}`;
+}
+
 /**
  * Deterministic `codex exec` stub for tests. Behavior is driven by markers in the prompt:
  *   ESCALATE  -> reply with the escalation JSON

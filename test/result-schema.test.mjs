@@ -1,8 +1,9 @@
+import { workflowFixture } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compileWorkflow } from "../dist/compiler.js";
 
-const compile = (source) => compileWorkflow("result-schema.ts", source, "run");
+const compile = (source) => compileWorkflow("result-schema.ts", workflowFixture(source), "run");
 
 function contract(compiled, type) {
   assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
@@ -87,7 +88,7 @@ test("resume validates compatible legacy typed results before reusing them", asy
   for (const result of [{ nested: { count: 2 } }, { nested: { count: "invalid" } }]) {
     const run = engine.createRun({
       name: "legacy typed result",
-      script: 'interface Result { nested: { count: number } } return (await agent("reviewer").ask<Result>("review")).nested.count;',
+      script: workflowFixture('interface Result { nested: { count: number } } return (await agent("reviewer").ask<Result>("review")).nested.count;'),
     });
     const key = "a|reviewer|1|" + sha256(JSON.stringify(["review", "", "", "Result"]));
     run.journal.append({ k: "ask", key, agent: "reviewer", seq: 1, prompt: "review", typeName: "Result", result });
@@ -142,7 +143,7 @@ if (stdin.includes("SCHEMA_BAD_CORRECTION")) {
   });
 
   async function run(script) {
-    const execution = engine.createRun({ name: "schema ask", script });
+    const execution = engine.createRun({ name: "schema ask", script: workflowFixture(script) });
     await execution.startExecution();
     return execution;
   }
@@ -181,7 +182,7 @@ await reviewer.ask("old context");
 return await reviewer.ask("summarize preceding context");`;
   const run = await fixture.run(original);
   assert.equal(run.meta.status, "completed");
-  const revised = fixture.engine.amendRun(run, { script: original.replace("old context", "new context") });
+  const revised = fixture.engine.amendRun(run, { script: workflowFixture(original.replace("old context", "new context")) });
   await fixture.waitFor(() => revised.meta.status === "completed");
   assert.equal(revised.snapshot().replayedAsks, 0);
   assert.deepEqual(fixture.calls().map(({ resumed }) => resumed), [false, true, false, true]);
@@ -195,7 +196,7 @@ return await agent("reviewer").ask<Verdict>("review");
 `;
   const run = await fixture.run(original);
   assert.equal(run.meta.status, "completed");
-  const revised = fixture.engine.amendRun(run, { script: original.replace("feedback: string", 'feedback: "looks fine"') });
+  const revised = fixture.engine.amendRun(run, { script: workflowFixture(original.replace("feedback: string", 'feedback: "looks fine"')) });
   await fixture.waitFor(() => revised.meta.status === "completed");
   assert.equal(revised.snapshot().replayedAsks, 0);
   assert.equal(fixture.calls().length, 2);
@@ -206,9 +207,9 @@ for (const recompute of [false, true]) {
   test(title, async (t) => {
     const fixture = await askFixture(t);
     const { Journal } = await import("../dist/journal.js");
-    const script = `
+    const script = workflowFixture(`
 await agent("default").ask("default request");
-return await agent("pinned", { model: "pinned-model" }).ask("pinned request");`;
+return await agent("pinned", { model: "pinned-model" }).ask("pinned request");`);
     const original = fixture.engine.createRun({ name: "original model", model: "old-model", script });
     await original.startExecution();
     assert.equal(original.meta.status, "completed");

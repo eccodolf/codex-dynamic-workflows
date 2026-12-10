@@ -228532,6 +228532,27 @@ function isNamePosition(node2) {
     return p.right === node2;
   return false;
 }
+function hasNonlinearFlow(source) {
+  const script = typeof source === "string" ? import_typescript3.default.createSourceFile("workflow.ts", source, import_typescript3.default.ScriptTarget.ES2022, true) : source;
+  const visit = (node2) => isNonlinear(node2) ? true : node2.forEachChild(visit);
+  return script.forEachChild(visit) === true;
+}
+function isNonlinear(node2) {
+  if (import_typescript3.default.isIfStatement(node2) || import_typescript3.default.isConditionalExpression(node2)) {
+    const condition = import_typescript3.default.isIfStatement(node2) ? node2.expression : node2.condition;
+    return condition.kind !== import_typescript3.default.SyntaxKind.TrueKeyword && condition.kind !== import_typescript3.default.SyntaxKind.FalseKeyword;
+  }
+  if (import_typescript3.default.isSwitchStatement(node2))
+    return node2.caseBlock.clauses.some(import_typescript3.default.isCaseClause);
+  if (import_typescript3.default.isTryStatement(node2))
+    return node2.catchClause !== void 0;
+  if (import_typescript3.default.isForStatement(node2) || import_typescript3.default.isForInStatement(node2) || import_typescript3.default.isForOfStatement(node2) || import_typescript3.default.isWhileStatement(node2) || import_typescript3.default.isDoStatement(node2))
+    return true;
+  if (!import_typescript3.default.isCallExpression(node2) || !import_typescript3.default.isPropertyAccessExpression(node2.expression) || !import_typescript3.default.isIdentifier(node2.expression.expression) || node2.expression.expression.text !== "Promise" || !["all", "allSettled", "any", "race"].includes(node2.expression.name.text))
+    return false;
+  const [tasks] = node2.arguments;
+  return tasks !== void 0 && (!import_typescript3.default.isArrayLiteralExpression(tasks) || tasks.elements.some(import_typescript3.default.isSpreadElement) || tasks.elements.filter((element) => !import_typescript3.default.isAwaitExpression(element)).length > 1);
+}
 function compileWorkflow(scriptPath, source, mode) {
   const diagnostics = [];
   const phases = [];
@@ -228774,6 +228795,8 @@ function compileWorkflow(scriptPath, source, mode) {
     for (const warning of phaseGraph.warnings) {
       diagnostics.push({ file: scriptPath, line: warning.line, col: 1, category: "warning", message: warning.message });
     }
+  if (mode === "run" && !diagnostics.some((d) => d.category === "error") && !hasNonlinearFlow(sf))
+    diag(sf, LINEAR_WORKFLOW);
   const errors = diagnostics.filter((d) => d.category === "error");
   return {
     ok: errors.length === 0,
@@ -228892,7 +228915,7 @@ function formatDiagnostics(diags) {
     return "no diagnostics";
   return diags.map((d) => `${d.file}:${d.line}:${d.col} ${d.category === "error" ? "error" : "warning"}: ${d.message}`).join("\n");
 }
-var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, WRAP_PREFIX, WRAP_SUFFIX;
+var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, WRAP_PREFIX, WRAP_SUFFIX, LINEAR_WORKFLOW;
 var init_compiler = __esm({
   "dist/compiler.js"() {
     "use strict";
@@ -228936,6 +228959,7 @@ var init_compiler = __esm({
     TS_LIB_DIR = findTsLibDir();
     WRAP_PREFIX = "async function __wf_main() {\n";
     WRAP_SUFFIX = "\n}\n";
+    LINEAR_WORKFLOW = "Linear workflows are not supported. Use branching, a loop, or parallel work.";
   }
 });
 
@@ -235763,14 +235787,31 @@ Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply aga
       }
       waitChange(timeoutMs) {
         return new Promise((resolve12) => {
-          const changed = () => {
-            clearTimeout(timer);
-            resolve12("change");
+          const storedChanged = () => {
+            if (this.isLive())
+              return false;
+            try {
+              const stored = fs8.readFileSync(path9.join(this.dir, "meta.json"), "utf8");
+              if (!this.matchesStoredState(this.dir, stored))
+                return true;
+              const successor = committedAmendment(this.dir);
+              return successor !== void 0 && successor.id !== this.meta.supersededBy;
+            } catch {
+              return false;
+            }
           };
-          const timer = setTimeout(() => {
+          const finish = (reason) => {
+            clearTimeout(timer);
+            clearInterval(poll);
             this.events.removeListener("change", changed);
-            resolve12("timeout");
-          }, timeoutMs);
+            resolve12(reason);
+          };
+          const changed = () => finish("change");
+          const poll = this.isLive() ? void 0 : setInterval(() => {
+            if (storedChanged())
+              changed();
+          }, 1e3);
+          const timer = setTimeout(() => finish(storedChanged() ? "change" : "timeout"), timeoutMs);
           this.events.once("change", changed);
         });
       }
@@ -236127,6 +236168,7 @@ var Store;
 var init_store = __esm({
   "dist/store.js"() {
     "use strict";
+    init_compiler();
     Store = class {
       workspace;
       constructor(workspace2) {
@@ -236178,6 +236220,8 @@ var init_store = __esm({
       }
       save(input) {
         const workflow = definition(input);
+        if (!hasNonlinearFlow(workflow.script))
+          throw new Error(LINEAR_WORKFLOW);
         const file = this.savedFile(workflow.name, input.scope);
         return withDefinitionLocks([file], () => {
           const current = this.readSaved(file, input.scope);
@@ -237439,7 +237483,7 @@ function startPanel(environment) {
     link.addEventListener("click", (event) => {
       event.preventDefault();
       const target = $(link.getAttribute("href").slice(1));
-      if (target?.id === "history-section" && !historyFilters)
+      if (target?.id === "history-section")
         void loadHistory();
       if (target?.id === "saved-section" && !savedAttempt)
         void loadSaved();
@@ -237532,7 +237576,11 @@ function startPanel(environment) {
       void loadHistory(true);
   });
   window.addEventListener("hashchange", () => location.reload());
-  $("refresh").addEventListener("click", connect);
+  $("refresh").addEventListener("click", () => {
+    void connect();
+    if (historyFilters)
+      void loadHistory();
+  });
   window.addEventListener("pagehide", () => {
     pendingConnection = void 0;
     stream?.close();
@@ -239343,7 +239391,7 @@ var init_tools = __esm({
     TOOLS = [
       {
         name: "workflow_create",
-        description: "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). The script is TypeScript orchestrating subagents: agent().ask<T>(), phase(), world.run() gates, files/git reads, channels, holes. Returns compile diagnostics (with the draft file path to Edit and resubmit via `path`) or a run summary for confirmation. Pass exactly one source: `script` (inline; saved to a draft file the result names), `saved` (a saved workflow by name), or `path` (a script file).",
+        description: "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). The script is TypeScript orchestrating subagents: agent().ask<T>(), phase(), world.run() gates, files/git reads, channels, holes. It must branch, loop, or run parallel work. A sequence of steps alone is rejected. Returns compile diagnostics (with the draft file path to Edit and resubmit via `path`) or a run summary for confirmation. Pass exactly one source: `script` (inline; saved to a draft file the result names), `saved` (a saved workflow by name), or `path` (a script file).",
         inputSchema: {
           type: "object",
           properties: {
@@ -240637,7 +240685,8 @@ async function demo(entry) {
           'phase("Read sample");',
           'const sample = await files.read("sample.txt");',
           'phase("Report result");',
-          'report({ lines: sample.trimEnd().split("\\n").length });',
+          "const trimmed = sample.trimEnd();",
+          'report({ lines: trimmed ? trimmed.split("\\n").length : 0 });',
           'return "Local workflow completed.";'
         ].join("\n")
       });
@@ -241057,6 +241106,8 @@ async function handleRemote(input, pluginRoot2) {
   }
   if (sha256(selected.script) !== target.scriptDigest)
     throw new RemoteError("The saved script changed from its pinned digest.");
+  if (!hasNonlinearFlow(selected.script))
+    throw new RemoteError(LINEAR_WORKFLOW);
   let normalized;
   try {
     normalized = store.validateArgs(selected, args);
@@ -241201,6 +241252,7 @@ var init_remote = __esm({
   "dist/remote.js"() {
     "use strict";
     import_cross_spawn5 = __toESM(require_cross_spawn(), 1);
+    init_compiler();
     init_engine();
     init_storage();
     init_store();
@@ -242221,7 +242273,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.7.0";
+var version2 = false ? "development" : "0.7.1";
 var workspace = path22.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {

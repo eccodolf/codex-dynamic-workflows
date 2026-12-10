@@ -7,7 +7,7 @@ import { listCodexModels, readConfigDefaultModel } from "../dist/models.js";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { setupStub, makeWorkspace, stubLogPath } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, workflowFixture } from "./helpers.mjs";
 
 let dir;
 let cachePath;
@@ -101,7 +101,7 @@ test("workflow_create flags routed ids the registry does not know", async () => 
   const call = (args) => callTool(ctx, "workflow_create", args).then((r) => JSON.parse(r.text));
   const good = await call({
     name: "known-model",
-    script: `const R = { judge: "gpt-5.4-mini" } as const;\nawait agent("j", { model: model("judge", R) }).ask("probe");\nreturn 1;`,
+    script: workflowFixture(`const R = { judge: "gpt-5.4-mini" } as const;\nawait agent("j", { model: model("judge", R) }).ask("probe");\nreturn 1;`),
   });
   assert.equal(good.compiled, true);
   assert.deepEqual(good.summary.models.routed, ["gpt-5.4-mini"]);
@@ -109,7 +109,7 @@ test("workflow_create flags routed ids the registry does not know", async () => 
 
   const typo = await call({
     name: "typo-model",
-    script: `await agent("t", { model: "gpt-5.4-mmini" }).ask("probe");\nreturn 1;`,
+    script: workflowFixture(`await agent("t", { model: "gpt-5.4-mmini" }).ask("probe");\nreturn 1;`),
   });
   assert.deepEqual(typo.summary.models.unknown, ["gpt-5.4-mmini"]);
 });

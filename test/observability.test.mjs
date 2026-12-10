@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { setupStub, makeWorkspace, stubLogPath, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 
 let ws, engine;
 before(() => {
@@ -17,14 +17,14 @@ after(() => {
   try { fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
 });
 async function execute(script) {
-  const run = engine.createRun({ name: "observe", script });
+  const run = engine.createRun({ name: "observe", script: workflowFixture(script) });
   await run.startExecution();
   assert.equal(run.meta.status, "completed", JSON.stringify(run.snapshot().error));
   return run;
 }
 
 test("a prepared run exposes planned graph nodes before executing", () => {
-  const run = engine.createRun({ name: "prepared", script: `phase("Read"); const s = await agent("r").ask("read"); phase("Write"); await agent("w").ask(s);` });
+  const run = engine.createRun({ name: "prepared", script: workflowFixture(`phase("Read"); const s = await agent("r").ask("read"); phase("Write"); await agent("w").ask(s);`) });
   const g = run.snapshot().phaseGraph;
   assert.ok(g, "snapshot must include the planned graph");
   assert.deepEqual(g.nodes.map((n) => [n.id, n.state]), [["Read", "pending"], ["Write", "pending"]]);
@@ -45,13 +45,13 @@ return "done";
 });
 
 test("a live chart projects reports by tag and survives a hole replay without duplicates", async () => {
-  const run = engine.createRun({ name: "live-chart", script: `
+  const run = engine.createRun({ name: "live-chart", script: workflowFixture(`
 await artifact.chart("perf", { title: "Latency", x: { field: "round" }, y: { field: "ms" } });
 report({ round: 1, ms: 20 }, "perf");
 await hole<void>("continue", "next point");
 report({ round: 2, ms: 10 }, "perf");
 return "done";
-` });
+`) });
   await run.startExecution();
   assert.equal(run.meta.status, "waiting_holes", JSON.stringify(run.snapshot().error));
   assert.deepEqual(run.snapshot().dashboards[0].points, [{ label: "1", value: 20 }]);
@@ -103,7 +103,7 @@ test("a run records the actual Codex launcher and version before agent answers, 
 });
 
 test("a phase with an outstanding ask is active while its sibling settles", async () => {
-  const run = engine.createRun({ name: "in-flight", script: `phase("Work"); await agent("worker").ask("SLOW work"); return 1;` });
+  const run = engine.createRun({ name: "in-flight", script: workflowFixture(`phase("Work"); await agent("worker").ask("SLOW work"); return 1;`) });
   const completion = run.startExecution();
   await waitFor(() => run.isLive());
   const g = run.snapshot().phaseGraph;

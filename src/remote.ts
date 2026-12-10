@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import spawn from "cross-spawn";
+import { hasNonlinearFlow, LINEAR_WORKFLOW } from "./compiler.js";
 import { Engine, executionState, type WfRun } from "./engine.js";
 import { storageOptions } from "./storage.js";
 import { Store } from "./store.js";
@@ -130,6 +131,7 @@ async function handleRemote(input: unknown, pluginRoot: string) {
   try { selected = store.get(target.workflow, "project"); }
   catch { throw new RemoteError("The pinned project workflow is unavailable."); }
   if (sha256(selected.script) !== target.scriptDigest) throw new RemoteError("The saved script changed from its pinned digest.");
+  if (!hasNonlinearFlow(selected.script)) throw new RemoteError(LINEAR_WORKFLOW);
   let normalized;
   try { normalized = store.validateArgs(selected, args); }
   catch (error) { throw new RemoteError((error as Error).message); }

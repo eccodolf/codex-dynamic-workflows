@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace } from "./helpers.mjs";
+import { makeWorkspace, workflowFixture } from "./helpers.mjs";
 
 test("model slots adapt to observed rate limits independently of other models", async () => {
   const { ModelSlots } = await import("../dist/model-slots.js");
@@ -26,7 +26,7 @@ test("log retention previews stale files and preserves journal outcomes and arti
   const workspace = makeWorkspace("wf-retention");
   const engine = new Engine(workspace);
   try {
-    const run = engine.createRun({ name: "completed", script: 'await artifact.markdown("kept", "Readable"); return 42;' });
+    const run = engine.createRun({ name: "completed", script: workflowFixture('await artifact.markdown("kept", "Readable"); return 42;') });
     await run.startExecution();
     const log = path.join(run.dir, "live.log");
     const options = { project: workspace, before: new Date(Date.now() + 60_000).toISOString() };
@@ -53,7 +53,7 @@ test("portable error exports omit engine stack paths while retaining the diagnos
   const workspace = makeWorkspace("wf-portable-error");
   try {
     const engine = new Engine(workspace);
-    const run = engine.createRun({ name: "diagnostic", script: 'throw new Error("review failed");' });
+    const run = engine.createRun({ name: "diagnostic", script: workflowFixture('throw new Error("review failed");') });
     await run.startExecution();
     assert.ok(run.snapshot().error.stack);
     const report = exportRun(run, false);

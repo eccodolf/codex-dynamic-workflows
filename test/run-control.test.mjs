@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { makeWorkspace } from "./helpers.mjs";
+import { makeWorkspace, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -21,7 +21,7 @@ after(() => {
 });
 
 test("approved source cannot change between preview and execution", async () => {
-  const { text } = await callTool(ctx, "workflow_create", { script: "return 1;" });
+  const { text } = await callTool(ctx, "workflow_create", { script: workflowFixture("return 1;") });
   const run = engine.getRun(JSON.parse(text).run_id);
   fs.writeFileSync(run.meta.scriptPath, "return 2;", "utf8");
   const started = await callTool(ctx, "workflow_start", { run_id: run.id });
@@ -32,7 +32,7 @@ test("approved source cannot change between preview and execution", async () => 
 
 test("a run with command execution denied reports policy during prepare", async () => {
   const { text } = await callTool(ctx, "workflow_create", {
-    world_commands: "deny", script: 'return await world.run("node", ["--version"]);',
+    world_commands: "deny", script: workflowFixture('return await world.run("node", ["--version"]);'),
   });
   const result = JSON.parse(text);
   assert.equal(result.compiled, false);
@@ -50,7 +50,7 @@ test("snippets require an explicit choice to execute external commands", async (
 });
 
 test("completed run snapshots retain elapsed execution time after reopening", async () => {
-  const run = engine.createRun({ name: "timing", script: "return 1;" });
+  const run = engine.createRun({ name: "timing", script: workflowFixture("return 1;") });
   assert.equal(run.snapshot().startedAt, undefined);
   await run.startExecution();
   const snapshot = new Engine(workspace).getRun(run.id).snapshot();
@@ -62,7 +62,7 @@ test("completed run snapshots retain elapsed execution time after reopening", as
 });
 
 test("a failed metadata replacement leaves the previous bytes and current setting intact", () => {
-  const run = engine.createRun({ name: "metadata", maxConcurrency: 2, script: "return 1;" });
+  const run = engine.createRun({ name: "metadata", maxConcurrency: 2, script: workflowFixture("return 1;") });
   const meta = path.join(run.dir, "meta.json");
   const before = fs.readFileSync(meta, "utf8");
   const rename = fs.renameSync;
@@ -88,7 +88,7 @@ test("snippets and workflows keep command working directories within their proje
   assert.equal(snippet.isError, true);
   assert.match(snippet.text, /escapes the workspace/);
 
-  const run = engine.createRun({ name: "cwd-boundary", script: command });
+  const run = engine.createRun({ name: "cwd-boundary", script: workflowFixture(command) });
   await run.startExecution();
   assert.equal(run.meta.status, "errored");
   assert.match(run.snapshot().error.message, /escapes the workspace/);
@@ -96,10 +96,10 @@ test("snippets and workflows keep command working directories within their proje
 
 test("history pagination and filters only return entries matching the selected project", async () => {
   const other = path.join(workspace, "src");
-  engine.createRun({ workspace, name: "Alpha run", script: "return 1;" });
-  engine.createRun({ workspace: other, name: "Alpha other project", script: "return 1;" });
-  engine.createRun({ workspace, name: "Alpha second run", script: "return 1;" });
-  engine.createRun({ workspace, name: "Different run", script: "return 1;" });
+  engine.createRun({ workspace, name: "Alpha run", script: workflowFixture("return 1;") });
+  engine.createRun({ workspace: other, name: "Alpha other project", script: workflowFixture("return 1;") });
+  engine.createRun({ workspace, name: "Alpha second run", script: workflowFixture("return 1;") });
+  engine.createRun({ workspace, name: "Different run", script: workflowFixture("return 1;") });
   const input = { project: workspace, name: "alpha", status: "awaiting_confirmation", limit: 1 };
   const page = JSON.parse((await callTool(ctx, "workflow_list_runs", input)).text);
   assert.equal(page.runs.length, 1);
@@ -115,12 +115,12 @@ test("history pagination and filters only return entries matching the selected p
 });
 
 test("snapshots distinguish local, another session and interrupted execution", async () => {
-  const run = engine.createRun({ name: "ownership", script: 'return await hole("approval", "hold");' });
+  const run = engine.createRun({ name: "ownership", script: workflowFixture('return await hole("approval", "hold");') });
   const execution = run.startExecution();
   try {
     assert.equal(run.snapshot().execution, "local");
     assert.equal(new Engine(workspace).getRun(run.id).snapshot().execution, "other_session");
-    const interrupted = engine.createRun({ name: "interrupted", script: "return 1;" });
+    const interrupted = engine.createRun({ name: "interrupted", script: workflowFixture("return 1;") });
     const file = path.join(interrupted.dir, "meta.json");
     const meta = JSON.parse(fs.readFileSync(file, "utf8"));
     fs.writeFileSync(file, JSON.stringify({ ...meta, status: "running" }), "utf8");
@@ -132,7 +132,7 @@ test("snapshots distinguish local, another session and interrupted execution", a
 });
 
 test("amend executes captured approved bytes even when another editor changes the source", async () => {
-  const run = engine.createRun({ name: "source-approval", script: 'return "approved source";' });
+  const run = engine.createRun({ name: "source-approval", script: workflowFixture('return "approved source";') });
   await run.startExecution();
   const input = { run_id: run.id, name: "approved settings" };
   const draft = JSON.parse((await callTool(ctx, "workflow_amend", input)).text);
@@ -163,7 +163,7 @@ test("amend executes captured approved bytes even when another editor changes th
 });
 
 test("filling a hole refuses a changed base before applying approved bytes", async () => {
-  const script = 'return await hole<number>("approval", "hold");';
+  const script = workflowFixture('return await hole<number>("approval", "hold");');
   const run = engine.createRun({ name: "fill-drift", script });
   const execution = run.startExecution();
   try {

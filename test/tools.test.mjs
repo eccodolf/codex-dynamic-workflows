@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { TOOLS, callTool } from "../dist/tools.js";
-import { setupStub, makeWorkspace, stubLogPath, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 
 let ws;
 let ctx;
@@ -73,11 +73,11 @@ test("workflow_create compiles, prepares and reports the summary for confirmatio
   const r = parse(
     await call("workflow_create", {
       name: "review",
-      script: `
+      script: workflowFixture(`
 phase("Review");
 const v = await agent("rev").ask("review it");
 return v;
-`,
+`),
     }),
   );
   assert.equal(r.compiled, true);
@@ -88,7 +88,7 @@ return v;
 });
 
 test("workflow_create returns diagnostics and a draft path on a broken script", async () => {
-  const r = parse(await call("workflow_create", { name: "bad", script: `const t = Date.now();` }));
+  const r = parse(await call("workflow_create", { name: "bad", script: workflowFixture(`const t = Date.now();`) }));
   assert.equal(r.compiled, false);
   assert.match(r.diagnostics, /error/);
   assert.ok(r.draftPath.endsWith(".ts"));
@@ -96,7 +96,7 @@ test("workflow_create returns diagnostics and a draft path on a broken script", 
 });
 
 test("workflow_create requires exactly one source", async () => {
-  const r = await call("workflow_create", { name: "x", script: "return 1;", path: "wf.ts" });
+  const r = await call("workflow_create", { name: "x", script: workflowFixture("return 1;"), path: "wf.ts" });
   assert.equal(r.isError, true);
   assert.match(r.text, /exactly one of script \/ path \/ saved/);
 });
@@ -105,7 +105,7 @@ test("workflow_create from a saved workflow validates args", async () => {
   ctx.store.save({
     name: "saved-flow",
     description: "saved",
-    script: `phase("Go");\nconst v = await agent("s").ask("pr " + args.pr);\nreturn v;`,
+    script: workflowFixture(`phase("Go");\nconst v = await agent("s").ask("pr " + args.pr);\nreturn v;`),
     scope: "project",
     args: { pr: { type: "string", description: "PR id", required: true } },
   });
@@ -119,7 +119,7 @@ test("workflow_create from a saved workflow validates args", async () => {
 
 test("workflow_create from a path file", async () => {
   const file = path.join(ws, "from-path.ts");
-  fs.writeFileSync(file, `return await agent("pf").ask("from path");`, "utf8");
+  fs.writeFileSync(file, workflowFixture(`return await agent("pf").ask("from path");`), "utf8");
   const r = parse(await call("workflow_create", { path: file }));
   assert.equal(r.compiled, true);
   assert.equal(r.summary.namedSubagents, 1);
@@ -129,7 +129,7 @@ test("start → wait loop → completed, then wait reports timedOut", async () =
   const created = parse(
     await call("workflow_create", {
       name: "e2e",
-      script: `const v = await agent("e2e").ask("run me");\nreport({ v });\nreturn v;`,
+      script: workflowFixture(`const v = await agent("e2e").ask("run me");\nreport({ v });\nreturn v;`),
     }),
   );
   const started = parse(await call("workflow_start", { run_id: created.run_id }));
@@ -148,7 +148,7 @@ test("start → wait loop → completed, then wait reports timedOut", async () =
 });
 
 test("start refuses a run that is not awaiting confirmation", async () => {
-  const created = parse(await call("workflow_create", { name: "dbl", script: `return 1;` }));
+  const created = parse(await call("workflow_create", { name: "dbl", script: workflowFixture(`return 1;`) }));
   const run = ctx.engine.getRun(created.run_id);
   run.meta.status = "completed";
   const r = await call("workflow_start", { run_id: created.run_id });
@@ -157,7 +157,7 @@ test("start refuses a run that is not awaiting confirmation", async () => {
 });
 
 test("wait reports a change when a log entry arrives at the same run status", async () => {
-  const run = ctx.engine.createRun({ name: "wait for log", script: "return 1;" });
+  const run = ctx.engine.createRun({ name: "wait for log", script: workflowFixture("return 1;") });
   const waiting = call("workflow_wait", { run_id: run.id, timeout_ms: 1000 });
   await waitFor(() => run.events.listenerCount("change") > 0);
   run.logTail.push("new log line");
@@ -172,7 +172,7 @@ test("stop and resume through the tool layer", async () => {
   const created = parse(
     await call("workflow_create", {
       name: "stopflow",
-      script: `await agent("h1").ask("hole-first");\nreturn await hole<string>("wait-here", "park");`,
+      script: workflowFixture(`await agent("h1").ask("hole-first");\nreturn await hole<string>("wait-here", "park");`),
     }),
   );
   await call("workflow_start", { run_id: created.run_id });
@@ -192,7 +192,7 @@ test("fill_hole via script and via path", async () => {
   const created = parse(
     await call("workflow_create", {
       name: "holeflow",
-      script: `const one = await agent("hh").ask("hole step");\nreturn await hole<string>("fill me", "…");`,
+      script: workflowFixture(`const one = await agent("hh").ask("hole step");\nreturn await hole<string>("fill me", "…");`),
     }),
   );
   await call("workflow_start", { run_id: created.run_id });
@@ -221,7 +221,7 @@ test("answer_question resolves an escalation and rejects unknown ids", async () 
   const created = parse(
     await call("workflow_create", {
       name: "qflow",
-      script: `const a = await agent("qq").ask("ESCALATE something");\nreturn a;`,
+      script: workflowFixture(`const a = await agent("qq").ask("ESCALATE something");\nreturn a;`),
     }),
   );
   await call("workflow_start", { run_id: created.run_id });
@@ -248,7 +248,7 @@ test("answer_question resolves an escalation and rejects unknown ids", async () 
 
 test("amend: unchanged script is refused, changed script creates a successor", async () => {
   const created = parse(
-    await call("workflow_create", { name: "am", script: `const v = await agent("am1").ask("amend me");\nreturn v;` }),
+    await call("workflow_create", { name: "am", script: workflowFixture(`const v = await agent("am1").ask("amend me");\nreturn v;`) }),
   );
   await call("workflow_start", { run_id: created.run_id });
   let snap;
@@ -256,12 +256,12 @@ test("amend: unchanged script is refused, changed script creates a successor", a
     snap = parse(await call("workflow_wait", { run_id: created.run_id, timeout_ms: 1000 }));
     if (snap.status === "completed") break;
   }
-  const unchanged = await call("workflow_amend", { run_id: created.run_id, script: `const v = await agent("am1").ask("amend me");\nreturn v;` });
+  const unchanged = await call("workflow_amend", { run_id: created.run_id, script: workflowFixture(`const v = await agent("am1").ask("amend me");\nreturn v;`) });
   assert.equal(unchanged.isError, true);
-  const broken = parse(await call("workflow_amend", { run_id: created.run_id, script: `const x: string = 12345; return x;` }));
+  const broken = parse(await call("workflow_amend", { run_id: created.run_id, script: workflowFixture(`const x: string = 12345; return x;`) }));
   assert.equal(broken.compiled, false);
   const revised = parse(
-    await apply("workflow_amend", { run_id: created.run_id, script: `const v = await agent("am1").ask("amend me");\nlog("v2");\nreturn v;` }),
+    await apply("workflow_amend", { run_id: created.run_id, script: workflowFixture(`const v = await agent("am1").ask("amend me");\nlog("v2");\nreturn v;`) }),
   );
   assert.equal(revised.amended, true);
   assert.equal(revised.oldRun, created.run_id);
@@ -312,7 +312,7 @@ test("workflow_save and workflow_list_saved", async () => {
       description: "A test workflow",
       whenToUse: "when testing",
       scope: "project",
-      script: `return 1;`,
+      script: workflowFixture(`return 1;`),
     }),
   );
   assert.equal(saved.saved.name, "tester");
@@ -320,7 +320,7 @@ test("workflow_save and workflow_list_saved", async () => {
   const found = listed.workflows.find((w) => w.name === "tester");
   assert.equal(found.description, "A test workflow");
   assert.equal(found.whenToUse, "when testing");
-  const dup = await call("workflow_save", { name: "tester", description: "again", scope: "project", script: `return 2;` });
+  const dup = await call("workflow_save", { name: "tester", description: "again", scope: "project", script: workflowFixture(`return 2;`) });
   assert.equal(dup.isError, true);
 });
 
@@ -341,7 +341,7 @@ test("unknown tools and missing run ids are errors", async () => {
 
 test("amend with a path file edits the run's own script in place", async () => {
   const created = parse(
-    await call("workflow_create", { name: "amend-path", script: `const v = await agent("ap").ask("original ask");\nreturn v;` }),
+    await call("workflow_create", { name: "amend-path", script: workflowFixture(`const v = await agent("ap").ask("original ask");\nreturn v;`) }),
   );
   await call("workflow_start", { run_id: created.run_id });
   let snap;
@@ -358,7 +358,7 @@ test("amend with a path file edits the run's own script in place", async () => {
   assert.match(same.text, /script_unchanged/);
   // an edited copy amends
   const edited = path.join(ws, "edited.ts");
-  fs.writeFileSync(edited, `const v = await agent("ap").ask("original ask");\nlog("v2 stage");\nreturn v + "!";`, "utf8");
+  fs.writeFileSync(edited, workflowFixture(`const v = await agent("ap").ask("original ask");\nlog("v2 stage");\nreturn v + "!";`), "utf8");
   const revised = parse(await apply("workflow_amend", { run_id: created.run_id, path: edited }));
   assert.equal(revised.amended, true);
   for (let i = 0; i < 40; i++) {
@@ -379,7 +379,7 @@ test("amend with a path file edits the run's own script in place", async () => {
 
 test("fill_hole without a body and eval_snippet input rules are errors", async () => {
   const created = parse(
-    await call("workflow_create", { name: "errs", script: `return 1;` }),
+    await call("workflow_create", { name: "errs", script: workflowFixture(`return 1;`) }),
   );
   const noBody = await call("workflow_fill_hole", { run_id: created.run_id, hole: "x" });
   assert.equal(noBody.isError, true);
@@ -408,7 +408,7 @@ test("saved workflows apply defaults while preserving explicit falsy values", as
       enabled: { type: "boolean", description: "Enabled", default: true },
       metadata: { type: "json", description: "Metadata", default: { source: "template" } },
     },
-    script: "return args;",
+    script: workflowFixture("return args;"),
   });
 
   const created = parse(await call("workflow_create", {
@@ -424,7 +424,7 @@ test("saved workflows apply defaults while preserving explicit falsy values", as
 });
 
 test("amend distinguishes preserving, replacing and explicitly removing a token limit", async () => {
-  const created = parse(await call("workflow_create", { name: "cap", script: "return 1;", max_tokens: 200 }));
+  const created = parse(await call("workflow_create", { name: "cap", script: workflowFixture("return 1;"), max_tokens: 200 }));
   assert.equal(created.compiled, true);
   await call("workflow_start", { run_id: created.run_id });
   const inherited = parse(await apply("workflow_amend", { run_id: created.run_id }));
@@ -437,13 +437,13 @@ test("amend distinguishes preserving, replacing and explicitly removing a token 
 
 test("amend previews effective changes and only then creates a successor", async () => {
   const created = parse(await call("workflow_create", {
-    name: "amend-preview", script: 'return await hole<number>("approval", "hold");',
+    name: "amend-preview", script: workflowFixture('return await hole<number>("approval", "hold");'),
   }));
   await call("workflow_start", { run_id: created.run_id });
   await waitFor(() => ctx.engine.getRun(created.run_id).meta.status === "waiting_holes");
   const input = {
     run_id: created.run_id,
-    script: 'const check = await world.run("node", ["--version"]); return check.exitCode;',
+    script: workflowFixture('const check = await world.run("node", ["--version"]); return check.exitCode;'),
     sandbox: "read-only",
   };
   const draft = parse(await call("workflow_amend", input));
@@ -468,7 +468,7 @@ test("amend previews effective changes and only then creates a successor", async
 
 test("a hole fill previews its resulting script and waits for exact confirmation", async () => {
   const created = parse(await call("workflow_create", {
-    name: "fill-preview", script: 'return await hole<number>("approval", "hold");',
+    name: "fill-preview", script: workflowFixture('return await hole<number>("approval", "hold");'),
   }));
   await call("workflow_start", { run_id: created.run_id });
   const run = ctx.engine.getRun(created.run_id);

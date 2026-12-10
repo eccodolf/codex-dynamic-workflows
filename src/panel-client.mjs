@@ -743,7 +743,7 @@ export function startPanel(environment) {
   // Keep the private run/token fragment intact when navigating between sections.
   for (const link of document.querySelectorAll('a[href^="#"]')) link.addEventListener('click',(event)=>{
     event.preventDefault();const target=$(link.getAttribute('href').slice(1));
-    if (target?.id === 'history-section' && !historyFilters) void loadHistory();
+    if (target?.id === 'history-section') void loadHistory();
     if (target?.id === 'saved-section' && !savedAttempt) void loadSaved();
     target?.scrollIntoView();if(target?.id==='main'||target?.id==='output-title'||target?.id==='results-section'||target?.id==='history-section'||target?.id==='saved-section'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   });
@@ -781,7 +781,10 @@ export function startPanel(environment) {
   $('history-filter').addEventListener('submit', (event) => { event.preventDefault(); void loadHistory(); });
   $('history-more').addEventListener('click', () => { if (historyCursor) void loadHistory(true); });
   window.addEventListener('hashchange', () => location.reload());
-  $('refresh').addEventListener('click',connect);
+  $('refresh').addEventListener('click', () => {
+    void connect();
+    if (historyFilters) void loadHistory();
+  });
   window.addEventListener('pagehide', () => {
     pendingConnection = undefined;
     stream?.close();

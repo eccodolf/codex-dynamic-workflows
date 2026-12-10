@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor, workflowFixture } from "./helpers.mjs";
 
 let ws;
 let engine;
@@ -21,7 +21,7 @@ after(() => {
 });
 
 const runScript = async (script, opts = {}) => {
-  const run = engine.createRun({ name: opts.name ?? "t", script, ...opts });
+  const run = engine.createRun({ name: opts.name ?? "t", script: workflowFixture(script), ...opts });
   await run.startExecution();
   await waitFor(() => ["completed", "errored", "waiting_holes", "stopped"].includes(run.meta.status) && !run.isLive());
   return run;
@@ -127,12 +127,12 @@ test("compile failures error the run without any ask", async () => {
 test("escalation parks only the ask and the answer arrives verbatim", async () => {
   const run = engine.createRun({
     name: "esc",
-    script: `
+    script: workflowFixture(`
 phase("Hit the gate");
 const ans = await agent("worker").ask("ESCALATE the threshold question");
 log("got", ans);
 return ans;
-`,
+`),
   });
   void run.startExecution();
   // the question must be pending while the run keeps its running status
@@ -190,11 +190,11 @@ return [a, b];
   assert.equal(run.meta.status, "completed");
   const callsAfterFirst = readStubCalls(ws).length;
   const revised = engine.amendRun(run, {
-    script: `
+    script: workflowFixture(`
 const a = await agent("alpha").ask("unchanged ask");
 const b = await agent("beta").ask("REVISED beta ask");
 return [a, b];
-`,
+`),
   });
   await waitFor(() => revised.meta.status === "completed");
   assert.equal(run.meta.status, "superseded");
@@ -214,7 +214,7 @@ test("an amendment replays inherited asks after reopening and in the next amendm
   assert.equal(original.snapshot().result, `ok: ${prompt}`);
 
   const first = engine.amendRun(original, {
-    script: `${ask} await hole<void>("continue", "Continue"); return result;`,
+    script: workflowFixture(`${ask} await hole<void>("continue", "Continue"); return result;`),
   });
   await waitFor(() => first.meta.status === "waiting_holes");
 
@@ -235,12 +235,12 @@ test("an amendment replays inherited asks after reopening and in the next amendm
 
 test("amending an active run leaves its predecessor superseded after cancellation", async () => {
   for (const script of ["await new Promise<void>(() => {});", "return 1;"]) {
-    const run = engine.createRun({ name: "active amendment", script });
+    const run = engine.createRun({ name: "active amendment", script: workflowFixture(script) });
     const execution = run.startExecution();
     await Promise.resolve();
     assert.equal(run.meta.status, "running");
 
-    const successor = engine.amendRun(run, { script: "return 42;" });
+    const successor = engine.amendRun(run, { script: workflowFixture("return 42;") });
     await execution;
     await waitFor(() => successor.meta.status === "completed");
 
@@ -331,11 +331,11 @@ return "done anyway";
 test("stop mid-ask then resume replays the settled prefix", async () => {
   const run = engine.createRun({
     name: "stopme",
-    script: `
+    script: workflowFixture(`
 await agent("s1").ask("stop-first");
 await agent("s2").ask("stop-second SLOW");
 return "done";
-`,
+`),
   });
   void run.startExecution();
   await waitFor(() => readStubCalls(ws).some((c) => c.prompt.includes("stop-second")));
@@ -363,12 +363,12 @@ return "ran";
   assert.equal(run.meta.status, "completed");
   assert.equal(fs.readFileSync(marker, "utf8"), "x");
   const revised = engine.amendRun(run, {
-    script: `
+    script: workflowFixture(`
 await ${gate};
 await agent("only").ask("one ask");
 log("extra stage");
 return "ran twice";
-`,
+`),
   });
   await waitFor(() => revised.meta.status === "completed");
   // the gate replayed: still exactly one append

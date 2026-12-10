@@ -6,7 +6,7 @@ import { Engine } from "../dist/engine.js";
 import { Pool } from "../dist/util.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { makeWorkspace, readStubCalls, setupStub, stubLogPath, waitFor } from "./helpers.mjs";
+import { makeWorkspace, readStubCalls, setupStub, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -60,7 +60,7 @@ test("an escalation releases the only shared slot for another agent", async () =
 });
 
 test("changing a live run concurrency keeps the id and persists the new bound", async () => {
-  const run = engine.createRun({ name: "retune", maxConcurrency: 1, script: 'return await hole("pause", "park");' });
+  const run = engine.createRun({ name: "retune", maxConcurrency: 1, script: workflowFixture('return await hole("pause", "park");') });
   const execution = run.startExecution();
   try {
     await waitFor(() => run.meta.status === "waiting_holes");
@@ -133,8 +133,8 @@ test("queued asks from the old execution cannot start after stop and resume", as
 
 test("the engine shares a configured agent cap across concurrent workflows", async () => {
   const limited = new Engine(workspace, { maxActiveAsks: 1 });
-  const first = limited.createRun({ name: "shared-first", script: 'return await agent("first").ask("HOLD_SHARED shared-first");' });
-  const second = limited.createRun({ name: "shared-second", script: 'return await agent("second").ask("shared-second");' });
+  const first = limited.createRun({ name: "shared-first", script: workflowFixture('return await agent("first").ask("HOLD_SHARED shared-first");') });
+  const second = limited.createRun({ name: "shared-second", script: workflowFixture('return await agent("second").ask("shared-second");') });
   const execution = first.startExecution();
   await waitFor(() => readStubCalls(workspace).some((item) => item.prompt.includes("shared-first")));
   const queued = second.startExecution();

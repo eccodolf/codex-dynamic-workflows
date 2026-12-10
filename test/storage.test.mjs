@@ -7,7 +7,7 @@ import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { storageOptions } from "../dist/storage.js";
 import { callTool } from "../dist/tools.js";
-import { waitFor } from "./helpers.mjs";
+import { waitFor, workflowFixture } from "./helpers.mjs";
 
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"wf-storage-"));
@@ -22,7 +22,7 @@ const parse=(r)=>{assert.ok(!r.isError,r.text);return JSON.parse(r.text);};
 
 test("a plugin-root default is rejected instead of silently writing into the version cache", async(t)=>{
   const f=fixture(t);
-  const response=await callTool(f.ctx,"workflow_create",{name:"wrong-root",script:"return 1;"});
+  const response=await callTool(f.ctx,"workflow_create",{name:"wrong-root",script:workflowFixture("return 1;")});
   assert.equal(response.isError,true);
   assert.match(response.text,/workspace|working directory/i);
   assert.equal(fs.existsSync(path.join(f.cache,".codex-workflow")),false);
@@ -30,14 +30,14 @@ test("a plugin-root default is rejected instead of silently writing into the ver
 
 test("an unknown MCP caller root is rejected even when the server cwd is outside the plugin", async(t)=>{
   const f=fixture(t);f.ctx.engine=new Engine(f.project,{runsRoot:f.runsRoot});f.ctx.workspaceHint=async()=>undefined;
-  const result=await callTool(f.ctx,"workflow_create",{script:"return 1;"});
+  const result=await callTool(f.ctx,"workflow_create",{script:workflowFixture("return 1;")});
   assert.equal(result.isError,true);assert.match(result.text,/workspace|working directory/i);
   assert.equal(fs.existsSync(path.join(f.project,".codex-workflow")),false);
 });
 
 test("explicit workspace controls relative paths, files and world.run, while history stays outside the plugin", async(t)=>{
   const f=fixture(t);
-  fs.writeFileSync(path.join(f.project,"task.ts"),'phase("Project"); const note=await files.read("note.txt"); const cwd=await world.run("node",["-e","process.stdout.write(process.cwd())"]); return {note,cwd:cwd.stdout};');
+  fs.writeFileSync(path.join(f.project,"task.ts"),workflowFixture('phase("Project"); const note=await files.read("note.txt"); const cwd=await world.run("node",["-e","process.stdout.write(process.cwd())"]); return {note,cwd:cwd.stdout};'));
   const created=parse(await callTool(f.ctx,"workflow_create",{workspace:f.project,path:"task.ts",auto_confirm:true}));
   const run=f.engine.getRun(created.run_id);
   await waitFor(()=>["completed","errored"].includes(run.meta.status));
@@ -57,20 +57,20 @@ test("explicit workspace controls relative paths, files and world.run, while his
 test("workspace must be an existing absolute directory", async(t)=>{
   const f=fixture(t);
   for(const workspace of ["relative",path.join(f.root,"missing"),path.join(f.project,"note.txt")]) {
-    const response=await callTool(f.ctx,"workflow_create",{workspace,script:"return 1;"});
+    const response=await callTool(f.ctx,"workflow_create",{workspace,script:workflowFixture("return 1;")});
     assert.equal(response.isError,true);
   }
 });
 
 test("a single client workspace hint can supply the caller root without using the plugin root", async(t)=>{
   const f=fixture(t);f.ctx.workspaceHint=async()=>f.project;
-  const created=parse(await callTool(f.ctx,"workflow_create",{script:"return 1;"}));
+  const created=parse(await callTool(f.ctx,"workflow_create",{script:workflowFixture("return 1;")}));
   assert.equal(f.engine.getRun(created.run_id).meta.workspace,f.project);
 });
 
 test("legacy cache histories remain readable and cannot be mutated or resumed", async(t)=>{
   const f=fixture(t),oldEngine=new Engine(f.cache);
-  const old=oldEngine.createRun({name:"legacy",script:'log("old result"); return 1;'});
+  const old=oldEngine.createRun({name:"legacy",script:workflowFixture('log("old result"); return 1;')});
   await old.startExecution();old.journal.close();
   const names=fs.readdirSync(old.dir).sort();
   const before=Object.fromEntries(names.map(name=>[name,fs.readFileSync(path.join(old.dir,name),"utf8")]));
@@ -92,14 +92,14 @@ test("snippet, saved workflow and fill paths use the selected project, never the
   fs.writeFileSync(path.join(f.project,"snippet.ts"),'return await files.read("note.txt");');
   const evaluated=parse(await callTool(f.ctx,"workflow_eval_snippet",{workspace:f.project,path:"snippet.ts"}));
   assert.equal(evaluated.result,"project data");
-  fs.writeFileSync(path.join(f.project,"saved.ts"),'return await files.read("note.txt");');
+  fs.writeFileSync(path.join(f.project,"saved.ts"),workflowFixture('return await files.read("note.txt");'));
   const saved=parse(await callTool(f.ctx,"workflow_save",{workspace:f.project,name:"project-flow",description:"Project flow",scope:"project",script_path:"saved.ts"}));
   assert.ok(saved.saved.file.startsWith(f.project+path.sep));
   assert.equal(parse(await callTool(f.ctx,"workflow_list_saved",{workspace:f.project})).workflows[0].name,"project-flow");
   const created=parse(await callTool(f.ctx,"workflow_create",{workspace:f.project,saved:{name:"project-flow"},auto_confirm:true}));
   await waitFor(()=>f.engine.getRun(created.run_id).meta.status==="completed");
   assert.equal(f.engine.getRun(created.run_id).snapshot().result,"project data");
-  const waiting=parse(await callTool(f.ctx,"workflow_create",{workspace:f.project,script:'return await hole<string>("fill", "continue");',auto_confirm:true}));
+  const waiting=parse(await callTool(f.ctx,"workflow_create",{workspace:f.project,script:workflowFixture('return await hole<string>("fill", "continue");'),auto_confirm:true}));
   const run=f.engine.getRun(waiting.run_id);
   await waitFor(()=>run.meta.status==="waiting_holes");
   fs.writeFileSync(path.join(f.project,"fill.ts"),'return await files.read("note.txt");');
@@ -113,7 +113,7 @@ test("snippet, saved workflow and fill paths use the selected project, never the
 
 test("all legacy mutation entry points refuse writes, including an unstarted run with no journal", async(t)=>{
   const f=fixture(t),oldEngine=new Engine(f.cache);
-  const old=oldEngine.createRun({name:"prepared",script:"return 1;"});
+  const old=oldEngine.createRun({name:"prepared",script:workflowFixture("return 1;")});
   old.journal.close();fs.unlinkSync(path.join(old.dir,"journal.jsonl"));
   const engine=new Engine(f.project,{runsRoot:f.runsRoot,legacyRunDirs:[oldEngine.runsDir()]});
   const run=engine.getRun(old.id),ctx={engine,store:new Store(f.project)};
@@ -144,14 +144,14 @@ test("storage discovery stays within this plugin's immediate version siblings", 
 
 test("stored run status remains readable when an optional caller workspace no longer exists",async(t)=>{
   const f=fixture(t);f.ctx.engine=new Engine(path.join(f.root,"deleted-project"),{runsRoot:f.runsRoot});f.ctx.explicitWorkspace=true;
-  const run=f.ctx.engine.createRun({name:"stored",workspace:f.project,script:"return 1;"});
+  const run=f.ctx.engine.createRun({name:"stored",workspace:f.project,script:workflowFixture("return 1;")});
   const result=parse(await callTool(f.ctx,"workflow_status",{run_id:run.id}));
   assert.equal(result.id,run.id);assert.equal(result.workspace,f.project);
 });
 
 test("another engine sees a run finish after first reading its history", async (t) => {
   const f = fixture(t);
-  const run = f.engine.createRun({ name: "shared", workspace: f.project, script: "return 42;" });
+  const run = f.engine.createRun({ name: "shared", workspace: f.project, script: workflowFixture("return 42;") });
   const observer = new Engine(f.project, { runsRoot: f.runsRoot });
   const ctx = { engine: observer, store: new Store(f.project) };
   assert.equal(parse(await callTool(ctx, "workflow_status", { run_id: run.id })).status, "awaiting_confirmation");
@@ -169,7 +169,7 @@ test("another engine can reach the next hole without changing the saved status",
   const f = fixture(t);
   const run = f.engine.createRun({
     name: "two holes",
-    script: 'await hole<void>("first", "Continue"); await hole<void>("second", "Continue");',
+    script: workflowFixture('await hole<void>("first", "Continue"); await hole<void>("second", "Continue");'),
   });
   await run.startExecution();
   assert.deepEqual(run.snapshot().holes.map((hole) => hole.name), ["first"]);
@@ -186,7 +186,7 @@ test("another engine can reach the next hole without changing the saved status",
 
 test("history lists metadata even when the execution journal cannot be opened", (t) => {
   const f = fixture(t);
-  const run = f.engine.createRun({ name: "metadata only", script: "return 1;" });
+  const run = f.engine.createRun({ name: "metadata only", script: workflowFixture("return 1;") });
   run.journal.close();
   const journal = path.join(run.dir, "journal.jsonl");
   fs.rmSync(journal, { force: true });
@@ -198,7 +198,7 @@ test("history lists metadata even when the execution journal cannot be opened", 
 
 test("new prepared runs survive a server restart and invalid run ids cannot escape the store", (t)=>{
   const f=fixture(t);
-  const run=f.engine.createRun({name:"prepared",workspace:f.project,script:"return 1;"});
+  const run=f.engine.createRun({name:"prepared",workspace:f.project,script:workflowFixture("return 1;")});
   const restored=new Engine(f.cache,{runsRoot:f.runsRoot});
   assert.equal(restored.getRun(run.id).meta.status,"awaiting_confirmation");
   assert.equal(restored.getRun(run.id).readOnly,false);

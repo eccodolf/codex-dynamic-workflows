@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { hasNonlinearFlow, LINEAR_WORKFLOW } from "./compiler.js";
 
 export type SavedWorkflowScope = "project" | "global";
 
@@ -202,6 +203,7 @@ export class Store {
 
   save(input: SavedDefinition & SaveOptions): SavedWorkflow {
     const workflow = definition(input);
+    if (!hasNonlinearFlow(workflow.script)) throw new Error(LINEAR_WORKFLOW);
     const file = this.savedFile(workflow.name, input.scope);
     return withDefinitionLocks([file], () => {
       const current = this.readSaved(file, input.scope);

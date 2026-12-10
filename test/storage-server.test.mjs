@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { setupStub } from "./helpers.mjs";
+import { setupStub, workflowFixture } from "./helpers.mjs";
 import { rpcClient, rpcBody } from "./rpc.mjs";
 
 function fixture(t) {
@@ -31,11 +31,11 @@ function fixture(t) {
 
 test("MCP rejects an unknown caller root and persists explicit-workspace runs across plugin versions", async (t) => {
   const f = fixture(t), first = await f.client("0.6.0");
-  const rejected = await first.call("workflow_create", { script: "return 1;" });
+  const rejected = await first.call("workflow_create", { script: workflowFixture("return 1;") });
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /workspace|working directory/i);
   assert.equal(fs.existsSync(path.join(first.plugin, ".codex-workflow")), false);
-  const created = rpcBody(await first.call("workflow_create", { workspace: f.project, script: 'return await files.read("note.txt");' }));
+  const created = rpcBody(await first.call("workflow_create", { workspace: f.project, script: workflowFixture('return await files.read("note.txt");') }));
   rpcBody(await first.call("workflow_start", { run_id: created.run_id }));
   let snapshot;
   for (let i = 0; i < 10; i++) {
@@ -81,7 +81,7 @@ if (args[0] === "app-server") {
   const first = await f.client("0.6.0", { env: { CODEX_WF_AUTO_RESUME_QUOTA: "0" } });
   const created = rpcBody(await first.call("workflow_create", {
     workspace: f.project,
-    script: 'return await agent("reviewer").ask("check");',
+    script: workflowFixture('return await agent("reviewer").ask("check");'),
     sandbox: "read-only",
     world_commands: "deny",
   }));
@@ -136,7 +136,7 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   const observer = await f.client("0.6.1");
   const created = rpcBody(await owner.call("workflow_create", {
     workspace: f.project,
-    script: 'log("entered"); await new Promise<void>(() => {});',
+    script: workflowFixture('log("entered"); await new Promise<void>(() => {});'),
   }));
   const args = { run_id: created.run_id };
   assert.equal(rpcBody(await owner.call("workflow_start", args)).snapshot.monitor.owned, true);
@@ -147,7 +147,7 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   for (const [tool, extra] of [
     ["workflow_stop", {}],
     ["workflow_resume", {}],
-    ["workflow_amend", { script: "return 2;" }],
+    ["workflow_amend", { script: workflowFixture("return 2;") }],
   ]) {
     const result = await observer.call(tool, { ...args, ...extra });
     assert.equal(result.isError, true, `${tool} must reject another session's active run`);
@@ -164,6 +164,26 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   assert.equal(ended.log.filter((line) => /entered/.test(line)).length, 2);
 });
 
+test("workflow_wait detects a status transition written by another MCP process", async (t) => {
+  const f = fixture(t);
+  const owner = await f.client("0.7.0");
+  const observer = await f.client("0.7.1");
+  const { run_id } = rpcBody(await owner.call("workflow_create", {
+    workspace: f.project,
+    script: workflowFixture("await new Promise<void>(() => {});"),
+  }));
+  const args = { run_id };
+  rpcBody(await owner.call("workflow_start", args));
+
+  const waiting = observer.call("workflow_wait", { ...args, timeout_ms: 5000 });
+  assert.equal(rpcBody(await observer.call("workflow_status", args)).status, "running");
+  rpcBody(await owner.call("workflow_stop", args));
+  const snapshot = rpcBody(await waiting);
+
+  assert.equal(snapshot.status, "stopped");
+  assert.equal(snapshot.timedOut, false);
+});
+
 test("a checkpoint question is visible to an observer and answerable by its owner", async (t) => {
   const f = fixture(t);
   const oldBin = process.env.CODEX_BIN;
@@ -174,10 +194,10 @@ test("a checkpoint question is visible to an observer and answerable by its owne
   const observer = await f.client("0.6.1");
   const created = rpcBody(await owner.call("workflow_create", {
     workspace: f.project,
-    script: `
+    script: workflowFixture(`
 await agent("reviewer").ask("ESCALATE from the owning session");
 await new Promise<void>(() => {});
-`,
+`),
   }));
   const args = { run_id: created.run_id };
   rpcBody(await owner.call("workflow_start", args));
@@ -207,11 +227,14 @@ await new Promise<void>(() => {});
     const rejected = await observer.call("workflow_answer_question", answer);
     assert.equal(rejected.isError, true);
     assert.match(rejected.content[0].text, /no pending question/i);
+    const waiting = observer.call("workflow_wait", { ...args, timeout_ms: 5000 });
+    assert.deepEqual(rpcBody(await observer.call("workflow_status", args)).questions, [question]);
     assert.equal(rpcBody(await owner.call("workflow_answer_question", answer)).answered, question.id);
 
-    const after = rpcBody(await observer.call("workflow_status", args));
+    const after = rpcBody(await waiting);
     assert.equal(after.status, "running");
     assert.deepEqual(after.questions, []);
+    assert.equal(after.timedOut, false);
     assert.equal(watch().pendingQuestions, 0);
   } finally {
     rpcBody(await owner.call("workflow_stop", args));
@@ -222,7 +245,7 @@ test("an unhandled rejection fails its own workflow while a sibling keeps runnin
   const f = fixture(t);
   const client = await f.client("0.6.0");
   const start = async (script) => {
-    const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script }));
+    const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script: workflowFixture(script) }));
     const args = { run_id: draft.run_id };
     rpcBody(await client.call("workflow_start", args));
     return args;
@@ -241,7 +264,7 @@ test("an unhandled rejection fails its own workflow while a sibling keeps runnin
 test("an unsupported return value records a serializable failure across a restart", async (t) => {
   const f = fixture(t);
   const client = await f.client("0.6.0");
-  const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script: "return 1n;" }));
+  const draft = rpcBody(await client.call("workflow_create", { workspace: f.project, script: workflowFixture("return 1n;") }));
   const args = { run_id: draft.run_id };
   rpcBody(await client.call("workflow_start", args));
 
@@ -280,11 +303,11 @@ test("selected and advertised caller projects expose their legacy history read-o
 test("MCP uses one advertised file root, but never guesses among multiple roots", async (t) => {
   const f = fixture(t);
   const one = await f.client("0.6.0", { roots: [{ uri: pathToFileURL(f.project).href, name: "Project" }] });
-  const created = rpcBody(await one.call("workflow_create", { script: "return 1;" }));
+  const created = rpcBody(await one.call("workflow_create", { script: workflowFixture("return 1;") }));
   assert.equal(rpcBody(await one.call("workflow_status", { run_id: created.run_id })).workspace, f.project);
   await one.close();
   const two = await f.client("0.6.1", { roots: [{ uri: pathToFileURL(f.project).href }, { uri: pathToFileURL(f.root).href }] });
-  const rejected = await two.call("workflow_create", { script: "return 1;" });
+  const rejected = await two.call("workflow_create", { script: workflowFixture("return 1;") });
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /workspace|working directory/i);
 });
@@ -301,6 +324,6 @@ test("MCP discovers only this plugin's version-sibling legacy history and honors
   assert.equal(snapshot.readOnly, true); assert.equal(snapshot.status, "completed");
   assert.equal(fs.existsSync(path.join(legacy, "journal.jsonl")), false);
   const stopped = await client.call("workflow_stop", { run_id: id }); assert.equal(stopped.isError, true);
-  const created = rpcBody(await client.call("workflow_create", { workspace: f.project, script: "return 1;" }));
+  const created = rpcBody(await client.call("workflow_create", { workspace: f.project, script: workflowFixture("return 1;") }));
   assert.ok(rpcBody(await client.call("workflow_status", { run_id: created.run_id })).scriptPath.startsWith(path.join(data, "runs") + path.sep));
 });

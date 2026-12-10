@@ -1,3 +1,4 @@
+import { workflowFixture } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -21,11 +22,11 @@ async function fixture(t) {
   const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
   const source = path.join(workspace, "source-private.txt");
   fs.writeFileSync(source, "published bytes");
-  const run = engine.createRun({ name: "private run name", script: `
+  const run = engine.createRun({ name: "private run name", script: workflowFixture(`
     report({ note: "team report", location: ${JSON.stringify(workspace)}, password: "report-secret" });
     await artifact.file("build", "source-private.txt");
     return { outcome: "team result", location: ${JSON.stringify(dataDir)}, apiToken: "result-secret" };
-  ` });
+  `) });
   t.after(() => {
     run.journal.close();
     const resolved = fs.realpathSync(root);

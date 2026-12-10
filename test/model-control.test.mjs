@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -38,7 +38,7 @@ after(() => {
 
 for (const [marker, category] of [["QUOTA", "quota"], ["AUTH", "authentication"], ["MODEL", "model_unavailable"]]) {
   test("model failure is actionable without repeating " + category, async () => {
-    const run = engine.createRun({ name: category, script: 'return await agent("reader").ask("FIXTURE_' + marker + '");' });
+    const run = engine.createRun({ name: category, script: workflowFixture('return await agent("reader").ask("FIXTURE_' + marker + '");') });
     await run.startExecution();
     assert.equal(run.meta.status, "stopped");
     assert.equal(run.snapshot().modelFailure.category, category);
@@ -48,14 +48,14 @@ for (const [marker, category] of [["QUOTA", "quota"], ["AUTH", "authentication"]
 }
 
 test("a confirmed transient disconnect automatically retries only once", async () => {
-  const run = engine.createRun({ name: "transient", script: 'return await agent("reader").ask("FIXTURE_TRANSIENT");' });
+  const run = engine.createRun({ name: "transient", script: workflowFixture('return await agent("reader").ask("FIXTURE_TRANSIENT");') });
   await run.startExecution();
   assert.equal(run.meta.status, "completed");
   assert.equal(readStubCalls(workspace).filter((entry) => entry.prompt.includes("FIXTURE_TRANSIENT")).length, 2);
 });
 
 test("observed costs of a failed ask survive reopening even with no committed result", async () => {
-  const run = engine.createRun({ name: "no-result", maxTokens: 2000, script: 'return await agent("reader").ask("NOREPLY");' });
+  const run = engine.createRun({ name: "no-result", maxTokens: 2000, script: workflowFixture('return await agent("reader").ask("NOREPLY");') });
   await run.startExecution();
   assert.equal(run.meta.status, "errored");
   const status = new Engine(workspace).getRun(run.id).snapshot();
@@ -64,7 +64,7 @@ test("observed costs of a failed ask survive reopening even with no committed re
 });
 
 test("amending the model can preserve settled work and dispatch remaining steps on the new model", async () => {
-  const script = 'const before = await agent("before").ask("model-swap-before"); await hole("pause", "park"); return await agent("after").ask("model-swap-after");';
+  const script = workflowFixture('const before = await agent("before").ask("model-swap-before"); await hole("pause", "park"); return await agent("after").ask("model-swap-after");');
   const original = engine.createRun({ name: "model-swap", model: "old-model", script });
   const execution = original.startExecution();
   try {
@@ -97,7 +97,7 @@ test("amending the model can preserve settled work and dispatch remaining steps 
 test("the observed budget blocks further corrective requests after it is exhausted", async () => {
   const run = engine.createRun({
     name: "budget-corrective", maxTokens: 500,
-    script: 'interface Verdict { approved: boolean; feedback: string } return await agent("budget").ask<Verdict>("BADJSON budget-corrective");',
+    script: workflowFixture('interface Verdict { approved: boolean; feedback: string } return await agent("budget").ask<Verdict>("BADJSON budget-corrective");'),
   });
   await run.startExecution();
   assert.equal(run.meta.status, "stopped");
@@ -107,7 +107,7 @@ test("the observed budget blocks further corrective requests after it is exhaust
 });
 
 test("amending subagent permissions never resumes a session with the old sandbox", async () => {
-  const script = 'const reader=agent("reader"); await reader.ask("sandbox-boundary-first"); return await hole<number>("approval", "hold");';
+  const script = workflowFixture('const reader=agent("reader"); await reader.ask("sandbox-boundary-first"); return await hole<number>("approval", "hold");');
   const original = engine.createRun({ name: "sandbox-boundary", sandbox: "workspace-write", script });
   const execution = original.startExecution();
   try {

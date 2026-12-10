@@ -1014,7 +1014,7 @@ export function startPanel(environment) {
         link.addEventListener('click', (event) => {
             event.preventDefault();
             const target = $(link.getAttribute('href').slice(1));
-            if (target?.id === 'history-section' && !historyFilters)
+            if (target?.id === 'history-section')
                 void loadHistory();
             if (target?.id === 'saved-section' && !savedAttempt)
                 void loadSaved();
@@ -1081,7 +1081,11 @@ export function startPanel(environment) {
     $('history-more').addEventListener('click', () => { if (historyCursor)
         void loadHistory(true); });
     window.addEventListener('hashchange', () => location.reload());
-    $('refresh').addEventListener('click', connect);
+    $('refresh').addEventListener('click', () => {
+        void connect();
+        if (historyFilters)
+            void loadHistory();
+    });
     window.addEventListener('pagehide', () => {
         pendingConnection = undefined;
         stream?.close();

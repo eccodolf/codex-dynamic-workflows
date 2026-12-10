@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { Store } from "../dist/store.js";
 import { sha256 } from "../dist/util.js";
-import { makeWorkspace } from "./helpers.mjs";
+import { makeWorkspace, workflowFixture } from "./helpers.mjs";
 
 const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const digest = "0".repeat(64);
@@ -27,11 +27,11 @@ function fixture(t) {
   const store = new Store(project);
   const save = (script, pin = true) => {
     const saved = store.save({
-      name: "example", description: "Fixture", scope: "project", script, overwrite: true,
+      name: "example", description: "Fixture", scope: "project", script: workflowFixture(script), overwrite: true,
       args: { label: { type: "string", description: "Label", default: "default label" } },
     });
     if (pin) fs.writeFileSync(config, JSON.stringify({
-      version: 1, jobs: { sample: { workspace: project, workflow: saved.name, scriptDigest: sha256(script) } },
+      version: 1, jobs: { sample: { workspace: project, workflow: saved.name, scriptDigest: sha256(saved.script) } },
     }));
     return saved;
   };

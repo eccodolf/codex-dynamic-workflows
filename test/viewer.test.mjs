@@ -6,13 +6,13 @@ import { request } from "node:http";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { makeWorkspace, waitFor } from "./helpers.mjs";
+import { makeWorkspace, waitFor, workflowFixture } from "./helpers.mjs";
 
 let ws, ctx, run, link;
 before(() => {
   ws = makeWorkspace("wf-viewer");
   ctx = { engine: new Engine(ws), store: new Store(ws) };
-  run = ctx.engine.createRun({ name: "private-workflow-title", script: 'phase("Prepared"); return 1;' });
+  run = ctx.engine.createRun({ name: "private-workflow-title", script: workflowFixture('phase("Prepared"); return 1;') });
 });
 after(async () => {
   await ctx.viewer?.close();
@@ -116,7 +116,7 @@ test("agent output API is authenticated, read-only, cursor-paginated and never t
   link = await open();
   assert.equal((await fetch(api("/api/output", { token: null }))).status, 401);
   assert.equal((await fetch(api("/api/output", { token: "0".repeat(64) }))).status, 401);
-  const old = ctx.engine.createRun({ name: "saved-public-output", script: "return 1;" });
+  const old = ctx.engine.createRun({ name: "saved-public-output", script: workflowFixture("return 1;") });
   old.journal.append({ k: "ask", key: "saved-answer", agent: "historical", seq: 1, prompt: "task", result: "Saved public answer <script>not executable</script>" });
   old.meta.status = "completed"; old.saveMeta(); old.journal.close(); ctx.engine.runs.delete(old.id);
   const url = api("/api/output", { id: old.id });
@@ -142,7 +142,7 @@ test("agent output API is authenticated, read-only, cursor-paginated and never t
 
 test("open SSE and refresh read snapshots updated by another engine", async (t) => {
   const owner = new Engine(ws);
-  const shared = owner.createRun({ name: "external-view", script: "return 42;" });
+  const shared = owner.createRun({ name: "external-view", script: workflowFixture("return 42;") });
   const snapshot = api("/api/snapshot", { id: shared.id });
   const output = api("/api/output", { id: shared.id });
   assert.equal((await (await fetch(snapshot)).json()).status, "awaiting_confirmation");
@@ -164,7 +164,7 @@ test("open SSE and refresh read snapshots updated by another engine", async (t) 
 test("SSE follows a recovered run started after the stream opens", async (t) => {
   const previous = new Engine(ws).createRun({
     name: "recovered-view",
-    script: `await hole<void>("continue", "Продолжить"); return "Восстановлено";`,
+    script: workflowFixture(`await hole<void>("continue", "Продолжить"); return "Восстановлено";`),
   });
   previous.journal.close();
   const prepared = ctx.engine.getRun(previous.id);
@@ -185,14 +185,14 @@ test("SSE follows a recovered run started after the stream opens", async (t) => 
 });
 
 test("SSE carries live projections and detaches listeners when the browser disconnects", async (t) => {
-  const chartRun = ctx.engine.createRun({ name: "streaming-view", script: `
+  const chartRun = ctx.engine.createRun({ name: "streaming-view", script: workflowFixture(`
 await artifact.chart("perf", { x: { field: "round" }, y: { field: "ms" } });
 report({ round: 1, ms: 9 }, "perf");
 await hole<void>("second point", "continue");
 report({ round: 2, ms: 4 }, "perf");
 await hole<void>("finish", "hold the live view");
 return 1;
-` });
+`) });
   await chartRun.startExecution();
   const baseline = chartRun.events.listenerCount("change");
   const stream = await openSnapshots(t, chartRun.id);
@@ -216,9 +216,9 @@ test("published artifact versions can be previewed as text and downloaded over a
   fs.writeFileSync(path.join(project, "unpublished.txt"), "not published");
   const artifactRun = ctx.engine.createRun({
     name: "artifact-view", workspace: project,
-    script: `await artifact.markdown("notes", "# Draft");
+    script: workflowFixture(`await artifact.markdown("notes", "# Draft");
 await artifact.markdown("notes", "# Final");
-await artifact.file("web-report", "report.html");`,
+await artifact.file("web-report", "report.html");`),
   });
   await artifactRun.startExecution();
   assert.equal(artifactRun.meta.status, "completed", JSON.stringify(artifactRun.snapshot().error));
@@ -286,7 +286,7 @@ test("artifact delivery keeps real paths inside the recorded project and artifac
   fs.writeFileSync(path.join(outside, "other.txt"), "outside the project");
   fs.symlinkSync(outside, path.join(project, "linked"), "junction");
   const artifactRun = ctx.engine.createRun({
-    name: "bounded-artifacts", workspace: project, script: 'return;',
+    name: "bounded-artifacts", workspace: project, script: workflowFixture('return;'),
   });
   const dir = path.join(artifactRun.dir, "artifacts");
   fs.symlinkSync(outside, dir, "junction");
@@ -307,9 +307,9 @@ test("artifact delivery keeps real paths inside the recorded project and artifac
 test("a third Markdown publication preserves the first two recorded versions", async () => {
   const artifactRun = ctx.engine.createRun({
     name: "third-version",
-    script: `await artifact.markdown("notes", "first");
+    script: workflowFixture(`await artifact.markdown("notes", "first");
 await artifact.markdown("notes", "second");
-await artifact.markdown("notes", "third");`,
+await artifact.markdown("notes", "third");`),
   });
   await artifactRun.startExecution();
   const published = artifactRun.journal.all().filter((entry) => entry.k === "artifact");
@@ -321,9 +321,9 @@ test("run exports preserve full results and published versions, with public outp
   const script = Array.from({ length: 25 }, (_, index) => "report({ index: " + index + " });").join("\n");
   const exportedRun = ctx.engine.createRun({
     name: "exportable-run",
-    script: script + `await artifact.markdown("notes", "# Draft");
+    script: workflowFixture(script + `await artifact.markdown("notes", "# Draft");
 await artifact.markdown("notes", "# Final", { primary: true });
-return { conclusion: "a".repeat(21_000) + "FULL-TAIL" };`,
+return { conclusion: "a".repeat(21_000) + "FULL-TAIL" };`),
   });
   exportedRun.journal.append({ k: "ask", key: "history-answer", agent: "review", seq: 1, prompt: "internal prompt", result: "public output marker" });
   await exportedRun.startExecution();
@@ -371,9 +371,9 @@ return { conclusion: "a".repeat(21_000) + "FULL-TAIL" };`,
 test("viewer history, cursors and lineage stay in the project authorized by the viewer link", async () => {
   const foreignWorkspace = path.join(ws, "foreign-project");
   fs.mkdirSync(foreignWorkspace);
-  const former = ctx.engine.createRun({ name: "lineage-review before", script: "return 1;" });
-  const current = ctx.engine.createRun({ name: "lineage-review after", script: "return 2;" });
-  const foreign = ctx.engine.createRun({ name: "lineage-review unrelated", script: "return 3;", workspace: foreignWorkspace });
+  const former = ctx.engine.createRun({ name: "lineage-review before", script: workflowFixture("return 1;") });
+  const current = ctx.engine.createRun({ name: "lineage-review after", script: workflowFixture("return 2;") });
+  const foreign = ctx.engine.createRun({ name: "lineage-review unrelated", script: workflowFixture("return 3;"), workspace: foreignWorkspace });
   former.meta.supersededBy = current.id;
   former.saveMeta();
   current.meta.supersedes = former.id;
@@ -415,7 +415,7 @@ test("viewer history, cursors and lineage stay in the project authorized by the 
 });
 
 test("an open SSE stream cannot follow a run moved to another project", async (t) => {
-  const local = ctx.engine.createRun({ name: "before relocation", script: "return 1;" });
+  const local = ctx.engine.createRun({ name: "before relocation", script: workflowFixture("return 1;") });
   const foreignWorkspace = path.join(ws, "relocated-project");
   fs.mkdirSync(foreignWorkspace);
   const stream = await openSnapshots(t, local.id);
@@ -434,10 +434,10 @@ test("the saved catalog lists both scopes and pins details without exposing file
     else process.env.CODEX_WF_HOME = priorHome;
   });
   const store = new Store(ws);
-  const base = { name: "same-catalog-name", description: "Test saved definitions", script: "return 1;" };
+  const base = { name: "same-catalog-name", description: "Test saved definitions", script: workflowFixture("return 1;") };
   const global = store.save({ ...base, scope: "global" });
   const local = store.save({
-    ...base, scope: "project", script: "return args.limit;",
+    ...base, scope: "project", script: workflowFixture("return args.limit;"),
     args: { limit: { type: "number", description: "Limit", default: 4 } },
   });
   const foreignWorkspace = path.join(ws, "saved-foreign-project");
@@ -458,7 +458,7 @@ test("the saved catalog lists both scopes and pins details without exposing file
     return fetch(url);
   };
   const selected = await (await detail(local)).json();
-  assert.equal(selected.workflow.script, "return args.limit;");
+  assert.equal(selected.workflow.script, workflowFixture("return args.limit;"));
   assert.equal(selected.workflow.args.limit.default, 4);
   assert.equal(Object.hasOwn(selected.workflow, "file"), false);
   assert.equal((await detail(local, 99)).status, 404);
@@ -468,7 +468,7 @@ test("the saved catalog lists both scopes and pins details without exposing file
   const linkedWorkspace = path.join(ws, "saved-catalog-link");
   fs.mkdirSync(path.join(linkedWorkspace, ".codex-workflow"), { recursive: true });
   fs.symlinkSync(foreignStore.projectSavedDir(), new Store(linkedWorkspace).projectSavedDir(), "junction");
-  const linked = ctx.engine.createRun({ workspace: linkedWorkspace, name: "linked catalog", script: "return 1;" });
+  const linked = ctx.engine.createRun({ workspace: linkedWorkspace, name: "linked catalog", script: workflowFixture("return 1;") });
   const linkToken = new URLSearchParams(new URL(await ctx.viewer.open(linked.id)).hash.slice(1)).get("token");
   const bounded = api("/api/saved", { id: linked.id, token: linkToken });
   const result = await (await fetch(bounded)).json();
@@ -478,7 +478,7 @@ test("the saved catalog lists both scopes and pins details without exposing file
 });
 
 test("phase instances preserve journal order and identify visits from earlier attempts", () => {
-  const phaseRun = ctx.engine.createRun({ name: "phase history", script: 'phase("Work"); return 1;' });
+  const phaseRun = ctx.engine.createRun({ name: "phase history", script: workflowFixture('phase("Work"); return 1;') });
   phaseRun.journal.append({ k: "status", status: "running" });
   phaseRun.journal.append({ k: "phase", name: "Work", seq: 0 });
   phaseRun.journal.append({ k: "status", status: "stopped" });

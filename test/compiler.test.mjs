@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compileWorkflow, formatDiagnostics } from "../dist/compiler.js";
+import { workflowFixture } from "./helpers.mjs";
 
 const compile = (source) => compileWorkflow("wf.ts", source, "run");
 
@@ -28,6 +29,30 @@ test("a valid script compiles and the analysis is collected", () => {
   assert.ok(r.typeText.Finding.includes("path: string"));
   // transitive type reference is rendered alongside
   assert.ok(r.typeText.Finding.includes("interface Inner"));
+});
+
+test("linear workflows are rejected while branches, loops, and parallel work compile", () => {
+  const linear = `
+phase("Prepare");
+const first = await agent("prepare").ask("prepare");
+phase("Review");
+return await agent("review").ask(first);
+`;
+  const result = compile(linear);
+  assert.equal(result.ok, false);
+  assert.match(formatDiagnostics(result.diagnostics), /linear workflow/i);
+  assert.equal(compile(`return await Promise.all([agent("one").ask("one")]);`).ok, false);
+
+  for (const script of [
+    `if (args.runReview) return await agent("review").ask("check"); return "skipped";`,
+    `return args.choice ? await agent("one").ask("one") : await agent("two").ask("two");`,
+    `for (const item of ["one", "two"]) await agent(item).ask(item);`,
+    `return await Promise.all([agent("one").ask("one"), agent("two").ask("two")]);`,
+  ]) {
+    const accepted = compile(script);
+    assert.equal(accepted.ok, true, formatDiagnostics(accepted.diagnostics));
+  }
+  assert.equal(compileWorkflow("snippet.ts", "return 1;", "snippet").ok, true);
 });
 
 test("duplicate literal agent names are a compile error", () => {
@@ -75,7 +100,7 @@ test("inline object types in ask<T> must be extracted to declarations", () => {
 });
 
 test("primitive type arguments to ask<T> are allowed", () => {
-  const r = compile(`const v = await agent("p1").ask<string>("summarize");\nreturn v;`);
+  const r = compile(workflowFixture(`const v = await agent("p1").ask<string>("summarize");\nreturn v;`));
   assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
 });
 
@@ -112,21 +137,21 @@ test("formatDiagnostics renders path:line:col", () => {
 });
 
 test("unfilled and filled holes are located in the source", () => {
-  const r = compile(`phase("one");\nawait world.run("ls", []);\nreturn await hole("decide", "…");`);
+  const r = compile(workflowFixture(`phase("one");\nawait world.run("ls", []);\nreturn await hole("decide", "…");`));
   assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
   assert.equal(r.holes[0].name, "decide");
   assert.equal(r.holes[0].line, 3);
 });
 
 test("model routing tables collect their ids; the key must exist in the table", () => {
-  const r = compile(`
+  const r = compile(workflowFixture(`
 const ROUTES = { judge: "m-judge", scout: "m-scout" } as const;
 interface Kind { kind: "judge" | "scout" }
 const k: Kind["kind"] = "judge";
 await agent("a").ask("unused");
 const pick = model(k, ROUTES);
 void pick;
-`);
+`));
   assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
   assert.deepEqual(r.models, ["m-judge", "m-scout"]);
   // a key outside the table is a type error — the router's type decides what exists
@@ -150,7 +175,7 @@ const m = "m-x";
 await agent("a", { model: m }).ask("hi");
 `);
   assert.ok(computedAgent.diagnostics.some((d) => d.message.includes("the agent model is a string literal")));
-  const ok = compile(`await agent("a", { model: "m-lit" }).ask("hi");`);
+  const ok = compile(workflowFixture(`await agent("a", { model: "m-lit" }).ask("hi");`));
   assert.equal(ok.ok, true, formatDiagnostics(ok.diagnostics));
   assert.deepEqual(ok.models, ["m-lit"]);
 });

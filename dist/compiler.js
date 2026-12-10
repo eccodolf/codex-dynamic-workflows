@@ -48,6 +48,32 @@ function isNamePosition(node) {
         return p.right === node;
     return false;
 }
+export const LINEAR_WORKFLOW = "Linear workflows are not supported. Use branching, a loop, or parallel work.";
+export function hasNonlinearFlow(source) {
+    const script = typeof source === "string" ? ts.createSourceFile("workflow.ts", source, ts.ScriptTarget.ES2022, true) : source;
+    const visit = (node) => isNonlinear(node) ? true : node.forEachChild(visit);
+    return script.forEachChild(visit) === true;
+}
+function isNonlinear(node) {
+    if (ts.isIfStatement(node) || ts.isConditionalExpression(node)) {
+        const condition = ts.isIfStatement(node) ? node.expression : node.condition;
+        return condition.kind !== ts.SyntaxKind.TrueKeyword && condition.kind !== ts.SyntaxKind.FalseKeyword;
+    }
+    if (ts.isSwitchStatement(node))
+        return node.caseBlock.clauses.some(ts.isCaseClause);
+    if (ts.isTryStatement(node))
+        return node.catchClause !== undefined;
+    if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) ||
+        ts.isWhileStatement(node) || ts.isDoStatement(node))
+        return true;
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) ||
+        !ts.isIdentifier(node.expression.expression) || node.expression.expression.text !== "Promise" ||
+        !["all", "allSettled", "any", "race"].includes(node.expression.name.text))
+        return false;
+    const [tasks] = node.arguments;
+    return tasks !== undefined && (!ts.isArrayLiteralExpression(tasks) || tasks.elements.some(ts.isSpreadElement) ||
+        tasks.elements.filter((element) => !ts.isAwaitExpression(element)).length > 1);
+}
 export function compileWorkflow(scriptPath, source, mode) {
     const diagnostics = [];
     const phases = [];
@@ -339,6 +365,8 @@ export function compileWorkflow(scriptPath, source, mode) {
         for (const warning of phaseGraph.warnings) {
             diagnostics.push({ file: scriptPath, line: warning.line, col: 1, category: "warning", message: warning.message });
         }
+    if (mode === "run" && !diagnostics.some((d) => d.category === "error") && !hasNonlinearFlow(sf))
+        diag(sf, LINEAR_WORKFLOW);
     const errors = diagnostics.filter((d) => d.category === "error");
     return {
         ok: errors.length === 0,

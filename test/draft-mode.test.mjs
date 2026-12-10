@@ -1,3 +1,4 @@
+import { workflowFixture } from "./helpers.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -34,7 +35,7 @@ async function rejects(name, input, pattern, context = ctx) {
 
 test("explicit mode is the default and describes an inspectable prepared draft", async () => {
   delete process.env.CODEX_WF_MODE;
-  const script = 'phase("Review"); const reviewer = agent("reviewer"); return 1;';
+  const script = workflowFixture('phase("Review"); const reviewer = agent("reviewer"); return 1;');
   const preferences = await invoke("workflow_preferences", {});
   assert.equal(preferences.mode, "explicit");
   await rejects("workflow_create", { script, invocation: "auto" }, /explicit|auto/i);
@@ -55,11 +56,11 @@ test("explicit mode is the default and describes an inspectable prepared draft",
 
 test("off mode blocks new drafts and starts while history stays readable", async () => {
   process.env.CODEX_WF_MODE = "explicit";
-  const created = await invoke("workflow_create", { script: "return 2;" });
+  const created = await invoke("workflow_create", { script: workflowFixture("return 2;") });
   const before = ctx.engine.listRuns().length;
   process.env.CODEX_WF_MODE = "off";
   assert.equal((await invoke("workflow_preferences", {})).mode, "off");
-  await rejects("workflow_create", { script: "return 3;", auto_confirm: true }, /off/i);
+  await rejects("workflow_create", { script: workflowFixture("return 3;"), auto_confirm: true }, /off/i);
   await rejects("workflow_start", { run_id: created.run_id }, /off/i);
   await rejects("workflow_configure_draft", { run_id: created.run_id, max_concurrency: 1 }, /off/i);
   assert.equal((await invoke("workflow_status", { run_id: created.run_id })).status, "awaiting_confirmation");
@@ -68,7 +69,7 @@ test("off mode blocks new drafts and starts while history stays readable", async
 
 test("auto mode can propose drafts without treating auto_confirm as approval", async () => {
   process.env.CODEX_WF_MODE = "auto";
-  const options = { script: "return 4;", invocation: "auto", model: "fixture-model" };
+  const options = { script: workflowFixture("return 4;"), invocation: "auto", model: "fixture-model" };
   const withoutGrant = await invoke("workflow_create", { ...options, auto_confirm: true });
   assert.equal(withoutGrant.status, "awaiting_confirmation");
   await rejects("workflow_start", { run_id: withoutGrant.run_id }, /confirmation|consent/i);
@@ -80,7 +81,7 @@ test("auto mode can propose drafts without treating auto_confirm as approval", a
 
 test("session consent is exact to the draft settings and does not cross MCP contexts", async () => {
   process.env.CODEX_WF_MODE = "auto";
-  const options = { script: "return args.value;", args: { value: 5 }, model: "fixture-model",
+  const options = { script: workflowFixture("return args.value;"), args: { value: 5 }, model: "fixture-model",
     max_concurrency: 2, sandbox: "read-only", invocation: "auto" };
   const draft = await invoke("workflow_create", options);
   const approved = await invoke("workflow_allow_session", {

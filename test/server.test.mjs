@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { setupStub, makeWorkspace, stubLogPath, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 
 let ws;
 let server;
@@ -107,12 +107,12 @@ test("workflow_list_models reads the isolated Codex home over JSON-RPC", async (
 test("a full run over JSON-RPC: create → start → wait → completed", async () => {
   const created = await callTool("workflow_create", {
     name: "rpc",
-    script: `
+    script: workflowFixture(`
 interface Verdict { approved: boolean; feedback?: string }
 phase("Judge over RPC");
 const v = await agent("rpc-judge").ask<Verdict>("judge over rpc");
 return { approved: v.approved };
-`,
+`),
   });
   const createdBody = JSON.parse(created.result.content[0].text);
   assert.equal(createdBody.compiled, true);
@@ -135,13 +135,13 @@ return { approved: v.approved };
 });
 
 test("the standalone bundle serves its authenticated graph and live chart viewer", async () => {
-  const created = await callTool("workflow_create", { name: "viewer-rpc", auto_confirm: true, script: `
+  const created = await callTool("workflow_create", { name: "viewer-rpc", auto_confirm: true, script: workflowFixture(`
 phase("Report");
 await artifact.chart("perf", { x: { field: "round" }, y: { field: "ms" } });
 report({ round: 1, ms: 8 }, "perf");
 report({ round: 2, ms: 4 }, "perf");
 return 1;
-` });
+`) });
   const id = JSON.parse(created.result.content[0].text).run_id;
   assert.ok(id);
   const status = await callTool("workflow_wait", { run_id: id, timeout_ms: 1000 });

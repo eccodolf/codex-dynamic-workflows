@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import spawn from "cross-spawn";
+import { hasNonlinearFlow, LINEAR_WORKFLOW } from "./compiler.js";
 import { Engine, executionState } from "./engine.js";
 import { storageOptions } from "./storage.js";
 import { Store } from "./store.js";
@@ -137,6 +138,8 @@ async function handleRemote(input, pluginRoot) {
     }
     if (sha256(selected.script) !== target.scriptDigest)
         throw new RemoteError("The saved script changed from its pinned digest.");
+    if (!hasNonlinearFlow(selected.script))
+        throw new RemoteError(LINEAR_WORKFLOW);
     let normalized;
     try {
         normalized = store.validateArgs(selected, args);

@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace, waitFor } from "./helpers.mjs";
+import { makeWorkspace, waitFor, workflowFixture } from "./helpers.mjs";
 
 function fixture(t) {
   const workspace = makeWorkspace("wf-amend-recovery");
@@ -34,7 +34,7 @@ function fixture(t) {
 
 test("an approved amendment remains resumable when the predecessor metadata write fails", async (t) => {
   const { engine, reopen } = fixture(t);
-  const predecessor = engine.createRun({ name: "old", script: 'return await hole<number>("gate", "wait");' });
+  const predecessor = engine.createRun({ name: "old", script: workflowFixture('return await hole<number>("gate", "wait");') });
   const execution = predecessor.startExecution();
   await waitFor(() => predecessor.meta.status === "waiting_holes");
   const saveMeta = predecessor.saveMeta.bind(predecessor);
@@ -43,7 +43,7 @@ test("an approved amendment remains resumable when the predecessor metadata writ
     throw new Error("simulated predecessor metadata write failure");
   });
 
-  assert.throws(() => engine.amendRun(predecessor, { name: "new", script: "return 42;" }), /simulated predecessor metadata write failure/);
+  assert.throws(() => engine.amendRun(predecessor, { name: "new", script: workflowFixture("return 42;") }), /simulated predecessor metadata write failure/);
   await execution;
 
   const restarted = reopen();
@@ -70,7 +70,7 @@ test("an approved amendment remains resumable when the predecessor metadata writ
 
 test("a candidate whose amendment was never committed cannot be read or started", async (t) => {
   const { engine, reopen } = fixture(t);
-  const predecessor = engine.createRun({ name: "original", script: "return 1;" });
+  const predecessor = engine.createRun({ name: "original", script: workflowFixture("return 1;") });
   await predecessor.startExecution();
   const marker = path.join(predecessor.dir, "amend-successor");
   const rename = fs.renameSync;
@@ -80,7 +80,7 @@ test("a candidate whose amendment was never committed cannot be read or started"
       rename(from, to);
     };
     syncBuiltinESMExports();
-    assert.throws(() => engine.amendRun(predecessor, { name: "uncommitted", script: "return 2;" }), /simulated amendment commit failure/);
+    assert.throws(() => engine.amendRun(predecessor, { name: "uncommitted", script: workflowFixture("return 2;") }), /simulated amendment commit failure/);
   } finally {
     fs.renameSync = rename;
     syncBuiltinESMExports();
@@ -93,7 +93,7 @@ test("a candidate whose amendment was never committed cannot be read or started"
   assert.throws(() => restarted.getRun(candidate), /no workflow run/);
   assert.throws(() => engine.getRun(candidate), /no workflow run/);
 
-  const successor = engine.amendRun(predecessor, { name: "retry", script: "return 3;" });
+  const successor = engine.amendRun(predecessor, { name: "retry", script: workflowFixture("return 3;") });
   await waitFor(() => successor.meta.status === "completed");
   assert.equal(successor.snapshot().result, 3);
   assert.throws(() => restarted.getRun(candidate), /no workflow run/);

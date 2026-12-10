@@ -29,12 +29,13 @@ Legacy history is read-only: view it, but do not try to resume, amend or relocat
 
 | The request | The tool |
 | --- | --- |
-| The user names workflow/工作流/воркфлоу as the means | `workflow_create` — mandatory, however small the task |
+| The user names workflow/工作流/воркфлоу and the task needs branching, iteration or parallel work | `workflow_create` |
 | One delegated thing, or a few independent lookups | do it yourself in this session |
 | Anything else | do it yourself |
 
-Only an explicit user request starts a workflow. Once given, it is binding: the only
-remaining question is how big the script is, and the smallest task gets a small workflow.
+Only an explicit user request starts a workflow. Use a conditional branch, a loop,
+or parallel work to model an actual dependency in the task. For a sequence of steps
+with one path, handle the task directly in the current session.
 
 ## 2. The script surface
 

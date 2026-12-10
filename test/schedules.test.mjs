@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { rpcClient, rpcBody } from "./rpc.mjs";
-import { setupStub } from "./helpers.mjs";
+import { setupStub, workflowFixture } from "./helpers.mjs";
 import { Engine } from "../dist/engine.js";
 import { ScheduleStore } from "../dist/schedules.js";
 import { Store } from "../dist/store.js";
@@ -52,7 +52,7 @@ const select = ({ name, scope, id, revision }) => ({ name, scope, expected_id: i
 test("a saved schedule requires exact approval and repeat confirmation is idempotent", async (t) => {
   const f = await fixture(t);
   const client = await f.connect();
-  const script = "return args.label;";
+  const script = workflowFixture("return args.label;");
   const { saved } = rpcBody(await client.call("workflow_save", {
     workspace: f.workspace, name: "approval", description: "Scheduled label", scope: "project", script,
     args: { label: { type: "string", description: "Label", default: "approved" } },
@@ -112,7 +112,7 @@ test("concurrent ticks run a pinned revision once and a lost cursor write does n
   const client = await f.connect();
   const definition = {
     workspace: f.workspace, name: "due", description: "Scheduled label", scope: "project",
-    script: 'return { label: args.label, reply: await agent("scheduled").ask<string>("SLOW: scheduled") };',
+    script: workflowFixture('return { label: args.label, reply: await agent("scheduled").ask<string>("SLOW: scheduled") };'),
     args: { label: { type: "string", description: "Label", default: "pinned" } },
   };
   const { saved } = rpcBody(await client.call("workflow_save", definition));
@@ -121,7 +121,7 @@ test("concurrent ticks run a pinned revision once and a lost cursor write does n
   const preview = rpcBody(await client.call("workflow_schedule_saved", input));
   const { schedule } = rpcBody(await client.call("workflow_schedule_saved", { ...input, confirmation: preview.confirmation }));
   const { saved: updated } = rpcBody(await client.call("workflow_save", {
-    ...definition, ...select(saved), overwrite: true, script: 'return "updated";',
+    ...definition, ...select(saved), overwrite: true, script: workflowFixture('return "updated";'),
   }));
   assert.ok(updated.revision > saved.revision);
 
@@ -155,7 +155,7 @@ test("disabling a schedule survives CLI restarts and prevents a due launch", asy
   const f = await fixture(t);
   const client = await f.connect();
   const { saved } = rpcBody(await client.call("workflow_save", {
-    workspace: f.workspace, name: "disable", description: "Disable before running", scope: "project", script: "return 1;",
+    workspace: f.workspace, name: "disable", description: "Disable before running", scope: "project", script: workflowFixture("return 1;"),
   }));
   const input = {
     workspace: f.workspace, ...select(saved), start_at: new Date(Date.now() - 3 * 60_000).toISOString(), every_minutes: 60,
@@ -179,7 +179,7 @@ test("an unattended tick stops for a question and the journal preserves it for i
   const client = await f.connect();
   const { saved } = rpcBody(await client.call("workflow_save", {
     workspace: f.workspace, name: "question", description: "Escalate from a schedule", scope: "project",
-    script: 'return await agent("review").ask("ESCALATE from a scheduled review");',
+    script: workflowFixture('return await agent("review").ask("ESCALATE from a scheduled review");'),
   }));
   const input = {
     workspace: f.workspace, ...select(saved), start_at: new Date(Date.now() - 3 * 60_000).toISOString(), every_minutes: 60,
@@ -220,7 +220,7 @@ test("a reserved draft recovers only if it matches the approved schedule", async
     assert.equal(response.isError, undefined, response.text);
     return JSON.parse(response.text);
   };
-  const script = "return args.value;";
+  const script = workflowFixture("return args.value;");
   const saved = catalog.save({
     name: "reserved", scope: "project", description: "Validate a recovered draft", script,
     args: { value: { type: "string", description: "Approved value", default: "approved" } },

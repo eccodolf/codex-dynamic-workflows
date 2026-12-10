@@ -4,6 +4,7 @@ import * as vm from "node:vm";
 import { spliceHoleFills, buildExecSource } from "../dist/transform.js";
 import { compileWorkflow } from "../dist/compiler.js";
 import { realmContext } from "../dist/engine.js";
+import { workflowFixture } from "./helpers.mjs";
 
 const execute = (source, bridge = {}) => new vm.Script(buildExecSource(source)).runInContext(realmContext(bridge));
 
@@ -11,12 +12,12 @@ test("a fill retains its hole station, lexical bindings and return type contract
   const src = `const x = 1; return await hole<string>("step one", \`x is \${x}\`);`;
   const { source, spliced } = spliceHoleFills(src, { "step one": 'return "filled:" + x;' });
   assert.deepEqual(spliced, ["step one"]);
-  const compiled = compileWorkflow("fill.ts", source, "run");
+  const compiled = compileWorkflow("fill.ts", workflowFixture(source), "run");
   assert.equal(compiled.ok, true);
   assert.equal(compiled.phaseGraph.nodes[0].id, "step one");
   assert.equal(await execute(source), "filled:1");
   const wrong = spliceHoleFills(src, { "step one": "return 123;" });
-  assert.equal(compileWorkflow("bad-fill.ts", wrong.source, "run").ok, false);
+  assert.equal(compileWorkflow("bad-fill.ts", workflowFixture(wrong.source), "run").ok, false);
 });
 
 test("spliceHoleFills leaves holes with a body untouched", () => {
@@ -37,7 +38,7 @@ test("fills only replace the named unfilled site and compose without losing scop
 
 test("a trailing comma and comment remain valid when the hole gets a body", async () => {
   const fill = spliceHoleFills('return await hole<string>("h", "prompt", /* trailing */);', { h: 'return "ok";' });
-  assert.equal(compileWorkflow("trailing.ts", fill.source, "run").ok, true);
+  assert.equal(compileWorkflow("trailing.ts", workflowFixture(fill.source), "run").ok, true);
   assert.equal(await execute(fill.source), "ok");
 });
 

@@ -1,3 +1,4 @@
+import { workflowFixture } from "./helpers.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -27,9 +28,9 @@ async function fixture(t) {
   const engine = new Engine(workspace, { runsRoot });
   const run = engine.createRun({
     workspace, name: title,
-    script: 'phase("PRIVATE_PHASE_NAME"); report({private:"PRIVATE_REPORT"}); await artifact.markdown("private", "PRIVATE_ARTIFACT"); return "PRIVATE_RESULT";',
+    script: workflowFixture('phase("PRIVATE_PHASE_NAME"); report({private:"PRIVATE_REPORT"}); await artifact.markdown("private", "PRIVATE_ARTIFACT"); return "PRIVATE_RESULT";'),
   });
-  const foreign = engine.createRun({ workspace: other, name: "PRIVATE_FOREIGN_TITLE", script: "return 1;" });
+  const foreign = engine.createRun({ workspace: other, name: "PRIVATE_FOREIGN_TITLE", script: workflowFixture("return 1;") });
   await run.startExecution();
   assert.equal(run.meta.status, "completed");
   const clients = [];

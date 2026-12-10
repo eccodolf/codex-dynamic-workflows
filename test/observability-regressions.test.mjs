@@ -6,13 +6,13 @@ import * as vm from "node:vm";
 import { Engine, realmContext } from "../dist/engine.js";
 import { analyzePhases } from "../dist/graph.js";
 import { buildExecSource } from "../dist/transform.js";
-import { makeWorkspace, setupStub, stubLogPath, waitFor } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 let ws, engine;
 before(() => { ws=makeWorkspace("wf-review"); setupStub(path.join(ws,".stub")); process.env.WF_STUB_LOG=stubLogPath(ws); engine=new Engine(ws); });
 after(() => { delete process.env.WF_STUB_LOG; try { fs.rmSync(ws,{recursive:true,force:true,maxRetries:5,retryDelay:200}); } catch {} });
 
 test("reports introduced by one hole fill do not duplicate on a later fill", async () => {
-  const run=engine.createRun({name:"nested-fill",script:`await artifact.chart("p", {x:{field:"x"},y:{field:"y"}}); await hole<void>("first", "fill");`});
+  const run=engine.createRun({name:"nested-fill",script:workflowFixture(`await artifact.chart("p", {x:{field:"x"},y:{field:"y"}}); await hole<void>("first", "fill");`)});
   await run.startExecution();
   assert.equal(run.meta.status,"waiting_holes");
   assert.equal(run.fillHole("first", 'report({x:1,y:8},"p"); await hole<void>("second","fill");').ok,true);

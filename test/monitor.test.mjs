@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { Engine } from "../dist/engine.js";
 import { WorkflowViewer } from "../dist/viewer.js";
 import { askActivityId } from "../dist/activity.js";
-import { waitFor } from "./helpers.mjs";
+import { waitFor, workflowFixture } from "./helpers.mjs";
 
 const STUB = String.raw`
 import * as fs from "node:fs";
@@ -49,7 +49,7 @@ function fixture(t) {
   return {ws,engine};
 }
 function prepared(engine,script,extra={}){
-  const run=engine.createRun({name:"monitor",script,...extra});
+  const run=engine.createRun({name:"monitor",script: workflowFixture(script),...extra});
   assert.ok(run.snapshot().monitor,"every run needs an automatic monitor without declaring charts");
   return run;
 }

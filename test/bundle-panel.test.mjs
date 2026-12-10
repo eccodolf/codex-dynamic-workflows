@@ -6,7 +6,7 @@ import * as path from "node:path";
 import * as vm from "node:vm";
 import { parseHTML } from "linkedom";
 import { rpcClient, rpcBody } from "./rpc.mjs";
-import { setupStub, waitFor } from "./helpers.mjs";
+import { setupStub, waitFor, workflowFixture } from "./helpers.mjs";
 
 test("the isolated standalone bundle serves a working self-contained monitor client without node_modules",async(t)=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"wf-bundle-panel-"));
@@ -24,7 +24,7 @@ test("the isolated standalone bundle serves a working self-contained monitor cli
     fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
   });
   client=await rpcClient(entry,{cwd:plugin,env:{NODE_PATH:"",CODEX_BIN:stub,CODEX_HOME:home,CODEX_MODELS_CACHE:path.join(home,"models_cache.json"),CODEX_WF_ROOT:workspace,CODEX_WF_DATA_DIR:path.join(root,"state"),CODEX_WF_HOME:path.join(root,"saved")}});
-  const created=rpcBody(await client.call("workflow_create",{workspace,name:"Демо: изолированный бандл",auto_confirm:true,sandbox:"read-only",script:'phase("Demo");const answer=await agent("bundle-agent").ask("UI_BUNDLE");report({demo:true,answer});return answer;'}));
+  const created=rpcBody(await client.call("workflow_create",{workspace,name:"Демо: изолированный бандл",auto_confirm:true,sandbox:"read-only",script:workflowFixture('phase("Demo");const answer=await agent("bundle-agent").ask("UI_BUNDLE");report({demo:true,answer});return answer;')}));
   let status;
   for(let i=0;i<20;i++){
     status=rpcBody(await client.call("workflow_status",{run_id:created.run_id}));

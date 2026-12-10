@@ -1,3 +1,4 @@
+import { workflowFixture } from "./helpers.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -22,8 +23,8 @@ after(() => {
 });
 
 test("save + list roundtrip with scopes", () => {
-  store.save({ name: "pr-review", description: "Reviews a PR", script: "return 1;", scope: "project" });
-  store.save({ name: "global-thing", description: "Works anywhere", script: "return 2;", scope: "global" });
+  store.save({ name: "pr-review", description: "Reviews a PR", script: workflowFixture("return 1;"), scope: "project" });
+  store.save({ name: "global-thing", description: "Works anywhere", script: workflowFixture("return 2;"), scope: "global" });
   const { workflows, invalid } = store.list();
   assert.equal(invalid.length, 0);
   const names = workflows.map((w) => w.name);
@@ -33,15 +34,15 @@ test("save + list roundtrip with scopes", () => {
 
 test("save rejects bad names and refuses to overwrite silently", () => {
   assert.throws(() => store.save({ name: "no spaces!", description: "x", script: "", scope: "project" }), /name must be/);
-  store.save({ name: "dup", description: "first", script: "return 1;", scope: "project" });
-  assert.throws(() => store.save({ name: "dup", description: "second", script: "return 2;", scope: "project" }), /already exists/);
-  store.save({ name: "dup", description: "second", script: "return 2;", scope: "project", overwrite: true });
+  store.save({ name: "dup", description: "first", script: workflowFixture("return 1;"), scope: "project" });
+  assert.throws(() => store.save({ name: "dup", description: "second", script: workflowFixture("return 2;"), scope: "project" }), /already exists/);
+  store.save({ name: "dup", description: "second", script: workflowFixture("return 2;"), scope: "project", overwrite: true });
   assert.equal(store.get("dup").description, "second");
 });
 
 test("project shadows a global with the same name", () => {
-  store.save({ name: "shadow", description: "global", script: "return 'g';", scope: "global" });
-  store.save({ name: "shadow", description: "project", script: "return 'p';", scope: "project" });
+  store.save({ name: "shadow", description: "global", script: workflowFixture("return 'g';"), scope: "global" });
+  store.save({ name: "shadow", description: "project", script: workflowFixture("return 'p';"), scope: "project" });
   assert.equal(store.get("shadow").description, "project");
   assert.equal(store.get("shadow", "global").description, "global");
   assert.equal(store.get("shadow", "project").description, "project");
@@ -109,14 +110,14 @@ test("explicit library listing includes both sides of a shadowed name", () => {
 });
 
 test("selected revision updates preserve identity and reject a replaced definition", () => {
-  const input = { name: "revisions", scope: "project", description: "original", script: "return 1;" };
+  const input = { name: "revisions", scope: "project", description: "original", script: workflowFixture("return 1;") };
   const initial = store.save(input);
   const selected = { expectedRevision: initial.revision, expectedId: initial.id };
-  const edited = store.save({ ...input, ...selected, overwrite: true, script: "return 2;" });
+  const edited = store.save({ ...input, ...selected, overwrite: true, script: workflowFixture("return 2;") });
   assert.equal(edited.id, initial.id);
   assert.equal(edited.revision, 2);
   assert.throws(() => store.save({ ...input, ...selected, overwrite: true }), /revision/i);
-  assert.equal(store.get(input.name).script, "return 2;");
+  assert.equal(store.get(input.name).script, workflowFixture("return 2;"));
 
   store.remove({ name: input.name, scope: input.scope, expectedId: edited.id, expectedRevision: edited.revision });
   const replacement = store.save(input);
@@ -128,7 +129,7 @@ test("selected revision updates preserve identity and reject a replaced definiti
 });
 
 test("moves reject occupied targets and preserve the selected identity across scopes", () => {
-  const input = { name: "move-origin", scope: "project", description: "moving", script: "return 1;" };
+  const input = { name: "move-origin", scope: "project", description: "moving", script: workflowFixture("return 1;") };
   const original = store.save(input);
   const other = store.save({ ...input, scope: "global", description: "occupied" });
   const move = { name: input.name, scope: "project", toScope: "global", expectedId: original.id, expectedRevision: original.revision };
@@ -149,7 +150,7 @@ test("portable definitions round-trip metadata, script and validated defaults", 
     scope: "project",
     description: "Reusable review",
     whenToUse: "Before merging",
-    script: "return args.label;",
+    script: workflowFixture("return args.label;"),
     args: { label: { description: "Branch label", type: "string", required: true, default: "main" } },
   };
   const definition = store.save(input);
@@ -177,7 +178,7 @@ test("portable definitions round-trip metadata, script and validated defaults", 
 });
 
 test("a failed atomic revision leaves the previous definition available", (t) => {
-  const input = { name: "atomic-revision", scope: "project", description: "original", script: "return 1;" };
+  const input = { name: "atomic-revision", scope: "project", description: "original", script: workflowFixture("return 1;") };
   const initial = store.save(input);
   const original = fs.readFileSync(initial.file, "utf8");
   const writableFs = createRequire(import.meta.url)("node:fs");
@@ -188,7 +189,7 @@ test("a failed atomic revision leaves the previous definition available", (t) =>
   });
   syncBuiltinESMExports();
   try {
-    assert.throws(() => store.save({ ...input, overwrite: true, expectedRevision: initial.revision, script: "return 2;" }),
+    assert.throws(() => store.save({ ...input, overwrite: true, expectedRevision: initial.revision, script: workflowFixture("return 2;") }),
       /injected replacement failure/);
   } finally {
     mock.mock.restore();

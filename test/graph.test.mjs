@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compileWorkflow, formatDiagnostics } from "../dist/compiler.js";
+import { workflowFixture } from "./helpers.mjs";
 
 function graph(source) {
-  const compiled = compileWorkflow("graph.ts", source, "run");
+  const compiled = compileWorkflow("graph.ts", workflowFixture(source), "run");
   assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
   assert.ok(compiled.phaseGraph, "compilation must expose a dependency graph, not just phase names");
   return compiled.phaseGraph;

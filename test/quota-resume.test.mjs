@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { makeWorkspace, readStubCalls, setupStub, stubLogPath, waitFor } from "./helpers.mjs";
+import { makeWorkspace, readStubCalls, setupStub, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 
 const APP_SERVER = String.raw`
 if (args[0] === "app-server") {
@@ -115,7 +115,7 @@ function fixture(t) {
     return value;
   };
   const makeRun = (owner, marker, options = {}) => owner.createRun({
-    name: marker, script: 'return await agent("quota").ask(' + JSON.stringify(marker) + ');',
+    name: marker, script: workflowFixture('return await agent("quota").ask(' + JSON.stringify(marker) + ');'),
     sandbox: "read-only", worldCommands: "deny", ...options,
   });
   const calls = (marker) => readStubCalls(workspace).filter(({ prompt }) => prompt.includes(marker));
@@ -134,11 +134,11 @@ test("a due quota run is restored and claimed exactly once with its settled pref
   const f = fixture(t);
   const run = f.makeRun(f.engine(), "FIXTURE_QUOTA_ONCE", {
     maxTokens: 5000,
-    script: `
+    script: workflowFixture(`
 const prefix = await agent("first").ask("quota-fixture-settled-prefix");
 const result = await agent("last").ask("FIXTURE_QUOTA_ONCE");
 return { prefix, result };
-`,
+`),
   });
   await run.startExecution();
   assert.equal(run.meta.status, "stopped");

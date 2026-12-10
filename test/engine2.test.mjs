@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Engine } from "../dist/engine.js";
 import { sha256 } from "../dist/util.js";
-import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor } from "./helpers.mjs";
+import { setupStub, makeWorkspace, stubLogPath, readStubCalls, waitFor, workflowFixture } from "./helpers.mjs";
 import { rpcClient, rpcBody } from "./rpc.mjs";
 
 let ws;
@@ -26,7 +26,7 @@ after(() => {
 });
 
 const runScript = async (script, opts = {}) => {
-  const run = engine.createRun({ name: opts.name ?? "t2", script, ...opts });
+  const run = engine.createRun({ name: opts.name ?? "t2", script: workflowFixture(script), ...opts });
   await run.startExecution();
   await waitFor(
     () => ["completed", "errored", "waiting_holes", "stopped"].includes(run.meta.status) && !run.isLive(),
@@ -58,10 +58,10 @@ return "sent into the void";
 test("stopping a run parked on a question ends it stopped, and resume replays", async () => {
   const run = engine.createRun({
     name: "stop-q",
-    script: `
+    script: workflowFixture(`
 const a = await agent("q1").ask("ESCALATE stop me");
 return a;
-`,
+`),
   });
   void run.startExecution();
   await waitFor(() => run.questionsPending.size === 1);
@@ -157,16 +157,16 @@ return { failed };
 
 test("world.run caches only matching effective timeout and output options", async () => {
   const run = await runScript(`
-const args = ["-e", 'process.stdout.write("abc"); process.stderr.write("ABC")'];
+const commandArgs = ["-e", 'process.stdout.write("abc"); process.stderr.write("ABC")'];
 const results = [
-  await world.run("node", args),
-  await world.run("node", args, { timeoutMs: 300000, output: "capture" }),
-  await world.run("node", args, { output: "discard" }),
-  await world.run("node", args, { output: { tail: 2 } }),
-  await world.run("node", args, { output: { tail: 1 } }),
-  await world.run("node", args, { timeoutMs: 10000 }),
-  await world.run("node", args, { timeoutMs: 1800000 }),
-  await world.run("node", args, { timeoutMs: 3600000 }),
+  await world.run("node", commandArgs),
+  await world.run("node", commandArgs, { timeoutMs: 300000, output: "capture" }),
+  await world.run("node", commandArgs, { output: "discard" }),
+  await world.run("node", commandArgs, { output: { tail: 2 } }),
+  await world.run("node", commandArgs, { output: { tail: 1 } }),
+  await world.run("node", commandArgs, { timeoutMs: 10000 }),
+  await world.run("node", commandArgs, { timeoutMs: 1800000 }),
+  await world.run("node", commandArgs, { timeoutMs: 3600000 }),
 ];
 return results.map(({ stdout, stderr }) => [stdout, stderr]);
 `);
@@ -181,7 +181,7 @@ return results.map(({ stdout, stderr }) => [stdout, stderr]);
 test("world.run blocks an ambiguous legacy cache hit without executing the command", async () => {
   const marker = path.join(ws, "legacy-world-reexecution");
   const args = ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "executed")`];
-  const run = engine.createRun({ name: "legacy-world-key", script: `return await world.run("node", ${JSON.stringify(args)}, { output: "discard" });` });
+  const run = engine.createRun({ name: "legacy-world-key", script: workflowFixture(`return await world.run("node", ${JSON.stringify(args)}, { output: "discard" });`) });
   run.journal.append({
     k: "run", key: `w|node|${sha256(JSON.stringify(args))}|.`, cmd: "node", args,
     result: { exitCode: 0, stdout: "unproven", stderr: "" },
@@ -364,12 +364,12 @@ test("the run-level model applies where an agent declares none; amending a table
     const r = engine2.createRun({
       name: "routed-default",
       model: "m-run-default",
-      script: `
+      script: workflowFixture(`
 const ROUTES = { judge: "m-a" } as const;
 await agent("one", { model: model("judge", ROUTES) }).ask("first routed");
 await agent("two").ask("inherits run default");
 return "done";
-`,
+`),
     });
     await r.startExecution();
     await waitFor(() => ["completed", "errored"].includes(r.meta.status));
@@ -380,12 +380,12 @@ return "done";
   assert.deepEqual(models, ["m-a", "m-run-default"]);
   // amend the table value: the routed agent's cache key changes (model is part of it) and re-dispatches on the new model
   const revised = engine2.amendRun(run, {
-    script: `
+    script: workflowFixture(`
 const ROUTES = { judge: "m-b" } as const;
 await agent("one", { model: model("judge", ROUTES) }).ask("first routed");
 await agent("two").ask("inherits run default");
 return "done";
-`,
+`),
   });
   await waitFor(() => ["completed", "errored"].includes(revised.meta.status));
   assert.equal(revised.meta.status, "completed");
@@ -416,10 +416,10 @@ test("an unanswered escalation survives a process restart: re-parked, not re-dis
   t.after(() => owner.close());
   const run = rpcBody(await owner.call("workflow_create", {
     name: "restart-esc",
-    script: `
+    script: workflowFixture(`
 const a = await agent("rst").ask("ESCALATE survive the restart");
 return a;
-`,
+`),
   }));
   const args = { run_id: run.run_id };
   let shot = rpcBody(await owner.call("workflow_start", args)).snapshot;
@@ -478,10 +478,10 @@ setInterval(() => {
 }, 20);
 setTimeout(() => process.exit(1), 10000);
 `;
-  const run = engine.createRun({ name: "abandoned command", script: `
+  const run = engine.createRun({ name: "abandoned command", script: workflowFixture(`
 try { await world.run("node", ["-e", ${JSON.stringify(command)}]); }
 finally { log("late script"); report({ late: true }); }
-` });
+`) });
   const execution = run.startExecution();
   const started = path.join(ws, "command-started");
   const pid = await waitFor(() => fs.existsSync(started) && Number(fs.readFileSync(started, "utf8")));

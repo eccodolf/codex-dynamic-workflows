@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
 import { sha256 } from "../dist/util.js";
-import { makeWorkspace, waitFor } from "./helpers.mjs";
+import { makeWorkspace, waitFor, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -45,8 +45,8 @@ test("replay preserves the recorded winner of concurrent world steps", async () 
 });
 
 test("reopening a published hole fill recovers an interrupted commit", async () => {
-  const script = 'return await hole<number>("approval", "test recovery");';
-  const after = 'return await hole<number>("approval", "test recovery", async () => { return 42; });';
+  const script = workflowFixture('return await hole<number>("approval", "test recovery");');
+  const after = workflowFixture('return await hole<number>("approval", "test recovery", async () => { return 42; });');
   const run = engine.createRun({ name: "recover-fill", script });
   const execution = run.startExecution();
   await waitFor(() => run.meta.status === "waiting_holes");
@@ -69,12 +69,12 @@ test("reopening a published hole fill recovers an interrupted commit", async () 
 });
 
 test("workspace reads refresh after a command changes the file and remain correct on replay", async () => {
-  const script = `
+  const script = workflowFixture(`
     const before = await files.read("src/a.ts");
     await world.run("node", ["-e", "require('node:fs').writeFileSync('src/a.ts', 'new data')"]);
     const after = await files.read("src/a.ts");
     return [before, after];
-  `;
+  `);
   const run = engine.createRun({ name: "read-epochs", script });
   await run.startExecution();
   assert.match(run.snapshot().result[0], /export const a/);
@@ -85,7 +85,7 @@ test("workspace reads refresh after a command changes the file and remain correc
 });
 
 test("host command preparation is not part of the script's synchronous budget", async () => {
-  const script = 'const check = await world.run("node", ["--version"]); return check.exitCode;';
+  const script = workflowFixture('const check = await world.run("node", ["--version"]); return check.exitCode;');
   const run = engine.createRun({ name: "slow host I/O", script });
   const append = run.journal.append.bind(run.journal);
   run.journal.append = (entry) => {
@@ -103,12 +103,12 @@ test("a failed command may still change the context of following reads", async (
   CAPS.output = 64;
   fs.writeFileSync(path.join(workspace, "src", "a.ts"), "before failure");
   try {
-    const run = engine.createRun({ name: "failed world epoch", script: `
+    const run = engine.createRun({ name: "failed world epoch", script: workflowFixture(`
       const before = await files.read("src/a.ts");
       try { await world.run("node", ["-e", "require('node:fs').writeFileSync('src/a.ts','after failure'); console.log('x'.repeat(1000))"]); }
       catch { /* The output cap says nothing about whether the command changed the project. */ }
       return [before, await files.read("src/a.ts")];
-    ` });
+    `) });
     await run.startExecution();
     assert.deepEqual(run.snapshot().result, ["before failure", "after failure"]);
     const revised = engine.amendRun(run, { name: "repeat failed epoch" });

@@ -46,6 +46,7 @@ export const TOOLS: ToolDef[] = [
     description:
       "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). " +
       "The script is TypeScript orchestrating subagents: agent().ask<T>(), phase(), world.run() gates, files/git reads, channels, holes. " +
+      "It must branch, loop, or run parallel work. A sequence of steps alone is rejected. " +
       "Returns compile diagnostics (with the draft file path to Edit and resubmit via `path`) or a run summary for confirmation. " +
       "Pass exactly one source: `script` (inline; saved to a draft file the result names), `saved` (a saved workflow by name), or `path` (a script file).",
     inputSchema: {

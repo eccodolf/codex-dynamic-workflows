@@ -107,7 +107,8 @@ export async function demo(entry) {
                     'phase("Read sample");',
                     'const sample = await files.read("sample.txt");',
                     'phase("Report result");',
-                    'report({ lines: sample.trimEnd().split("\\n").length });',
+                    'const trimmed = sample.trimEnd();',
+                    'report({ lines: trimmed ? trimmed.split("\\n").length : 0 });',
                     'return "Local workflow completed.";',
                 ].join("\n"),
             });

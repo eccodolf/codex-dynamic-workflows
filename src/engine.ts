@@ -1843,14 +1843,29 @@ export class WfRun {
 
   waitChange(timeoutMs: number): Promise<"change" | "timeout"> {
     return new Promise((resolve) => {
-      const changed = (): void => {
-        clearTimeout(timer);
-        resolve("change");
+      const storedChanged = (): boolean => {
+        if (this.isLive()) return false;
+        try {
+          const stored = fs.readFileSync(path.join(this.dir, "meta.json"), "utf8");
+          if (!this.matchesStoredState(this.dir, stored)) return true;
+          const successor = committedAmendment(this.dir);
+          return successor !== undefined && successor.id !== this.meta.supersededBy;
+        } catch {
+          // A run can be between disk updates. Check again on the next poll.
+          return false;
+        }
       };
-      const timer = setTimeout(() => {
+      const finish = (reason: "change" | "timeout"): void => {
+        clearTimeout(timer);
+        clearInterval(poll);
         this.events.removeListener("change", changed);
-        resolve("timeout");
-      }, timeoutMs);
+        resolve(reason);
+      };
+      const changed = (): void => finish("change");
+      const poll = this.isLive() ? undefined : setInterval(() => {
+        if (storedChanged()) changed();
+      }, 1000);
+      const timer = setTimeout(() => finish(storedChanged() ? "change" : "timeout"), timeoutMs);
       this.events.once("change", changed);
     });
   }

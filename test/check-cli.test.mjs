@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { workflowFixture } from "./helpers.mjs";
 
 const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
 
@@ -41,12 +42,12 @@ function fixture(t) {
 test("check summarizes Codex TypeScript without starting a workflow or writing data", (t) => {
   const { workspace, write, check } = fixture(t);
   const name = "workflow example.ts";
-  write(name, [
+  write(name, workflowFixture([
     'phase("review");',
     'await world.run("node", ["-e", "require(\'node:fs\').writeFileSync(\'not-executed\', \'unexpected\')"]);',
     'await agent("reviewer").ask("Review these changes.");',
     'return await hole<string>("approval", "Review the report.");',
-  ].join("\n"));
+  ].join("\n")));
   const result = check(name, 0);
   assert.equal(result.ok, true);
   assert.equal(result.file, path.join(workspace, name));
@@ -74,7 +75,7 @@ test("native ZCode metadata stays opaque and body diagnostics keep original posi
   const { workspace, write, check } = fixture(t);
   const name = "native.dwf.ts";
   const header = ["\ufeff", "", "/* zcode-workflow", "description: |", "  private-header", "*/"];
-  write(name, [...header, 'phase("read");', 'return await hole("review", "Review");'].join("\r\n"));
+  write(name, [...header, workflowFixture('phase("read");'), 'return await hole("review", "Review");'].join("\r\n"));
   const result = check(name, 0);
   assert.equal(result.format, "zcode-typescript-body");
   assert.deepEqual(result.phases, ["read"]);

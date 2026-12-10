@@ -584,6 +584,32 @@ test("project history paginates without changing the active run and lineage open
   assert.equal(app.document.getElementById("run-id").textContent, state.id);
 });
 
+test("refresh and reopening History both fetch runs created after it opened", async (t) => {
+  const state = snapshot();
+  const runs = [state];
+  const app = mount(t, { snapshot: state, history: () => ({ runs, nextCursor: null }) });
+  const history = app.document.getElementById("history-runs");
+  const historyLink = 'nav a[href="#history-section"]';
+  await app.ready();
+  app.click(historyLink);
+  await app.flush();
+  assert.equal(history.querySelectorAll("a").length, 1);
+
+  const second = { ...state, id: "wf-second-00000000", name: "Second run" };
+  runs.unshift(second);
+  app.click("#refresh");
+  await app.flush();
+  const link = history.querySelector("a");
+  assert.equal(link.textContent, second.name);
+  assert.equal(new URLSearchParams(link.getAttribute("href").split("#")[1]).get("run"), second.id);
+  assert.equal(app.document.getElementById("run-id").textContent, state.id);
+
+  runs.unshift({ ...state, id: "wf-third-00000000", name: "Third run" });
+  app.click(historyLink);
+  await app.flush();
+  assert.equal(history.querySelector("a").textContent, "Third run");
+});
+
 test("the viewer differentiates another live MCP from interruption and offers a read-only recovery handoff", async (t) => {
   const state = snapshot();
   state.monitor.owned = false;
