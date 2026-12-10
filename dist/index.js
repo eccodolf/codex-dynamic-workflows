@@ -236433,7 +236433,7 @@ import * as path12 from "node:path";
 function projectKey(project) {
   let key = path12.resolve(project);
   try {
-    key = fs11.realpathSync(key);
+    key = process.platform === "win32" ? fs11.realpathSync.native(key) : fs11.realpathSync(key);
   } catch {
   }
   return process.platform === "win32" ? key.toLowerCase() : key;

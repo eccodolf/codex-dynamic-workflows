@@ -4,7 +4,7 @@ import { executionState } from "./engine.js";
 export function projectKey(project) {
     let key = path.resolve(project);
     try {
-        key = fs.realpathSync(key);
+        key = process.platform === "win32" ? fs.realpathSync.native(key) : fs.realpathSync(key);
     }
     catch { /* Historical projects can be offline. */ }
     return process.platform === "win32" ? key.toLowerCase() : key;

@@ -174,7 +174,8 @@ test("the Codex client inspects its own thread workspace without tool arguments"
   const call = (client, thread, args = {}) => client.callTool({
     name: "workflow_inspect", arguments: args, _meta: { threadId: thread },
   });
-  assert.equal((await call(codex, threadId)).structuredContent?.run_id, run.id);
+  const initial = await call(codex, threadId);
+  assert.equal(initial.structuredContent?.run_id, run.id, initial.content[0]?.text);
   assert.equal((await call(codex, threadId, { run_id: run.id })).structuredContent?.run_id, run.id);
   assert.equal((await call(codex, threadId, { workspace: other })).isError, true);
   assert.equal((await call(codex, foreignId, { run_id: run.id })).isError, true);
