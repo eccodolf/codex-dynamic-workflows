@@ -114,8 +114,9 @@ and authenticates data/SSE endpoints with a per-session token. Do not publish th
 after restarting the MCP server, request a new one.
 
 In an MCP Apps-compatible desktop chat, ask Codex to show the project's workflow runs. The read-only `workflow_inspect` widget lists recent runs and shows a timeline of phases, dependencies, and agent states. Active runs refresh automatically while the card is open. Pass `run_id` to open a specific run, or omit it to start with the latest.
-If the host supplies no working directory, pass the absolute `workspace` path. Hosts without MCP Apps HTML support receive a text summary. Use `workflow_view` for the live console and artifacts.
+In a local Codex Desktop chat, `workflow_inspect {}` uses the chat's workspace. Pass an absolute `workspace` path if the host cannot supply a workspace. Hosts without MCP Apps HTML support receive a text summary. Use `workflow_view` for the live console and artifacts.
 The plugin enables the widget in its MCP server configuration. Inline display also depends on MCP Apps support in the desktop host. For a manually configured stdio server, set `CODEX_WF_MCP_APP=1` to enable the widget resource.
+If Codex exposes MCP tools only through Code Mode, add `mcp__dynamic_workflows` to `features.code_mode.direct_only_tool_namespaces` for direct tool calls.
 See [OpenAI's MCP UI guide](https://developers.openai.com/plugins/build/chatgpt-ui) and the [Codex App Server protocol](https://learn.chatgpt.com/docs/app-server).
 
 The compiler follows plain variable flow, awaited operations, futures, joins, branches,

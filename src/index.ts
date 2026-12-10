@@ -14,7 +14,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Engine } from "./engine.js";
 import { Store } from "./store.js";
-import { storageOptions } from "./storage.js";
+import { codexThreadWorkspace, storageOptions } from "./storage.js";
 import { TOOLS, callTool, type ToolContext } from "./tools.js";
 import { MCP_APP_CONTENT, MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL } from "./mcp-app.js";
 
@@ -88,7 +88,15 @@ async function serve(): Promise<void> {
 
   server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name, arguments: args } = request.params;
-    const result = await callTool(ctx, name, args ?? {});
+    const threadId = request.params._meta?.threadId;
+    const useCodexWorkspace = name === MCP_APP_TOOL.name && mcpAppEnabled &&
+      !ctx.explicitWorkspace && typeof threadId === "string" &&
+      server.getClientVersion()?.name === "codex-mcp-client";
+    const toolContext = useCodexWorkspace ? {
+      ...ctx,
+      workspaceHint: async () => (await ctx.workspaceHint?.()) ?? await codexThreadWorkspace(threadId),
+    } : ctx;
+    const result = await callTool(toolContext, name, args ?? {});
     return {
       content: [{ type: "text", text: result.text }],
       isError: result.isError === true,
