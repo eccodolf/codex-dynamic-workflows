@@ -5,7 +5,7 @@
       "type": "stdio",
       "command": "node",
       "args": ["./dist/index.js"],
-      "env": {}
+      "env": { "CODEX_WF_MCP_APP": "1" }
     }
   }
 }

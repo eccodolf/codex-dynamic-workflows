@@ -13,7 +13,7 @@ import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v1.html";
+const uri = "ui://codex-dynamic-workflows/run/v3.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
@@ -40,13 +40,13 @@ async function fixture(t) {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   return {
-    run, foreign, other, workspace,
-    async connect({ enabled, supported, explicitWorkspace = true, advertiseRoot = false }) {
+    engine, run, foreign, other, workspace,
+    async connect({ enabled, supported, explicitWorkspace = true, advertiseRoot = false, clientName = "workflow-app-test" }) {
       const capabilities = {
         ...(supported ? { extensions: { [extension]: { mimeTypes: [mimeType] } } } : {}),
         ...(advertiseRoot ? { roots: {} } : {}),
       };
-      const client = new Client({ name: "workflow-app-test", version: "1.0.0" }, { capabilities });
+      const client = new Client({ name: clientName, version: "1.0.0" }, { capabilities });
       if (advertiseRoot) client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: pathToFileURL(workspace).href }] }));
       const transport = new StdioClientTransport({
         command: process.execPath, args: [entry], cwd: workspace, stderr: "pipe",
@@ -79,7 +79,7 @@ test("MCP Apps run inspection requires opt-in and keeps the browser viewer avail
   assert.ok(new URLSearchParams(link.hash.slice(1)).has("token"));
 });
 
-test("compatible MCP hosts get a static UI resource and only a scoped run summary", async (t) => {
+test("compatible MCP hosts get the widget and the latest run scoped to the current project", async (t) => {
   const { run, foreign, other, workspace, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: true, explicitWorkspace: false, advertiseRoot: true });
   assert.ok(client.getServerCapabilities().resources);
@@ -89,7 +89,8 @@ test("compatible MCP hosts get a static UI resource and only a scoped run summar
   assert.equal(inspect?.annotations?.readOnlyHint, true);
   assert.equal(inspect?._meta?.ui.resourceUri, uri);
   assert.equal(inspect._meta.ui.preferredModelDisplayMode, "inline");
-  assert.ok(tools.every((tool) => tool._meta?.ui.visibility.join(",") === "model"));
+  assert.deepEqual(inspect._meta.ui.visibility, ["model", "app"]);
+  assert.ok(tools.filter((tool) => tool !== inspect).every((tool) => tool._meta?.ui.visibility.join(",") === "model"));
   assert.deepEqual((await client.listResources()).resources.map((item) => [item.uri, item.mimeType]), [[uri, mimeType]]);
   const resource = (await client.readResource({ uri })).contents[0];
   assert.equal(resource.mimeType, mimeType);
@@ -104,15 +105,56 @@ test("compatible MCP hosts get a static UI resource and only a scoped run summar
   assert.deepEqual(result.structuredContent, {
     run_id: run.id, name: title, status: "completed", execution: "idle",
     phases: 1, questions: 0, continuations: 0, artifacts: 1, agents: 0,
+    runs: [{ run_id: run.id, name: title, status: "completed" }],
+    timeline: [{ label: "PRIVATE_PHASE_NAME", state: "settled", dependencies: [], agents: [] }],
+    timelineTruncated: false,
   });
+  const project = await client.callTool({ name: "workflow_inspect", arguments: {} });
+  assert.deepEqual(project.structuredContent, result.structuredContent);
   assert.match(result.content[0].text, /workflow_view/);
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_|127\.0\.0\.1|token/);
+  assert.doesNotMatch(result.content[0].text, /PRIVATE_|127\.0\.0\.1|token/);
+  assert.doesNotMatch(JSON.stringify(result.structuredContent), /PRIVATE_REPORT|PRIVATE_RESULT|PRIVATE_ARTIFACT|PRIVATE_FOREIGN_TITLE|127\.0\.0\.1|token/);
   assert.match((await inspectRun(run.id, { workspace })).content[0].text, /workflow_view/);
   for (const denied of [await inspectRun(foreign.id), await inspectRun(foreign.id, { workspace: other })]) {
     assert.equal(denied.isError, true);
     assert.doesNotMatch(JSON.stringify(denied), /PRIVATE_FOREIGN_TITLE/);
   }
   assert.equal((await inspectRun("../../meta")).isError, true);
+});
+
+test("the widget can open without an existing run", async (t) => {
+  const { other, connect } = await fixture(t);
+  const client = await connect({ enabled: true, supported: true, explicitWorkspace: false });
+  const workspace = fs.mkdtempSync(path.join(other, "empty-"));
+  const result = await client.callTool({ name: "workflow_inspect", arguments: { workspace } });
+  assert.equal(result.isError, false);
+  assert.deepEqual(result.structuredContent, { runs: [] });
+});
+
+test("the widget groups recorded agent requests under their phase without exposing their messages", async (t) => {
+  const { engine, workspace, connect } = await fixture(t);
+  const run = engine.createRun({ workspace, name: "Phases", script: workflowFixture(`
+phase("Prepare"); const input = await agent("prepare").ask("prepare input");
+phase("Review"); return await agent("reviewer").ask(input);
+`) });
+  run.journal.append({ k: "phase", name: "Review", seq: 1 });
+  run.journal.append({ k: "ask", key: "review", agent: "reviewer", phase: "Review", seq: 1, prompt: "PRIVATE_PROMPT", result: "PRIVATE_RESULT" });
+  run.journal.close();
+  const client = await connect({ enabled: true, supported: true });
+  const result = await client.callTool({ name: "workflow_inspect", arguments: { run_id: run.id } });
+  const timeline = result.structuredContent.timeline;
+  assert.deepEqual(timeline.map(({ label }) => label), ["Prepare", "Review"]);
+  assert.ok(timeline[1].dependencies.some(({ label }) => label === "Prepare"));
+  assert.deepEqual(timeline[1].agents, [{ name: "reviewer", state: "completed" }]);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_PROMPT|PRIVATE_RESULT/);
+});
+
+test("the opted-in Codex client can read widget resources without advertising the MIME extension", async (t) => {
+  const { connect } = await fixture(t);
+  const client = await connect({ enabled: true, supported: false, clientName: "codex-mcp-client" });
+  const tool = (await client.listTools()).tools.find(({ name }) => name === "workflow_inspect");
+  assert.equal(tool?._meta?.ui.resourceUri, uri);
+  assert.equal((await client.readResource({ uri })).contents[0].mimeType, mimeType);
 });
 
 test("an opted-in MCP client without Apps support gets the text-only fallback", async (t) => {
@@ -131,12 +173,14 @@ test("an opted-in MCP client without Apps support gets the text-only fallback", 
   assert.match(result.content[0].text, /completed.*workflow_view/s);
 });
 
-test("run card receives MCP Apps results from its parent and safely renders them", async (t) => {
-  const { run, connect } = await fixture(t);
+test("the widget refreshes the project list and selects another run through its parent", async (t) => {
+  const { engine, run, workspace, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: true });
   const { text } = (await client.readResource({ uri })).contents[0];
   const { document } = parseHTML(text);
   const sent = [];
+  const timers = new Map();
+  let nextTimer = 0;
   let listener;
   const parent = { postMessage: (message) => sent.push(JSON.parse(JSON.stringify(message))) };
   const window = {
@@ -147,7 +191,11 @@ test("run card receives MCP Apps results from its parent and safely renders them
   const script = document.querySelector("script").textContent;
   const csp = document.querySelector("meta[http-equiv=Content-Security-Policy]").getAttribute("content");
   assert.ok(csp.includes("script-src 'sha256-" + createHash("sha256").update(script).digest("base64") + "'"));
-  vm.runInNewContext(script, { document, window });
+  vm.runInNewContext(script, {
+    document, window,
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  });
   assert.equal(sent[0].method, "ui/initialize");
   assert.equal(sent[0].params.protocolVersion, "2026-01-26");
   assert.deepEqual(sent[0].params.appCapabilities.availableDisplayModes, ["inline"]);
@@ -161,11 +209,65 @@ test("run card receives MCP Apps results from its parent and safely renders them
   assert.equal(sent[1].method, "ui/notifications/initialized");
   post({ method: "ui/notifications/tool-result", params: result }, {});
   assert.ok(!document.body.textContent.includes(title));
+  post({ method: "ui/notifications/tool-input", params: { arguments: { run_id: run.id, workspace } } });
   post({ method: "ui/notifications/tool-result", params: result });
   assert.ok(document.body.textContent.includes(title));
   assert.ok(document.body.textContent.includes(run.id));
+  assert.match(document.getElementById("timeline").textContent, /PRIVATE_PHASE_NAME.*Завершён/s);
   assert.equal(document.querySelector("img"), null);
   assert.ok(!sent.some(({ method }) => method === "tools/call"));
+
+  const next = engine.createRun({ workspace, name: "Second run", script: workflowFixture("return 2;") });
+  const refresh = document.getElementById("refresh");
+  const chooser = document.getElementById("runs");
+  refresh.click();
+  const update = sent.at(-1);
+  assert.equal(update.method, "tools/call");
+  assert.deepEqual(update.params.arguments, { run_id: run.id, workspace });
+  const updated = await client.callTool(update.params);
+  post({ id: update.id, result: updated });
+  assert.ok(Array.from(chooser.options).some((option) => option.value === next.id));
+  assert.equal(document.getElementById("run-id").textContent, run.id);
+
+  for (const option of chooser.options) option.toggleAttribute("selected", option.value === next.id);
+  chooser.dispatchEvent(new document.defaultView.Event("change"));
+  const select = sent.at(-1);
+  assert.deepEqual(select.params.arguments, { run_id: next.id, workspace });
+  post({ id: update.id, result: updated });
+  post({ id: select.id, result: await client.callTool(select.params) });
+  assert.equal(document.getElementById("run-id").textContent, next.id);
+  assert.match(document.getElementById("message").textContent, /Ожидает подтверждения/);
+  refresh.click();
+  post({ id: sent.at(-1).id, result: { isError: true } });
+  assert.match(document.getElementById("notice").textContent, /Не удалось обновить/);
+  assert.equal(chooser.value, next.id);
+  assert.equal(refresh.disabled, false);
+
+  const running = {
+    ...updated,
+    structuredContent: {
+      ...updated.structuredContent,
+      status: "running", execution: "other_session",
+      timeline: [{ label: "Review", state: "active", dependencies: [{ label: "Prepare", kind: "data" }],
+        agents: [{ name: "reviewer <img>", state: "running" }, { name: "checker", state: "queued" }] }],
+    },
+  };
+  post({ method: "ui/notifications/tool-result", params: running });
+  const timeline = document.getElementById("timeline");
+  assert.match(timeline.textContent, /Review.*Prepare.*reviewer <img> · В работе.*checker · В очереди/s);
+  assert.equal(timeline.querySelector("img"), null);
+  const poll = [...timers.values()].find(({ delay }) => delay === 3000);
+  assert.ok(poll, "an active widget should schedule a background check");
+  poll.callback();
+  const background = sent.at(-1);
+  assert.equal(background.params.arguments.run_id, run.id);
+  assert.equal(refresh.disabled, false);
+  refresh.click();
+  const manual = sent.at(-1);
+  assert.notEqual(manual.id, background.id);
+  post({ id: background.id, result: running });
+  post({ id: manual.id, result: updated });
+  assert.equal(timers.size, 0, "completed runs should stop checking for changes");
   post({ id: 2, method: "ui/resource-teardown" });
   assert.equal(sent.at(-1).id, 2);
   assert.deepEqual(sent.at(-1).result, {});
