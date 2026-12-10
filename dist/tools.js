@@ -402,8 +402,10 @@ export async function callTool(ctx, name, args) {
             case MCP_APP_TOOL.name: {
                 if (!ctx.mcpAppEnabled)
                     throw new Error("Workflow inspection is disabled. Use workflow_view.");
-                const { run } = await projectRun(ctx, args);
-                return inspectionResult(run);
+                const selected = args.run_id === undefined ? undefined : await projectRun(ctx, args);
+                const workspace = selected?.workspace ?? await projectWorkspace(ctx, args);
+                const { runs } = listRunPage(engine, { project: workspace, limit: 8 });
+                return inspectionResult(selected?.run ?? (runs[0] && engine.getRun(runs[0].id)), runs);
             }
             case "workflow_view": {
                 const runId = reqRunId(args);
@@ -1091,13 +1093,16 @@ async function selectWorkspace(ctx, args) {
         throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory");
     return workspace;
 }
-async function projectRun(ctx, args, knownRun) {
+async function projectWorkspace(ctx, args) {
     const caller = await callerWorkspace(ctx, {}, ctx.explicitWorkspace);
     if (caller && args.workspace !== undefined && (typeof args.workspace !== "string" ||
         !path.isAbsolute(args.workspace) || projectKey(args.workspace) !== projectKey(caller))) {
         throw new Error("Workspace does not match the caller project.");
     }
-    const workspace = caller ?? await selectWorkspace(ctx, args);
+    return caller ?? await selectWorkspace(ctx, args);
+}
+async function projectRun(ctx, args, knownRun) {
+    const workspace = await projectWorkspace(ctx, args);
     const run = knownRun ?? ctx.engine.getRun(reqRunId(args));
     if (projectKey(run.meta.workspace) !== projectKey(workspace))
         throw new Error("Workflow run not found in this project.");

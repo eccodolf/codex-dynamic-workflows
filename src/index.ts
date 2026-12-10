@@ -63,6 +63,8 @@ async function serve(): Promise<void> {
   };
 
   const clientSupportsApp = () => {
+    // Codex can read widget resources even when its MCP client omits the UI extension.
+    if (server.getClientVersion()?.name === "codex-mcp-client") return true;
     const app = server.getClientCapabilities()?.extensions?.[MCP_APP_EXTENSION];
     const mimeTypes = app && "mimeTypes" in app ? app.mimeTypes : undefined;
     return Array.isArray(mimeTypes) && mimeTypes.includes(MCP_APP_MIME_TYPE);
@@ -80,7 +82,7 @@ async function serve(): Promise<void> {
     const visibility = ["model"];
     const tools = TOOLS.map((tool) => ({ ...tool, _meta: { ui: { visibility } } }));
     return { tools: [...tools, { ...MCP_APP_TOOL, _meta: { ui: {
-      visibility, resourceUri: MCP_APP_RESOURCE.uri, preferredModelDisplayMode: "inline",
+      visibility: ["model", "app"], resourceUri: MCP_APP_RESOURCE.uri, preferredModelDisplayMode: "inline",
     } } }] };
   });
 
