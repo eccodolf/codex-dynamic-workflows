@@ -236430,10 +236430,13 @@ var init_models = __esm({
 // dist/history.js
 import * as fs11 from "node:fs";
 import * as path12 from "node:path";
+function resolveProjectPath(file) {
+  return process.platform === "win32" ? fs11.realpathSync.native(file) : fs11.realpathSync(file);
+}
 function projectKey(project) {
   let key = path12.resolve(project);
   try {
-    key = process.platform === "win32" ? fs11.realpathSync.native(key) : fs11.realpathSync(key);
+    key = resolveProjectPath(key);
   } catch {
   }
   return process.platform === "win32" ? key.toLowerCase() : key;
@@ -238027,7 +238030,7 @@ var init_viewer = __esm({
         const store = new Store(run.meta.workspace);
         let projectCatalog = false;
         try {
-          const relative8 = path14.relative(project, fs13.realpathSync(store.projectSavedDir()));
+          const relative8 = path14.relative(project, resolveProjectPath(store.projectSavedDir()));
           projectCatalog = relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path14.sep) && !path14.isAbsolute(relative8);
         } catch {
         }
