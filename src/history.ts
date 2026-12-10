@@ -2,9 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { executionState, type Engine } from "./engine.js";
 
+export function resolveProjectPath(file: string): string {
+  return process.platform === "win32" ? fs.realpathSync.native(file) : fs.realpathSync(file);
+}
+
 export function projectKey(project: string): string {
   let key = path.resolve(project);
-  try { key = fs.realpathSync(key); } catch { /* Historical projects can be offline. */ }
+  try { key = resolveProjectPath(key); } catch { /* Historical projects can be offline. */ }
   return process.platform === "win32" ? key.toLowerCase() : key;
 }
 

@@ -153614,9 +153614,9 @@ ${lanes.join("\n")}
             /*ignoreCase*/
             false
           )) {
-            const basename6 = getBaseFileName(a.fileName);
-            if (basename6 === "lib.d.ts" || basename6 === "lib.es6.d.ts") return 0;
-            const name = removeSuffix(removePrefix(basename6, "lib."), ".d.ts");
+            const basename7 = getBaseFileName(a.fileName);
+            if (basename7 === "lib.d.ts" || basename7 === "lib.es6.d.ts") return 0;
+            const name = removeSuffix(removePrefix(basename7, "lib."), ".d.ts");
             const index = libs.indexOf(name);
             if (index !== -1) return index + 1;
           }
@@ -217362,8 +217362,8 @@ ${options.prefix}` : "\n" : options.prefix
             }
           };
           for (const file of files) {
-            const basename6 = getBaseFileName(file);
-            if (basename6 === "package.json" || basename6 === "bower.json") {
+            const basename7 = getBaseFileName(file);
+            if (basename7 === "package.json" || basename7 === "bower.json") {
               createProjectWatcher(
                 file,
                 "FileWatcher"
@@ -221035,8 +221035,8 @@ All files are: ${JSON.stringify(names)}`,
               var _a3;
               const fileOrDirectoryPath = removeIgnoredPath(this.toPath(fileOrDirectory));
               if (!fileOrDirectoryPath) return;
-              const basename6 = getBaseFileName(fileOrDirectoryPath);
-              if (((_a3 = result.affectedModuleSpecifierCacheProjects) == null ? void 0 : _a3.size) && (basename6 === "package.json" || basename6 === "node_modules")) {
+              const basename7 = getBaseFileName(fileOrDirectoryPath);
+              if (((_a3 = result.affectedModuleSpecifierCacheProjects) == null ? void 0 : _a3.size) && (basename7 === "package.json" || basename7 === "node_modules")) {
                 result.affectedModuleSpecifierCacheProjects.forEach((project) => {
                   var _a22;
                   (_a22 = project.getModuleSpecifierCache()) == null ? void 0 : _a22.clear();
@@ -233291,7 +233291,34 @@ import * as fs6 from "node:fs";
 import * as os from "node:os";
 import * as path7 from "node:path";
 function codexHome(env = process.env) {
-  return path7.resolve(env.CODEX_HOME || path7.join(os.homedir(), ".codex"));
+  if (env.CODEX_HOME)
+    return path7.resolve(env.CODEX_HOME);
+  if (env.PLUGIN_ROOT && path7.isAbsolute(env.PLUGIN_ROOT)) {
+    const cache2 = path7.resolve(env.PLUGIN_ROOT, "../../..");
+    if (path7.basename(cache2) === "cache" && path7.basename(path7.dirname(cache2)) === "plugins") {
+      return path7.resolve(cache2, "../..");
+    }
+  }
+  return path7.join(os.homedir(), ".codex");
+}
+async function codexThreadWorkspace(threadId) {
+  if (typeof threadId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(threadId))
+    return void 0;
+  const file = path7.join(process.env.CODEX_SQLITE_HOME || codexHome(), "state_5.sqlite");
+  if (!fs6.existsSync(file))
+    return void 0;
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const row = db.prepare("SELECT cwd FROM threads WHERE id = ?").get(threadId);
+      return typeof row?.cwd === "string" && path7.isAbsolute(row.cwd) ? fs6.realpathSync.native(row.cwd) : void 0;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return void 0;
+  }
 }
 function storageOptions(workspace2, pluginRoot2, env = process.env) {
   const home = codexHome(env);
@@ -236403,10 +236430,13 @@ var init_models = __esm({
 // dist/history.js
 import * as fs11 from "node:fs";
 import * as path12 from "node:path";
+function resolveProjectPath(file) {
+  return process.platform === "win32" ? fs11.realpathSync.native(file) : fs11.realpathSync(file);
+}
 function projectKey(project) {
   let key = path12.resolve(project);
   try {
-    key = fs11.realpathSync(key);
+    key = resolveProjectPath(key);
   } catch {
   }
   return process.platform === "win32" ? key.toLowerCase() : key;
@@ -238000,7 +238030,7 @@ var init_viewer = __esm({
         const store = new Store(run.meta.workspace);
         let projectCatalog = false;
         try {
-          const relative8 = path14.relative(project, fs13.realpathSync(store.projectSavedDir()));
+          const relative8 = path14.relative(project, resolveProjectPath(store.projectSavedDir()));
           projectCatalog = relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path14.sep) && !path14.isAbsolute(relative8);
         } catch {
         }
@@ -238235,7 +238265,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v3.html",
+      uri: "ui://codex-dynamic-workflows/run/v4.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -238317,8 +238347,9 @@ var init_mcp_app = __esm({
       }
       row.append(heading);
       if (phase.dependencies.length) {
-        row.append(item("p", "\u0421\u0432\u044F\u0437\u0438: " + phase.dependencies.map((edge) =>
-          (edge.kind === "loop" ? "\u043F\u043E\u0432\u0442\u043E\u0440 \u0438\u0437 \xAB" : "\u0438\u0437 \xAB") + edge.label + "\xBB").join(", "), "meta dependencies"));
+        const links = new Set(phase.dependencies.map((edge) =>
+          (edge.kind === "loop" ? "\u043F\u043E\u0432\u0442\u043E\u0440 \u0438\u0437 \xAB" : "\u0438\u0437 \xAB") + edge.label + "\xBB"));
+        row.append(item("p", "\u0421\u0432\u044F\u0437\u0438: " + [...links].join(", "), "meta dependencies"));
       }
       if (phase.agents.length) {
         const requests = item("ul", "", "phase-agents");
@@ -238428,7 +238459,7 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "3.0.0" },
+      appInfo: { name: "Project workflows", version: "4.0.0" },
       appCapabilities: { availableDisplayModes: ["inline"] },
     },
   });
@@ -242419,7 +242450,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.8.0";
+var version2 = false ? "development" : "0.8.1";
 var workspace = path22.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
@@ -242486,7 +242517,13 @@ async function serve() {
   });
   server2.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const result = await callTool(ctx, name, args ?? {});
+    const threadId = request.params._meta?.threadId;
+    const useCodexWorkspace = name === MCP_APP_TOOL.name && mcpAppEnabled && !ctx.explicitWorkspace && typeof threadId === "string" && server2.getClientVersion()?.name === "codex-mcp-client";
+    const toolContext = useCodexWorkspace ? {
+      ...ctx,
+      workspaceHint: async () => await ctx.workspaceHint?.() ?? await codexThreadWorkspace(threadId)
+    } : ctx;
+    const result = await callTool(toolContext, name, args ?? {});
     return {
       content: [{ type: "text", text: result.text }],
       isError: result.isError === true,

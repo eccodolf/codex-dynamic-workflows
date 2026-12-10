@@ -7,7 +7,7 @@ import { truncate } from "./util.js";
 export const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_RESOURCE = {
-  uri: "ui://codex-dynamic-workflows/run/v3.html",
+  uri: "ui://codex-dynamic-workflows/run/v4.html",
   name: "Project workflows",
   mimeType: MCP_APP_MIME_TYPE,
 };
@@ -132,8 +132,9 @@ const bridge = `(() => {
       }
       row.append(heading);
       if (phase.dependencies.length) {
-        row.append(item("p", "Связи: " + phase.dependencies.map((edge) =>
-          (edge.kind === "loop" ? "повтор из «" : "из «") + edge.label + "»").join(", "), "meta dependencies"));
+        const links = new Set(phase.dependencies.map((edge) =>
+          (edge.kind === "loop" ? "повтор из «" : "из «") + edge.label + "»"));
+        row.append(item("p", "Связи: " + [...links].join(", "), "meta dependencies"));
       }
       if (phase.agents.length) {
         const requests = item("ul", "", "phase-agents");
@@ -243,7 +244,7 @@ const bridge = `(() => {
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "3.0.0" },
+      appInfo: { name: "Project workflows", version: "4.0.0" },
       appCapabilities: { availableDisplayModes: ["inline"] },
     },
   });

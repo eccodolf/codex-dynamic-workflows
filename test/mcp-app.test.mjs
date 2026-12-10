@@ -7,13 +7,14 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import vm from "node:vm";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v3.html";
+const uri = "ui://codex-dynamic-workflows/run/v4.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
@@ -40,7 +41,7 @@ async function fixture(t) {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   return {
-    engine, run, foreign, other, workspace,
+    engine, run, foreign, home, other, workspace,
     async connect({ enabled, supported, explicitWorkspace = true, advertiseRoot = false, clientName = "workflow-app-test" }) {
       const capabilities = {
         ...(supported ? { extensions: { [extension]: { mimeTypes: [mimeType] } } } : {}),
@@ -157,6 +158,34 @@ test("the opted-in Codex client can read widget resources without advertising th
   assert.equal((await client.readResource({ uri })).contents[0].mimeType, mimeType);
 });
 
+
+test("the Codex client inspects its own thread workspace without tool arguments", async (t) => {
+  const { connect, run, home, workspace, other } = await fixture(t);
+  const threadId = "01992222-abcd-7890-8123-456789abcdef";
+  const foreignId = "01992222-abcd-7891-8123-456789abcdef";
+  const db = new DatabaseSync(path.join(home, "state_5.sqlite"));
+  db.exec("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT NOT NULL)");
+  const insert = db.prepare("INSERT INTO threads VALUES (?, ?)");
+  insert.run(threadId, path.toNamespacedPath(workspace));
+  insert.run(foreignId, other);
+  db.close();
+
+  const codex = await connect({ enabled: true, supported: false, explicitWorkspace: false, clientName: "codex-mcp-client" });
+  const call = (client, thread, args = {}) => client.callTool({
+    name: "workflow_inspect", arguments: args, _meta: { threadId: thread },
+  });
+  const initial = await call(codex, threadId);
+  assert.equal(initial.structuredContent?.run_id, run.id, initial.content[0]?.text);
+  assert.equal((await call(codex, threadId, { run_id: run.id })).structuredContent?.run_id, run.id);
+  assert.equal((await call(codex, threadId, { workspace: other })).isError, true);
+  assert.equal((await call(codex, foreignId, { run_id: run.id })).isError, true);
+  assert.equal((await call(codex, "01992222-abcd-7892-8123-456789abcdef")).isError, true);
+  assert.equal((await call(codex, "../other")).isError, true);
+
+  const otherClient = await connect({ enabled: true, supported: true, explicitWorkspace: false });
+  assert.equal((await call(otherClient, threadId)).isError, true);
+});
+
 test("an opted-in MCP client without Apps support gets the text-only fallback", async (t) => {
   const { run, workspace, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: false, explicitWorkspace: false });
@@ -248,13 +277,15 @@ test("the widget refreshes the project list and selects another run through its 
     structuredContent: {
       ...updated.structuredContent,
       status: "running", execution: "other_session",
-      timeline: [{ label: "Review", state: "active", dependencies: [{ label: "Prepare", kind: "data" }],
+      timeline: [{ label: "Review", state: "active", dependencies: [{ label: "Prepare", kind: "data" },
+        { label: "Prepare", kind: "control" }, { label: "Prepare", kind: "loop" }],
         agents: [{ name: "reviewer <img>", state: "running" }, { name: "checker", state: "queued" }] }],
     },
   };
   post({ method: "ui/notifications/tool-result", params: running });
   const timeline = document.getElementById("timeline");
   assert.match(timeline.textContent, /Review.*Prepare.*reviewer <img> · В работе.*checker · В очереди/s);
+  assert.equal(timeline.querySelector(".dependencies").textContent, "Связи: из «Prepare», повтор из «Prepare»");
   assert.equal(timeline.querySelector("img"), null);
   const poll = [...timers.values()].find(({ delay }) => delay === 3000);
   assert.ok(poll, "an active widget should schedule a background check");

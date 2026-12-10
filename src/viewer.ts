@@ -4,7 +4,7 @@ import { pipeline } from "node:stream";
 import { createServer, type Server, type ServerResponse, type IncomingMessage } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Engine, WfRun } from "./engine.js";
-import { listRunPage, projectKey } from "./history.js";
+import { listRunPage, projectKey, resolveProjectPath } from "./history.js";
 import { Store } from "./store.js";
 import { PANEL_HTML, PANEL_CSS, PANEL_SCRIPT, PANEL_ICON } from "./panel.js";
 
@@ -169,7 +169,7 @@ export class WorkflowViewer {
     const store = new Store(run.meta.workspace);
     let projectCatalog = false;
     try {
-      const relative = path.relative(project, fs.realpathSync(store.projectSavedDir()));
+      const relative = path.relative(project, resolveProjectPath(store.projectSavedDir()));
       projectCatalog = relative !== "" && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
     } catch { /* Missing project catalog or one that cannot be inspected. */ }
     const name = params.get("name");
