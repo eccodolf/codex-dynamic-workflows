@@ -238876,6 +238876,8 @@ async function callTool(ctx, name, args) {
         const run = engine.getRun(reqRunId(args));
         if (run.meta.rerunOf)
           await projectRun(ctx, args, run);
+        ctx.viewer ??= new WorkflowViewer(engine);
+        const dashboardUrl = await ctx.viewer.open(run.id);
         return run.withOwnership(() => {
           const script = preparedScript(run);
           const settings = draftSettings(run);
@@ -238894,7 +238896,7 @@ async function callTool(ctx, name, args) {
           if (session || args.confirmation !== void 0)
             pinDraftModel(run, settings.model);
           void run.startExecution();
-          return { text: json({ started: true, snapshot: run.snapshot() }) };
+          return { text: json({ started: true, dashboardUrl, snapshot: run.snapshot() }) };
         });
       }
       case "workflow_status":

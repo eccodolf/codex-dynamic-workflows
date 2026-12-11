@@ -15,6 +15,7 @@
   ],
   "extensions": {
     "com.openai": {
+      "hooks": "./hooks/hooks.json",
       "onboardingSkill": "./skills/workflow-setup/SKILL.md",
       "interface": {
         "displayName": "Dynamic Workflows",
