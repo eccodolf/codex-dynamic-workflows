@@ -241,7 +241,7 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 ## 8. After you submit
 
 - **Show the local viewer link** from `workflow_view { run_id }` before a prepared run
-  starts. In Codex CLI, the trusted plugin hook displays the link from `workflow_start`.
+  starts. In Codex CLI, the trusted Dynamic Workflows Dashboard hook displays the link from `workflow_start`.
   If the hook has not displayed a link, show it in a user-facing message before the
   first `workflow_wait`. This includes automatic starts.
   Follow [the CLI launch steps](../workflow/SKILL.md#новый-запуск) for the active run ID.
