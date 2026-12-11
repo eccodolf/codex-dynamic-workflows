@@ -101,8 +101,12 @@ Try `$workflow Review the changes in this project without editing files`. Codex 
 the plan and asks for confirmation. Use `$workflow Show recent runs for this project`
 or `$workflow Open the result of <run name>` to find past work.
 
-`workflow_view { run_id }` returns a private `http://127.0.0.1:...` link. The run
-overview surfaces pending questions, errors, and the final result with its primary
+`workflow_view { run_id }` and `workflow_start` return private
+`http://127.0.0.1:...` dashboard links. In the interactive Codex CLI, review and trust
+the bundled dashboard hook under `/hooks` to print the link at startup before the
+next tool call.
+
+The run overview surfaces pending questions, errors, and the final result with its primary
 artifact. Filter agent requests by status, name, or phase, then inspect their public
 output. You can pause display, toggle follow, and copy filtered output.
 The workspace and verified CLI version are visible. Final results, ordinary `report()`

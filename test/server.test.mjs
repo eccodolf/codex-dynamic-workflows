@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -119,7 +119,23 @@ return { approved: v.approved };
   assert.ok(createdBody.run_id);
 
   const started = await callTool("workflow_start", { run_id: createdBody.run_id });
-  assert.equal(JSON.parse(started.result.content[0].text).started, true);
+  const startedBody = JSON.parse(started.result.content[0].text);
+  assert.equal(startedBody.started, true);
+  const dashboard = new URL(startedBody.dashboardUrl);
+  assert.equal(dashboard.hostname, "127.0.0.1");
+  assert.equal(new URLSearchParams(dashboard.hash.slice(1)).get("run"), createdBody.run_id);
+  const live = await fetch(new URL("/api/snapshot?" + dashboard.hash.slice(1), dashboard));
+  assert.equal(live.status, 200);
+  const manifest = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
+  const hookConfig = JSON.parse(fs.readFileSync(manifest.extensions["com.openai"].hooks, "utf8"));
+  assert.match("mcp__dynamic_workflows__workflow_start", new RegExp(hookConfig.hooks.PostToolUse[0].matcher));
+  const hookInput = { tool_input: { run_id: createdBody.run_id }, tool_response: started.result };
+  const hookPath = path.resolve("hooks/workflow-dashboard.mjs");
+  const hookOutput = (input) => execFileSync(process.execPath, [hookPath], {
+    encoding: "utf8", input: JSON.stringify(input),
+  });
+  assert.deepEqual(JSON.parse(hookOutput(hookInput)), { systemMessage: `Workflow dashboard: ${dashboard}` });
+  assert.equal(hookOutput({ ...hookInput, tool_input: { run_id: "wf-different" } }), "");
 
   let status = "running";
   for (let i = 0; i < 25 && !["completed", "errored", "stopped", "superseded"].includes(status); i++) {

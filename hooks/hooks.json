@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__dynamic[-_]workflows__workflow_start$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(process.env.PLUGIN_ROOT + '/hooks/workflow-dashboard.mjs').href)\""
+          }
+        ]
+      }
+    ]
+  }
+}
