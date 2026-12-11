@@ -404,6 +404,28 @@ replay/cache behavior by counting stub invocations, and enforce ≥95% line cove
 CI runs the suite and a bundle smoke test (the committed `dist/` must boot from a clean
 checkout with no `node_modules`) on ubuntu and windows.
 
+### Live Codex CLI smoke test
+
+With Dynamic Workflows installed and enabled, sign in to Codex and trust the
+plugin’s dashboard hook through `/hooks`. Complete the Codex folder trust prompt
+for this checkout, then run these commands from the repository root.
+
+```bash
+npm ci --prefix scripts/cli-smoke
+node scripts/cli-smoke/run.mjs
+```
+
+The runner opens a fresh interactive CLI with the existing configuration and
+executes the repository’s `codex-parent-cli-smoke` workflow once. It requires one
+real subagent, a `completed` run, and a `parent` launcher matching the starting
+CLI’s version. It verifies that the terminal displays the dashboard link after
+`workflow_start` completes and before the first `workflow_wait`. On Windows the
+runner uses the current bundled Codex executable when available. Pass a native
+Codex executable path as the first argument to test another installation.
+
+The runner writes a redacted `cli-trace.jsonl` and, on success, `verified.json`
+under `.smoke/`. The summary points to the plugin’s `live.log`.
+
 ## Status & scope
 
 The plugin includes dependency graphs, a read-only loopback SSE viewer, replay-safe
