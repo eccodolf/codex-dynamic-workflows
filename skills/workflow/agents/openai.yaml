@@ -1,7 +1,7 @@
 interface:
   display_name: "Workflow"
   short_description: "Динамические воркфлоу: запуск, граф и живые дашборды"
-  default_prompt: "Используй $workflow для моей задачи; покажи план и ссылку на локальную панель перед запуском."
+  default_prompt: "Используй $workflow для моей задачи. Покажи план и ссылку на дэшборд перед запуском, затем повтори ссылку в CLI сразу после старта."
 
 policy:
   allow_implicit_invocation: false

@@ -240,8 +240,11 @@ reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
 
 ## 8. After you submit
 
-- **Offer the local viewer** with `workflow_view { run_id }`, including before a prepared
-  run starts. Show its returned private local link; it automatically exposes per-ask
+- **Show the local viewer link** from `workflow_view { run_id }` before a prepared run
+  starts. In Codex CLI, show the dashboard link in a user-facing message immediately
+  after each launch and before the first `workflow_wait`, including automatic starts.
+  Follow [the CLI launch steps](../workflow/SKILL.md#новый-запуск) for the active run ID.
+  The viewer automatically exposes per-ask
   queue/process/question/retry states and public CLI output, plus the phase dependency
   graph and optional metric charts, without granting execution controls. No chart is
   needed to see agents work. Treat `unknown` as unconfirmed, not running; quiet time
