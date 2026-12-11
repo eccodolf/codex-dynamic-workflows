@@ -153614,9 +153614,9 @@ ${lanes.join("\n")}
             /*ignoreCase*/
             false
           )) {
-            const basename7 = getBaseFileName(a.fileName);
-            if (basename7 === "lib.d.ts" || basename7 === "lib.es6.d.ts") return 0;
-            const name = removeSuffix(removePrefix(basename7, "lib."), ".d.ts");
+            const basename8 = getBaseFileName(a.fileName);
+            if (basename8 === "lib.d.ts" || basename8 === "lib.es6.d.ts") return 0;
+            const name = removeSuffix(removePrefix(basename8, "lib."), ".d.ts");
             const index = libs.indexOf(name);
             if (index !== -1) return index + 1;
           }
@@ -217362,8 +217362,8 @@ ${options.prefix}` : "\n" : options.prefix
             }
           };
           for (const file of files) {
-            const basename7 = getBaseFileName(file);
-            if (basename7 === "package.json" || basename7 === "bower.json") {
+            const basename8 = getBaseFileName(file);
+            if (basename8 === "package.json" || basename8 === "bower.json") {
               createProjectWatcher(
                 file,
                 "FileWatcher"
@@ -221035,8 +221035,8 @@ All files are: ${JSON.stringify(names)}`,
               var _a3;
               const fileOrDirectoryPath = removeIgnoredPath(this.toPath(fileOrDirectory));
               if (!fileOrDirectoryPath) return;
-              const basename7 = getBaseFileName(fileOrDirectoryPath);
-              if (((_a3 = result.affectedModuleSpecifierCacheProjects) == null ? void 0 : _a3.size) && (basename7 === "package.json" || basename7 === "node_modules")) {
+              const basename8 = getBaseFileName(fileOrDirectoryPath);
+              if (((_a3 = result.affectedModuleSpecifierCacheProjects) == null ? void 0 : _a3.size) && (basename8 === "package.json" || basename8 === "node_modules")) {
                 result.affectedModuleSpecifierCacheProjects.forEach((project) => {
                   var _a22;
                   (_a22 = project.getModuleSpecifierCache()) == null ? void 0 : _a22.clear();
@@ -233203,8 +233203,33 @@ var init_world = __esm({
 });
 
 // dist/launcher.js
+import { execFileSync } from "node:child_process";
 import * as fs5 from "node:fs";
 import * as path6 from "node:path";
+function readParentExecutable() {
+  if (process.ppid <= 1)
+    return "";
+  const options = { encoding: "utf8", timeout: 1e4, windowsHide: true };
+  try {
+    if (process.platform === "win32") {
+      const powershell = path6.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const script = [
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        `$parent = Get-Process -Id ${process.ppid} -ErrorAction Stop`,
+        `if ($parent.StartTime -lt (Get-Process -Id ${process.pid}).StartTime) { $parent.Path }`
+      ].join("\n");
+      return execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], options).trim();
+    }
+    if (process.platform === "linux")
+      return fs5.readlinkSync(`/proc/${process.ppid}/exe`);
+    if (process.platform === "darwin") {
+      return execFileSync("/bin/ps", ["-ww", "-p", String(process.ppid), "-o", "comm="], options).trim();
+    }
+  } catch {
+    return void 0;
+  }
+  return "";
+}
 function resolveCodexLaunch(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
@@ -233247,6 +233272,10 @@ function resolveCodexLaunch(options = {}) {
     }
     return { command: override, argsPrefix: [], source: "override", launcher: override };
   }
+  const parent = parentExecutable ??= readParentExecutable();
+  if (parent && path6.isAbsolute(parent) && /^codex(?:-(?:x86_64|aarch64)-(?:apple-darwin|pc-windows-msvc|unknown-linux-(?:gnu|musl)))?(?:\.exe)?$/i.test(path6.basename(parent))) {
+    return { command: parent, argsPrefix: [], source: "parent", launcher: parent };
+  }
   if (platform === "win32") {
     const prefixes = [
       value("NPM_CONFIG_PREFIX"),
@@ -233279,6 +233308,7 @@ async function prepareCodexRuntime(options = {}) {
     throw new Error(`Cannot verify Codex CLI version from ${launch.launcher}: ${(output.stderr || output.stdout).slice(0, 400)}`);
   return { ...launch, version: version3, checkedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
+var parentExecutable;
 var init_launcher = __esm({
   "dist/launcher.js"() {
     "use strict";
