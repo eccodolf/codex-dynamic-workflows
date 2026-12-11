@@ -102,9 +102,18 @@ the plan and asks for confirmation. Use `$workflow Show recent runs for this pro
 or `$workflow Open the result of <run name>` to find past work.
 
 `workflow_view { run_id }` and `workflow_start` return private
-`http://127.0.0.1:...` dashboard links. In the interactive Codex CLI, review and trust
-the bundled dashboard hook under `/hooks` to print the link at startup before the
-next tool call.
+`http://127.0.0.1:...` dashboard links. For automatic link display in the interactive Codex CLI, install the companion
+**Dynamic Workflows Dashboard** from the same marketplace after updating Dynamic
+Workflows.
+
+```bash
+codex plugin add codex-dynamic-workflows-dashboard@eccodolf
+```
+
+Start a fresh CLI session and trust the companion hook through `/hooks`. Codex
+checks the companion package independently, so a Dynamic Workflows update keeps
+that approval. When the dashboard hook itself changes, release a new version of
+the companion and review it in Codex again.
 
 The run overview surfaces pending questions, errors, and the final result with its primary
 artifact. Filter agent requests by status, name, or phase, then inspect their public
@@ -406,8 +415,8 @@ checkout with no `node_modules`) on ubuntu and windows.
 
 ### Live Codex CLI smoke test
 
-With Dynamic Workflows installed and enabled, sign in to Codex and trust the
-plugin’s dashboard hook through `/hooks`. Complete the Codex folder trust prompt
+With Dynamic Workflows and Dynamic Workflows Dashboard installed and enabled,
+sign in to Codex and trust the dashboard hook through `/hooks`. Complete the Codex folder trust prompt
 for this checkout, then run these commands from the repository root.
 
 ```bash

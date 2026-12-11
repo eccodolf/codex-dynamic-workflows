@@ -127,10 +127,19 @@ return { approved: v.approved };
   const live = await fetch(new URL("/api/snapshot?" + dashboard.hash.slice(1), dashboard));
   assert.equal(live.status, 200);
   const manifest = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
-  const hookConfig = JSON.parse(fs.readFileSync(manifest.extensions["com.openai"].hooks, "utf8"));
+  assert.equal(manifest.extensions["com.openai"].hooks, undefined, "The dashboard hook must have an independent package.");
+  const marketplace = JSON.parse(fs.readFileSync(".agents/plugins/marketplace.json", "utf8"));
+  const entry = marketplace.plugins.find(({ name }) => name === "codex-dynamic-workflows-dashboard");
+  assert.equal(entry?.source.source, "local");
+  const dashboardRoot = path.resolve(entry.source.path);
+  assert.notEqual(dashboardRoot, process.cwd(), "The dashboard package must exclude the main plugin files.");
+  const dashboardManifest = JSON.parse(fs.readFileSync(path.join(dashboardRoot, "plugin.json"), "utf8"));
+  assert.equal(dashboardManifest.name, entry.name);
+  assert.match(dashboardManifest.version, /^\d+\.\d+\.\d+$/);
+  const hookConfig = JSON.parse(fs.readFileSync(path.join(dashboardRoot, dashboardManifest.extensions["com.openai"].hooks), "utf8"));
   assert.match("mcp__dynamic_workflows__workflow_start", new RegExp(hookConfig.hooks.PostToolUse[0].matcher));
   const hookInput = { tool_input: { run_id: createdBody.run_id }, tool_response: started.result };
-  const hookPath = path.resolve("hooks/workflow-dashboard.mjs");
+  const hookPath = path.join(dashboardRoot, "hooks", "workflow-dashboard.mjs");
   const hookOutput = (input) => execFileSync(process.execPath, [hookPath], {
     encoding: "utf8", input: JSON.stringify(input),
   });

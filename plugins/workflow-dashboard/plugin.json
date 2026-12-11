@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codex-dynamic-workflows-dashboard",
+  "version": "1.0.0",
+  "description": "Displays the Dynamic Workflows dashboard link at launch in the interactive Codex CLI.",
+  "author": {
+    "name": "eccodolf"
+  },
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "Dynamic Workflows Dashboard",
+        "shortDescription": "Show the workflow dashboard link in Codex CLI",
+        "category": "Developer Tools"
+      }
+    }
+  }
+}

@@ -22,9 +22,11 @@ const pluginId = "codex-dynamic-workflows@eccodolf";
 const pluginList = JSON.parse(execFileSync(codex, ["plugin", "list", "-m", "eccodolf", "--json"], { encoding: "utf8" }));
 const plugin = pluginList.installed.find(({ pluginId: id }) => id === pluginId);
 assert(plugin?.enabled && plugin.version, "Dynamic Workflows must be installed and enabled.");
-const installed = join(codexHome, "plugins", "cache", "eccodolf", "codex-dynamic-workflows", plugin.version);
-const hookPath = join(installed, "hooks", "hooks.json");
-assert(existsSync(hookPath), "Installed Dynamic Workflows has no dashboard hook.");
+const dashboardName = "codex-dynamic-workflows-dashboard";
+const dashboard = pluginList.installed.find(({ pluginId: id, enabled }) => id === dashboardName + "@eccodolf" && enabled);
+const hookPackage = dashboard ?? plugin;
+const hookPath = join(codexHome, "plugins", "cache", "eccodolf", hookPackage.name, hookPackage.version, "hooks", "hooks.json");
+assert(existsSync(hookPath), "Install and enable Dynamic Workflows Dashboard from the eccodolf marketplace.");
 
 const artifacts = join(workspace, ".smoke");
 mkdirSync(artifacts, { recursive: true });
@@ -32,7 +34,8 @@ const out = mkdtempSync(join(artifacts, "codex-parent-cli-smoke-"));
 const tracePath = join(out, "cli-trace.jsonl");
 let seq = 0;
 const record = (event) => appendFileSync(tracePath, JSON.stringify({ seq: ++seq, ...event }) + "\n");
-record({ event: "cli/session", version, executable: codex, pluginVersion: plugin.version, workspace });
+record({ event: "cli/session", version, executable: codex, pluginVersion: plugin.version,
+  dashboardPluginVersion: hookPackage.version, workspace });
 console.log("Trace: " + tracePath);
 
 const token = randomBytes(32).toString("hex");
