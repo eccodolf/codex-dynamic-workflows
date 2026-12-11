@@ -166,17 +166,16 @@ supported; their downloadable Markdown fallback is retained.
 
 ### Which Codex CLI runs the agents
 
-On Windows, PowerShell's `codex.ps1` and a shell-free Node spawn can resolve different
-installations. The driver prefers the installed npm `@openai/codex` bootstrap over a
-separate desktop `codex.exe`, and starts it with Node plus an explicit argument array
-(`shell: false`). It checks the **same launcher's actual `--version`** once per execution
-and exposes `codexRuntime` in run metadata/snapshots and `live.log`.
+When Codex starts the workflow server directly, the driver uses the parent process's
+executable. After restarting Codex with a new version, its workflow server
+automatically uses that version. The driver checks the launcher's actual `--version`
+once per execution and exposes `codexRuntime` in run metadata, snapshots, and `live.log`.
 
-`npm install -g --verbose @openai/codex` updates the package at that stable bootstrap
-path; new runs resolve and check it again. No CLI version is hardcoded. Running
-processes are not replaced. An explicit `CODEX_BIN` wins (absolute executable, `.cmd`
-or JavaScript entry; a standard npm `.ps1` shim can also be unwrapped). Updating a
-different desktop installation does not update the npm installation and vice versa.
+An explicit `CODEX_BIN` takes precedence. It accepts an executable, a `.cmd` file, a
+JavaScript entry, or a standard npm `.ps1` shim. If the driver cannot identify a Codex
+parent, it uses the npm `@openai/codex` bootstrap on Windows when available, or
+`codex` on PATH. The npm bootstrap runs through Node with an explicit argument array
+(`shell: false`).
 
 ### Project workspace and durable history
 

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,7 +28,32 @@ function resolve(options) {
   return driver.resolveCodexLaunch(options);
 }
 
-test("an old desktop EXE cannot shadow the npm CLI during shell-free Windows launch", (t)=>{
+test("the Codex process that starts the server wins over a separate npm install", (t)=>{
+  const f=fixture(t);
+  const parent=path.join(f.root,process.platform==="win32"?"codex.exe":"codex");
+  fs.copyFileSync(process.execPath,parent);
+  fs.chmodSync(parent,0o755);
+  const childCode=`
+    const {resolveCodexLaunch} = await import(${JSON.stringify(new URL("../dist/launcher.js",import.meta.url).href)});
+    const env = ${JSON.stringify(f.env)};
+    console.log(JSON.stringify([
+      resolveCodexLaunch({env}),
+      resolveCodexLaunch({env:{...env,CODEX_BIN:process.execPath}}),
+    ]));
+  `;
+  const parentCode=`
+    const {execFileSync} = require("node:child_process");
+    execFileSync(process.argv[1],["--input-type=module","-e",process.argv[2]],{stdio:"inherit"});
+  `;
+  const [launch,override]=JSON.parse(execFileSync(parent,["-e",parentCode,process.execPath,childCode],{
+    encoding:"utf8",timeout:25000,windowsHide:true,
+  }));
+  assert.deepEqual(launch,{command:parent,argsPrefix:[],source:"parent",launcher:parent});
+  assert.equal(override.source,"override");
+  assert.equal(override.command,process.execPath);
+});
+
+test("without a Codex parent, an old desktop EXE does not shadow the npm CLI on Windows", (t)=>{
   const f=fixture(t);
   assert.equal(driver.codexBinary({platform:"win32",env:f.env}),process.execPath);
   const launch=resolve({platform:"win32",env:f.env});

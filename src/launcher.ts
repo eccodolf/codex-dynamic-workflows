@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { runCommand } from "./world.js";
@@ -5,7 +6,7 @@ import { runCommand } from "./world.js";
 export interface CodexLaunch {
   command: string;
   argsPrefix: string[];
-  source: "override" | "npm" | "path";
+  source: "override" | "parent" | "npm" | "path";
   launcher: string;
 }
 export interface CodexRuntime extends CodexLaunch { version: string; checkedAt: string }
@@ -16,7 +17,34 @@ export interface LaunchOptions {
   cwd?: string;
 }
 
-/** Resolve without invoking a shell or assuming that PowerShell and Win32 agree on codex. */
+function readParentExecutable(): string | undefined {
+  if (process.ppid <= 1) return "";
+  const options = { encoding: "utf8", timeout: 10000, windowsHide: true } as const;
+  try {
+    if (process.platform === "win32") {
+      const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      // Check the start times in case Windows has reused the parent PID.
+      const script = [
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        `$parent = Get-Process -Id ${process.ppid} -ErrorAction Stop`,
+        `if ($parent.StartTime -lt (Get-Process -Id ${process.pid}).StartTime) { $parent.Path }`,
+      ].join("\n");
+      return execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], options).trim();
+    }
+    if (process.platform === "linux") return fs.readlinkSync(`/proc/${process.ppid}/exe`);
+    if (process.platform === "darwin") {
+      return execFileSync("/bin/ps", ["-ww", "-p", String(process.ppid), "-o", "comm="], options).trim();
+    }
+  } catch {
+    // Let the next execution retry a failed lookup.
+    return undefined;
+  }
+  return "";
+}
+
+let parentExecutable: string | undefined;
+
+/** Resolve the executable without shell command lookup. */
 export function resolveCodexLaunch(options: LaunchOptions = {}): CodexLaunch {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
@@ -49,6 +77,11 @@ export function resolveCodexLaunch(options: LaunchOptions = {}): CodexLaunch {
       throw new Error("CODEX_BIN PowerShell shims must belong to the npm Codex package; otherwise use an executable .cmd/.exe or JavaScript entry.");
     }
     return { command: override, argsPrefix: [], source: "override", launcher: override };
+  }
+  // The stdio server keeps the same parent for its lifetime.
+  const parent = parentExecutable ??= readParentExecutable();
+  if (parent && path.isAbsolute(parent) && /^codex(?:-(?:x86_64|aarch64)-(?:apple-darwin|pc-windows-msvc|unknown-linux-(?:gnu|musl)))?(?:\.exe)?$/i.test(path.basename(parent))) {
+    return { command: parent, argsPrefix: [], source: "parent", launcher: parent };
   }
   if (platform === "win32") {
     const prefixes = [
