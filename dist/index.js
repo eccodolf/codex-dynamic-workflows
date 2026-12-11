@@ -238265,7 +238265,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v4.html",
+      uri: "ui://codex-dynamic-workflows/run/v5.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -238277,7 +238277,8 @@ var init_mcp_app = __esm({
         type: "object",
         properties: {
           run_id: { type: "string", description: "Workflow run id." },
-          workspace: { type: "string", description: "Absolute project directory if the caller root is unknown." }
+          workspace: { type: "string", description: "Absolute project directory if the caller root is unknown." },
+          fullscreen: { type: "boolean", description: "Request fullscreen when the host supports it." }
         },
         additionalProperties: false
       }
@@ -238312,6 +238313,7 @@ var init_mcp_app = __esm({
     return node;
   };
   const refresh = element("refresh");
+  const modeButton = element("display-mode");
   const chooser = element("runs");
   let origin;
   let previousHeight;
@@ -238324,7 +238326,42 @@ var init_mcp_app = __esm({
   let timer;
   let liveTimer;
   let optionsKey;
+  let displayMode = "inline";
+  let availableModes = [];
+  let displayRequest;
+  let displayTimer;
+  let requestedFullscreenOnOpen = false;
   const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, origin && origin !== "null" ? origin : "*");
+  const otherMode = () => displayMode === "fullscreen" ? "inline" : "fullscreen";
+  function updateDisplayMode(context) {
+    if (context?.displayMode === "inline" || context?.displayMode === "fullscreen") {
+      displayMode = context.displayMode;
+    }
+    if (Array.isArray(context?.availableDisplayModes)) availableModes = context.availableDisplayModes;
+    document.body.dataset.displayMode = displayMode;
+    modeButton.textContent = displayMode === "fullscreen" ? "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C" : "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C";
+    modeButton.hidden = !availableModes.includes(otherMode());
+  }
+  function finishDisplayRequest(mode) {
+    const requested = displayRequest.mode;
+    clearTimeout(displayTimer);
+    displayRequest = undefined;
+    modeButton.disabled = false;
+    updateDisplayMode({ displayMode: mode });
+    set("mode-notice", displayMode === requested ? "" : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u0435\u0436\u0438\u043C.");
+  }
+  function requestDisplayMode(mode) {
+    if (origin === undefined || mode === displayMode || displayRequest) return;
+    if (!availableModes.includes(mode)) {
+      set("mode-notice", "\u042D\u0442\u043E\u0442 \u0440\u0435\u0436\u0438\u043C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D.");
+      return;
+    }
+    displayRequest = { id: ++sequence, mode };
+    modeButton.disabled = true;
+    set("mode-notice", "");
+    displayTimer = setTimeout(() => finishDisplayRequest(), 10000);
+    send({ id: displayRequest.id, method: "ui/request-display-mode", params: { mode } });
+  }
   const reportSize = () => {
     const height = Math.ceil(document.body.getBoundingClientRect().height);
     if (height === previousHeight) return;
@@ -238421,6 +238458,7 @@ var init_mcp_app = __esm({
     timer = setTimeout(() => finish(), 10000);
     send({ id, method: "tools/call", params: { name: "workflow_inspect", arguments: args } });
   }
+  modeButton.addEventListener("click", () => requestDisplayMode(otherMode()));
   refresh.addEventListener("click", () => inspect(selected));
   chooser.addEventListener("change", () => inspect(chooser.value));
   function receive(event) {
@@ -238430,6 +238468,7 @@ var init_mcp_app = __esm({
     if (origin === undefined) {
       if (message.id !== 1 || message.result?.protocolVersion !== version) return;
       origin = event.origin;
+      updateDisplayMode(message.result.hostContext);
       send({ method: "ui/notifications/initialized" });
       if (typeof ResizeObserver === "function") {
         observer = new ResizeObserver(reportSize);
@@ -238441,13 +238480,22 @@ var init_mcp_app = __esm({
       observer?.disconnect();
       clearTimeout(timer);
       clearTimeout(liveTimer);
+      clearTimeout(displayTimer);
       window.removeEventListener("message", receive);
       send({ id: message.id, result: {} });
     } else if (message.method === "ping" && message.id !== undefined) {
       send({ id: message.id, result: {} });
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      updateDisplayMode(message.params);
     } else if (message.method === "ui/notifications/tool-input") {
-      const value = message.params?.arguments?.workspace;
-      workspace = typeof value === "string" ? value : undefined;
+      const args = message.params?.arguments;
+      workspace = typeof args?.workspace === "string" ? args.workspace : undefined;
+      if (args?.fullscreen === true && !requestedFullscreenOnOpen) {
+        requestedFullscreenOnOpen = true;
+        requestDisplayMode("fullscreen");
+      }
+    } else if (displayRequest && message.id === displayRequest.id) {
+      finishDisplayRequest(message.result?.mode);
     } else if (message.method === "ui/notifications/tool-result" && pending === undefined) {
       finish(message.params);
     } else if (pending !== undefined && message.id === pending) {
@@ -238459,15 +238507,18 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "4.0.0" },
-      appCapabilities: { availableDisplayModes: ["inline"] },
+      appInfo: { name: "Project workflows", version: "5.0.0" },
+      appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
 })();`;
     scriptHash = createHash4("sha256").update(bridge).digest("base64");
     MCP_APP_CONTENT = {
       ...MCP_APP_RESOURCE,
-      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } } },
+      _meta: {
+        ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] } },
+        "openai/ui": { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "inline" }
+      },
       text: `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -238476,14 +238527,16 @@ var init_mcp_app = __esm({
 :root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}
 body{margin:0;padding:14px;box-sizing:border-box;color:CanvasText;background:Canvas}
 [hidden]{display:none!important}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.header-actions{display:flex;flex-wrap:wrap;gap:8px}
 h1{font-size:1.16rem;margin:0;font-weight:650}p{margin:.45rem 0}code{overflow-wrap:anywhere}
 button,select{font:inherit;color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:6px;min-height:36px;padding:4px 10px}
 button:focus-visible,select:focus-visible{outline:2px solid Highlight;outline-offset:3px}button:disabled,select:disabled{color:GrayText}
 label{display:grid;gap:4px;margin:.7rem 0}select{width:100%;min-width:0;text-overflow:ellipsis}
-#notice:empty{margin:0}#summary{border-top:1px solid color-mix(in srgb,CanvasText 23%,Canvas);margin-top:.7rem;padding-top:.45rem}
+#notice:empty,#mode-notice:empty{margin:0}#summary{border-top:1px solid color-mix(in srgb,CanvasText 23%,Canvas);margin-top:.7rem;padding-top:.45rem}
 .meta{font-size:.86rem}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.7rem,1fr));gap:.6rem;margin:.75rem 0}
 dt{font-size:.84rem}dd{margin:0;font-size:1.1rem;font-variant-numeric:tabular-nums;font-weight:650}
 #progress{margin-block:12px;max-height:300px;overflow:auto;scrollbar-gutter:stable}
+body[data-display-mode=fullscreen] #progress{max-height:none}
 #progress h2{font-size:1rem;margin:0 0 7px}
 #timeline{list-style:none;padding-inline-start:14px;margin:0 2px 0 5px;border-inline-start:2px solid color-mix(in srgb,CanvasText 23%,Canvas)}
 .phase{position:relative;padding:0 0 12px;overflow-wrap:anywhere}.phase:last-child{padding-bottom:0}
@@ -238494,7 +238547,8 @@ dt{font-size:.84rem}dd{margin:0;font-size:1.1rem;font-variant-numeric:tabular-nu
 .agent{padding:1px 6px;border-radius:4px;border:1px solid color-mix(in srgb,CanvasText 30%,Canvas);font-size:.8rem}
 .agent[data-state=running]{border-color:LinkText}.agent[data-state=errored]{border-color:Crimson}
 </style></head>
-<body><main><header><h1>\u0417\u0430\u043F\u0443\u0441\u043A\u0438 \u043F\u0440\u043E\u0435\u043A\u0442\u0430</h1><button id="refresh" type="button" disabled>\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></header>
+<body><main><header><h1>\u0417\u0430\u043F\u0443\u0441\u043A\u0438 \u043F\u0440\u043E\u0435\u043A\u0442\u0430</h1><div class="header-actions"><button id="display-mode" type="button" hidden>\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C</button><button id="refresh" type="button" disabled>\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></header>
+<p id="mode-notice" role="status"></p>
 <p id="notice" role="status">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0435\u2026</p>
 <label id="run-picker" hidden>\u0417\u0430\u043F\u0443\u0441\u043A<select id="runs" disabled></select></label>
 <div id="summary" hidden><p><strong id="message" aria-live="polite"></strong> \xB7 <span id="execution"></span></p><p class="meta"><code id="run-id"></code></p>
