@@ -1,0 +1,9 @@
+{
+  "name": "codex-parent-cli-smoke-runner",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "node-pty": "1.1.0",
+    "ws": "8.23.2"
+  }
+}
