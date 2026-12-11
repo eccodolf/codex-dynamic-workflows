@@ -14,7 +14,7 @@ import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v4.html";
+const uri = "ui://codex-dynamic-workflows/run/v5.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
@@ -205,7 +205,10 @@ test("an opted-in MCP client without Apps support gets the text-only fallback", 
 test("the widget refreshes the project list and selects another run through its parent", async (t) => {
   const { engine, run, workspace, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: true });
-  const { text } = (await client.readResource({ uri })).contents[0];
+  const { text, _meta } = (await client.readResource({ uri })).contents[0];
+  assert.deepEqual(_meta["openai/ui"], {
+    availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "inline",
+  });
   const { document } = parseHTML(text);
   const sent = [];
   const timers = new Map();
@@ -227,14 +230,17 @@ test("the widget refreshes the project list and selects another run through its 
   });
   assert.equal(sent[0].method, "ui/initialize");
   assert.equal(sent[0].params.protocolVersion, "2026-01-26");
-  assert.deepEqual(sent[0].params.appCapabilities.availableDisplayModes, ["inline"]);
+  assert.deepEqual(sent[0].params.appCapabilities.availableDisplayModes, ["inline", "fullscreen"]);
   const post = (data, source = parent) => listener({ source, origin: "https://host.example", data: { jsonrpc: "2.0", ...data } });
   const result = await client.callTool({ name: "workflow_inspect", arguments: { run_id: run.id } });
   post({ method: "ui/notifications/tool-result", params: result });
   assert.ok(!document.body.textContent.includes(title));
   post({ id: sent[0].id, result: { protocolVersion: "2026-01-26" } }, {});
   assert.equal(sent.length, 1);
-  post({ id: sent[0].id, result: { protocolVersion: "2026-01-26" } });
+  post({ id: sent[0].id, result: {
+    protocolVersion: "2026-01-26",
+    hostContext: { displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] },
+  } });
   assert.equal(sent[1].method, "ui/notifications/initialized");
   post({ method: "ui/notifications/tool-result", params: result }, {});
   assert.ok(!document.body.textContent.includes(title));
@@ -245,6 +251,26 @@ test("the widget refreshes the project list and selects another run through its 
   assert.match(document.getElementById("timeline").textContent, /PRIVATE_PHASE_NAME.*Завершён/s);
   assert.equal(document.querySelector("img"), null);
   assert.ok(!sent.some(({ method }) => method === "tools/call"));
+
+  const modeButton = document.getElementById("display-mode");
+  assert.equal(document.body.dataset.displayMode, "inline");
+  assert.equal(modeButton.hidden, false);
+  assert.equal(sent.at(-1).method, "ui/notifications/initialized");
+  modeButton.click();
+  const refused = sent.at(-1);
+  assert.equal(refused.method, "ui/request-display-mode");
+  assert.deepEqual(refused.params, { mode: "fullscreen" });
+  post({ id: refused.id, result: { mode: "inline" } });
+  assert.equal(document.body.dataset.displayMode, "inline");
+  assert.equal(modeButton.disabled, false);
+
+  post({ method: "ui/notifications/tool-input", params: { arguments: { run_id: run.id, workspace, fullscreen: true } } });
+  const expand = sent.at(-1);
+  assert.equal(expand.method, "ui/request-display-mode");
+  assert.deepEqual(expand.params, { mode: "fullscreen" });
+  post({ id: expand.id, result: { mode: "fullscreen" } });
+  assert.equal(document.body.dataset.displayMode, "fullscreen");
+  assert.equal(document.getElementById("run-id").textContent, run.id);
 
   const next = engine.createRun({ workspace, name: "Second run", script: workflowFixture("return 2;") });
   const refresh = document.getElementById("refresh");
@@ -299,6 +325,15 @@ test("the widget refreshes the project list and selects another run through its 
   post({ id: background.id, result: running });
   post({ id: manual.id, result: updated });
   assert.equal(timers.size, 0, "completed runs should stop checking for changes");
+  const selectedBeforeCollapse = document.getElementById("run-id").textContent;
+  modeButton.click();
+  const collapse = sent.at(-1);
+  assert.deepEqual(collapse.params, { mode: "inline" });
+  post({ id: collapse.id, result: { mode: "inline" } });
+  post({ method: "ui/notifications/host-context-changed", params: { availableDisplayModes: ["inline"] } });
+  assert.equal(modeButton.hidden, true);
+  assert.equal(document.body.dataset.displayMode, "inline");
+  assert.equal(document.getElementById("run-id").textContent, selectedBeforeCollapse);
   post({ id: 2, method: "ui/resource-teardown" });
   assert.equal(sent.at(-1).id, 2);
   assert.deepEqual(sent.at(-1).result, {});
