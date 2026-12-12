@@ -87,6 +87,30 @@ export function startPanel(environment) {
     }
   }
   function list(id, values) { $(id).replaceChildren(...values.map((v) => el('li',v))); }
+  const joins = new Map([
+    ['Promise.all','Параллельные ветви, нужны все ответы'],
+    ['Promise.allSettled','Дождаться всех ветвей, включая ошибки'],
+    ['Promise.any','Первый успешный ответ'],
+    ['Promise.race','Первая завершившаяся ветвь'],
+  ]);
+  function branchHint(node) {
+    return (node.branches || []).map((hint) => joins.get(hint) || hint).join('\n');
+  }
+  const plurals = new Intl.PluralRules('ru');
+  function quantity(count, one, few, many) {
+    return number(count) + ' ' + ({one,few,many}[plurals.select(count)] || many);
+  }
+  const agentCount = (n) => quantity(n, 'агент', 'агента', 'агентов');
+  function graphFor(s) {
+    const graph = s.phaseGraph || {nodes:[],edges:[]};
+    const agents = new Map();
+    for (const {phase, agent} of s.monitor?.agents || []) {
+      if (!phase || !agent) continue;
+      if (!agents.has(phase)) agents.set(phase, new Set());
+      agents.get(phase).add(agent);
+    }
+    return {...graph, nodes:graph.nodes.map((n) => ({...n, agentCount:agents.get(n.id)?.size || 0}))};
+  }
   function detail(graph) {
     const n = (graph.nodes || []).find((v) => v.id === selected);
     setDetailLink('phase-permalink', n && runLink(run, { phase: n.id }));
@@ -95,12 +119,16 @@ export function startPanel(environment) {
     list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
     if (!n) { text('phase-detail','Выберите узел, чтобы увидеть его связи и число операций.'); return; }
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
-    text('phase-detail', n.label + ' — ' + (states[n.state] || n.state) + '; ask: ' + number(n.asks) + '; команды: ' + number(n.worldRuns) + (inputs.length ? '; зависит от: ' + inputs.join(', ') : '; входящих зависимостей нет'));
+    text('phase-detail', [
+      n.label + ' — ' + (states[n.state] || n.state), agentCount(n.agentCount),
+      quantity(n.asks, 'запрос', 'запроса', 'запросов'), quantity(n.worldRuns, 'команда', 'команды', 'команд'),
+      inputs.length ? 'зависит от ' + inputs.join(', ') : 'входящих зависимостей нет', branchHint(n),
+    ].filter(Boolean).join(' · '));
   }
   function drawGraph(graph) {
     const target = $('graph'), nodes = graph.nodes || [], edges = graph.edges || [];
     const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute('data-phase') : null;
-    text('phase-count',number(nodes.length) + ' фаз · ' + number(edges.length) + ' связей');
+    text('phase-count',quantity(nodes.length,'фаза','фазы','фаз') + ' · ' + quantity(edges.length,'связь','связи','связей'));
     if (!nodes.length) { target.replaceChildren(el('p','В скрипте пока нет phase(). Добавьте маркеры, чтобы увидеть граф.','empty')); list('edges',[]); list('graph-warnings',[]); detail(graph); return; }
     const ids = new Set(nodes.map((n) => n.id)), rank = new Map(nodes.map((n) => [n.id,0])), degree = new Map(nodes.map((n) => [n.id,0]));
     const forward = edges.filter((e) => e.kind !== 'loop' && e.from !== e.to && ids.has(e.from) && ids.has(e.to));
@@ -124,9 +152,24 @@ export function startPanel(environment) {
     let restoredFocus;
     for (const n of nodes) {
       const p=positions.get(n.id); const state=states[n.state]?n.state:'pending';
-      const group=svg('g',{transform:'translate('+p.x+','+p.y+')',class:'phase-node '+state+(selected===n.id?' selected':''),tabindex:0,role:'button','aria-label':n.label+': '+(states[state]||state),'data-phase':n.id});
+      const count = n.agentCount;
+      const batch = count > 1 ? agentCount(count) : '';
+      const hint = branchHint(n);
+      const title = [n.label, batch, hint].filter(Boolean).join('\n');
+      const group=svg('g',{transform:'translate('+p.x+','+p.y+')',class:'phase-node '+state+(selected===n.id?' selected':''),tabindex:0,role:'button','aria-label':title+' · '+states[state],'data-phase':n.id});
       if (n.id === focused) restoredFocus = group;
-      group.append(svg('title',{},n.label),svg('rect',{width:220,height:72,rx:8}),svg('text',{x:14,y:27},n.label.length>28?n.label.slice(0,27)+'…':n.label),svg('text',{x:14,y:50,class:'node-status'},states[state]));
+      group.append(svg('title',{},title));
+      for (let layer = Math.min(count, 3) - 1; layer > 0; layer--) {
+        group.append(svg('rect',{x:layer*7,y:-layer*6,width:220-layer*14,height:72,rx:8,'aria-hidden':true}));
+      }
+      const limit = hint ? 23 : 28;
+      group.append(svg('rect',{width:220,height:72,rx:8}),svg('text',{x:14,y:27},n.label.length>limit?n.label.slice(0,limit-1)+'…':n.label),svg('text',{x:14,y:50,class:'node-status'},states[state]));
+      if (hint) {
+        group.append(svg('path',{d:'M189 22h4q4 0 4-4t4-4h5m-3-3 3 3-3 3m-10 5q4 0 4 4t4 4h5m-3-3 3 3-3 3',stroke:'var(--muted)','stroke-width':1.6,fill:'none','aria-hidden':true}));
+        group.addEventListener('focus',()=>text('phase-detail',title));
+        group.addEventListener('blur',()=>detail(graph));
+      }
+      if (batch) group.append(svg('text',{x:206,y:50,'text-anchor':'end',class:'node-status','font-weight':700},batch));
       const select=()=>{selected=n.id; for(const g of drawing.querySelectorAll('[data-phase]'))g.classList.toggle('selected',g.dataset.phase===selected); detail(graph); filterPhase(n.id);};
       group.addEventListener('click',select);group.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});drawing.append(group);
     }
@@ -678,7 +721,7 @@ export function startPanel(environment) {
   }
   function render(s) {
     last=s; if(paused)return;displayed=s;
-    const graph=s.phaseGraph||{nodes:[],edges:[],warnings:[]};
+    const graph=graphFor(s);
     const opened = restoreLinkedView(s, graph);
     wantedCursor=s.monitor?.outputCursor||0;
     if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
@@ -750,7 +793,7 @@ export function startPanel(environment) {
   $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе · исполнение продолжается':online?'Связь с панелью · SSE':'Нет соединения');});
   $('agent-search').addEventListener('input',()=>{linkedAgent='';if(displayed)drawAgents(displayed);});
   stateFilter.addEventListener('change',()=>{if(displayed)drawAgents(displayed);});
-  $('agent-phase-clear').addEventListener('click',()=>{phaseFilter='';selected='';if(displayed){drawAgents(displayed);drawGraph(displayed.phaseGraph||{nodes:[],edges:[]});}});
+  $('agent-phase-clear').addEventListener('click',()=>{phaseFilter='';selected='';if(displayed){drawAgents(displayed);drawGraph(graphFor(displayed));}});
   $('all-agents').addEventListener('click',()=>chooseAsk(''));
   $('output-search').addEventListener('input',drawOutput);$('output-kind').addEventListener('change',drawOutput);
   $('follow').addEventListener('click',()=>{following=!following;$('follow').setAttribute('aria-pressed',String(following));text('follow','Автопрокрутка: '+(following?'вкл.':'выкл.'));if(following)$('output').scrollTop=$('output').scrollHeight;});
