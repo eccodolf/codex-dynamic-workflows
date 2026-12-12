@@ -397,6 +397,34 @@ test("loop graph paths, keyboard selection and analysis warnings stay interactiv
   assert.equal(app.document.querySelector('#graph svg'),null);
 });
 
+test("phase stacks count distinct agents and expose branch hints on hover and selection",async(t)=>{
+  const state=snapshot();
+  state.phaseGraph.nodes[0].branches=["if (score < 5) → Review · else → Publish"];
+  const app=mount(t,{snapshot:state});await app.ready();
+  const work=()=>app.document.querySelector('[data-phase="Work"]');
+  assert.equal(work().querySelectorAll("rect").length,2);
+  assert.equal(app.document.querySelectorAll('[data-phase="Next"] rect').length,1);
+  assert.match(work().textContent,/2 агента/);
+  assert.match(work().getAttribute("aria-label"),/score < 5/);
+  assert.match(work().querySelector("title").textContent,/Review · else → Publish/);
+  work().dispatchEvent(new app.window.Event("focus"));
+  assert.match(app.document.getElementById("phase-detail").textContent,/score < 5/);
+  work().dispatchEvent(new app.window.Event("blur"));
+  app.click('[data-phase="Work"]');
+  assert.match(app.document.getElementById("phase-detail").textContent,/score < 5/);
+  const next=structuredClone(state);
+  next.monitor.agents[1].agent="reader";
+  next.monitor.agents[1].seq=2;
+  app.emit(next);
+  assert.equal(work().querySelectorAll("rect").length,1);
+  assert.equal(work().classList.contains("selected"),true);
+  const batch=structuredClone(state);
+  batch.monitor.agents.push(...["third","fourth","fifth"].map((agent)=>({...batch.monitor.agents[0],id:agent,agent})));
+  app.emit(batch);
+  assert.equal(work().querySelectorAll("rect").length,3);
+  assert.match(work().textContent,/5 агентов/);
+});
+
 test("a live graph update preserves keyboard focus on the same phase",async(t)=>{
   const app=mount(t);await app.ready();
   let focused;

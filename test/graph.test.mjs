@@ -44,6 +44,39 @@ phase("Finish"); await agent("finish").ask("done");
   assert.ok(!edges(g).includes("Yes->No") && !edges(g).includes("No->Yes"));
   assert.ok(edges(g).includes("Decide->Yes") && edges(g).includes("Decide->No"));
   assert.ok(edges(g).includes("Yes->Finish") && edges(g).includes("No->Finish"));
+  assert.deepEqual(g.nodes[0].branches, ['if (decision === "yes") → Yes · else → No']);
+  assert.equal(g.nodes[1].branches, undefined);
+});
+
+test("branch hints identify agents and joins without exposing prompts or comments", () => {
+  const g = graph(`
+phase("Check");
+const ok = args.ready /* private */ && args.enabled;
+if (ok /* private */ && args.ready) {
+  const result = await agent("reviewer").ask("private");
+  report(result);
+} else { log("private"); }
+await Promise.all([agent("a").ask("private"), agent("b").ask("private")]);
+return ok ? agent("yes").ask("private") : agent("no").ask("private");`);
+  assert.deepEqual(g.nodes[0].branches, [
+    "if (ok && args.ready) → reviewer · else → log",
+    "Promise.all",
+    "if (ok) → yes · else → no",
+  ]);
+});
+
+test("switch cases and conditional calls show destinations without inline ask arguments", () => {
+  const g = graph(`
+phase("Route");
+if (await agent("reader").ask<boolean>("private")) report(true);
+switch (args.mode) {
+  case "fast": phase("Fast"); break;
+  default: phase("Full");
+}`);
+  assert.deepEqual(g.nodes[0].branches, [
+    "if (await agent().ask()) → report",
+    'switch (args.mode) · "fast" → Fast · default → Full',
+  ]);
 });
 
 test("a bounded loop records a feedback edge", () => {

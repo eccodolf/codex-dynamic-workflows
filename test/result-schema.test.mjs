@@ -129,6 +129,9 @@ if (stdin.includes("SCHEMA_BAD_PRIMARY")) {
 if (stdin.includes("SCHEMA_BAD_CORRECTION")) {
   reply = stdin.includes("Reply again") ? JSON.stringify({ nested: { count: "invalid" } }) : "not JSON";
 }
+if (stdin.includes("SCHEMA_QUESTION") && stdin.includes("Reply again")) {
+  reply = JSON.stringify({ escalate: true, question: "Which options?", evidence: "two choices" });
+}
 ` + anchor), "utf8");
   t.after(() => {
     if (oldBin === undefined) delete process.env.CODEX_BIN;
@@ -161,6 +164,24 @@ return await agent("reviewer").ask<Output>("SCHEMA_BAD_CORRECTION");
   assert.match(run.snapshot().error.message, /\$\.nested\.count.*number/);
   assert.equal(run.journal.all().filter((entry) => entry.k === "ask").length, 0);
   assert.equal(fixture.calls().length, 2);
+});
+
+test("a question on a typed retry parks the ask and records both attempts", async (t) => {
+  const fixture = await askFixture(t);
+  const run = fixture.engine.createRun({
+    name: "retry question",
+    script: workflowFixture('interface Research { options: string[] } return await agent("reader").ask<Research>("SCHEMA_QUESTION");'),
+  });
+  const done = run.startExecution();
+  await fixture.waitFor(() => run.questionsPending.size === 1 || run.meta.status === "errored");
+  const [question] = run.questionsPending.values();
+  assert.equal(question?.question, "Which options?", JSON.stringify(run.snapshot().error));
+  assert.equal(question.evidence, "two choices");
+  run.answerQuestion(question.id, "Use both");
+  await done;
+  assert.equal(run.snapshot().result, "Use both");
+  assert.equal(fixture.calls().length, 2);
+  assert.equal(run.journal.all().find((entry) => entry.k === "ask").tokens, 2468);
 });
 
 test("a nested mismatch in a generic result triggers a corrective ask", async (t) => {

@@ -74,6 +74,43 @@ export function analyzePhases(source) {
         n.forEachChild(collect);
     }
     collect(sf);
+    // Conditions can contain calls with private prompts. Only show the callee.
+    const printer = ts.createPrinter({ removeComments: true }, {
+        substituteNode: (_, node) => ts.isCallExpression(node)
+            ? ts.factory.updateCallExpression(node, node.expression, undefined, []) : node,
+    });
+    function conditionText(node) {
+        const text = printer.printNode(ts.EmitHint.Expression, node, sf).replace(/\s+/g, " ");
+        return text.length > 96 ? text.slice(0, 95) + "…" : text;
+    }
+    function target(n) {
+        if (ts.isCallExpression(n)) {
+            const { expression: callee, arguments: [arg] } = n;
+            if (named(callee, "phase") || named(callee, "hole") || named(callee, "agent")) {
+                return arg && ts.isStringLiteral(arg) ? arg.text : callee.getText(sf);
+            }
+            if (ts.isPropertyAccessExpression(callee))
+                return target(callee.expression) ?? callee.name.text;
+            if (ts.isIdentifier(callee))
+                return callee.text;
+        }
+        if (ts.isFunctionLike(n) || ts.isIfStatement(n))
+            return undefined;
+        return n.forEachChild(target) ?? (ts.isReturnStatement(n) ? "return" : ts.isThrowStatement(n) ? "throw" : undefined);
+    }
+    function hint(f, text) {
+        const node = graph.nodes.find((v) => v.id === f.phase);
+        if (!node)
+            return;
+        const hints = node.branches ??= [];
+        const brief = text.length > 180 ? text.slice(0, 179) + "…" : text;
+        if (hints.length < 4 && !hints.includes(brief))
+            hints.push(brief);
+    }
+    function branch(f, condition, yes, no) {
+        const a = target(yes), b = no && target(no);
+        hint(f, "if (" + conditionText(condition) + ")" + (a ? " → " + a : "") + (b ? " · else → " + b : ""));
+    }
     function body(n, f) {
         if (!n)
             return;
@@ -120,6 +157,7 @@ export function analyzePhases(source) {
         else if (ts.isBlock(n))
             body(n, f);
         else if (ts.isIfStatement(n)) {
+            branch(f, n.expression, n.thenStatement, n.elseStatement);
             const condition = expression(n.expression, f);
             const a = fork(f), b = fork(f);
             a.frontier = union(a.frontier, condition);
@@ -148,6 +186,8 @@ export function analyzePhases(source) {
             f.returned = union(f.returned, loop.returned);
         }
         else if (ts.isTryStatement(n)) {
+            if (n.catchClause)
+                hint(f, "try → " + (target(n.tryBlock) ?? "…") + " · catch → " + (target(n.catchClause.block) ?? "…"));
             const attempt = fork(f), caught = fork(f);
             body(n.tryBlock, attempt);
             body(n.catchClause?.block, caught);
@@ -156,6 +196,14 @@ export function analyzePhases(source) {
             body(n.finallyBlock, f);
         }
         else if (!ts.isInterfaceDeclaration(n) && !ts.isTypeAliasDeclaration(n) && !ts.isFunctionDeclaration(n) && !ts.isBreakStatement(n) && !ts.isContinueStatement(n)) {
+            if (ts.isSwitchStatement(n)) {
+                const cases = n.caseBlock.clauses.map((clause) => {
+                    const label = ts.isCaseClause(clause) ? conditionText(clause.expression) : "default";
+                    const next = target(clause);
+                    return next ? label + " → " + next : label;
+                });
+                hint(f, "switch (" + conditionText(n.expression) + ") · " + cases.join(" · "));
+            }
             warning(n, "This statement's phase dependencies are not fully inferred.");
         }
     }
@@ -168,6 +216,8 @@ export function analyzePhases(source) {
         }
         if (ts.isTypeNode(n))
             return new Set();
+        if (ts.isConditionalExpression(n))
+            branch(f, n.condition, n.whenTrue, n.whenFalse);
         if (ts.isAwaitExpression(n)) {
             const result = expression(n.expression, f);
             if (result.size)
@@ -222,6 +272,9 @@ export function analyzePhases(source) {
                 return closure(invoked, f, args);
             if (ts.isPropertyAccessExpression(n.expression)) {
                 const prop = n.expression;
+                if (named(prop.expression, "Promise") && ["all", "allSettled", "any", "race"].includes(prop.name.text)) {
+                    hint(f, "Promise." + prop.name.text);
+                }
                 if (prop.name.text === "ask" || (named(prop.expression, "world") && prop.name.text === "run")) {
                     stamp(n, f.phase);
                     for (const from of inputs)

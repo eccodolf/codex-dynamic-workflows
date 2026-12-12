@@ -228116,6 +228116,41 @@ function analyzePhases(source) {
     n.forEachChild(collect);
   }
   collect(sf);
+  const printer = import_typescript.default.createPrinter({ removeComments: true }, {
+    substituteNode: (_, node2) => import_typescript.default.isCallExpression(node2) ? import_typescript.default.factory.updateCallExpression(node2, node2.expression, void 0, []) : node2
+  });
+  function conditionText(node2) {
+    const text = printer.printNode(import_typescript.default.EmitHint.Expression, node2, sf).replace(/\s+/g, " ");
+    return text.length > 96 ? text.slice(0, 95) + "\u2026" : text;
+  }
+  function target(n) {
+    if (import_typescript.default.isCallExpression(n)) {
+      const { expression: callee, arguments: [arg] } = n;
+      if (named(callee, "phase") || named(callee, "hole") || named(callee, "agent")) {
+        return arg && import_typescript.default.isStringLiteral(arg) ? arg.text : callee.getText(sf);
+      }
+      if (import_typescript.default.isPropertyAccessExpression(callee))
+        return target(callee.expression) ?? callee.name.text;
+      if (import_typescript.default.isIdentifier(callee))
+        return callee.text;
+    }
+    if (import_typescript.default.isFunctionLike(n) || import_typescript.default.isIfStatement(n))
+      return void 0;
+    return n.forEachChild(target) ?? (import_typescript.default.isReturnStatement(n) ? "return" : import_typescript.default.isThrowStatement(n) ? "throw" : void 0);
+  }
+  function hint(f, text) {
+    const node2 = graph.nodes.find((v) => v.id === f.phase);
+    if (!node2)
+      return;
+    const hints = node2.branches ??= [];
+    const brief = text.length > 180 ? text.slice(0, 179) + "\u2026" : text;
+    if (hints.length < 4 && !hints.includes(brief))
+      hints.push(brief);
+  }
+  function branch(f, condition, yes, no) {
+    const a = target(yes), b = no && target(no);
+    hint(f, "if (" + conditionText(condition) + ")" + (a ? " \u2192 " + a : "") + (b ? " \xB7 else \u2192 " + b : ""));
+  }
   function body(n, f) {
     if (!n)
       return;
@@ -228159,6 +228194,7 @@ function analyzePhases(source) {
     } else if (import_typescript.default.isBlock(n))
       body(n, f);
     else if (import_typescript.default.isIfStatement(n)) {
+      branch(f, n.expression, n.thenStatement, n.elseStatement);
       const condition = expression(n.expression, f);
       const a = fork(f), b = fork(f);
       a.frontier = union2(a.frontier, condition);
@@ -228185,6 +228221,8 @@ function analyzePhases(source) {
       f.frontier = union2(f.frontier, loop.frontier);
       f.returned = union2(f.returned, loop.returned);
     } else if (import_typescript.default.isTryStatement(n)) {
+      if (n.catchClause)
+        hint(f, "try \u2192 " + (target(n.tryBlock) ?? "\u2026") + " \xB7 catch \u2192 " + (target(n.catchClause.block) ?? "\u2026"));
       const attempt = fork(f), caught = fork(f);
       body(n.tryBlock, attempt);
       body(n.catchClause?.block, caught);
@@ -228192,6 +228230,14 @@ function analyzePhases(source) {
       f.returned = union2(f.returned, attempt.returned, caught.returned);
       body(n.finallyBlock, f);
     } else if (!import_typescript.default.isInterfaceDeclaration(n) && !import_typescript.default.isTypeAliasDeclaration(n) && !import_typescript.default.isFunctionDeclaration(n) && !import_typescript.default.isBreakStatement(n) && !import_typescript.default.isContinueStatement(n)) {
+      if (import_typescript.default.isSwitchStatement(n)) {
+        const cases = n.caseBlock.clauses.map((clause) => {
+          const label = import_typescript.default.isCaseClause(clause) ? conditionText(clause.expression) : "default";
+          const next = target(clause);
+          return next ? label + " \u2192 " + next : label;
+        });
+        hint(f, "switch (" + conditionText(n.expression) + ") \xB7 " + cases.join(" \xB7 "));
+      }
       warning(n, "This statement's phase dependencies are not fully inferred.");
     }
   }
@@ -228204,6 +228250,8 @@ function analyzePhases(source) {
     }
     if (import_typescript.default.isTypeNode(n))
       return /* @__PURE__ */ new Set();
+    if (import_typescript.default.isConditionalExpression(n))
+      branch(f, n.condition, n.whenTrue, n.whenFalse);
     if (import_typescript.default.isAwaitExpression(n)) {
       const result2 = expression(n.expression, f);
       if (result2.size)
@@ -228258,6 +228306,9 @@ function analyzePhases(source) {
         return closure(invoked, f, args);
       if (import_typescript.default.isPropertyAccessExpression(n.expression)) {
         const prop = n.expression;
+        if (named(prop.expression, "Promise") && ["all", "allSettled", "any", "race"].includes(prop.name.text)) {
+          hint(f, "Promise." + prop.name.text);
+        }
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
           stamp(n, f.phase);
           for (const from of inputs)
@@ -228714,7 +228765,7 @@ function compileWorkflow(scriptPath, source, mode) {
   const wrapped = WRAP_PREFIX + source + WRAP_SUFFIX;
   const libPrefixed = facadeSource(mode);
   const program = makeProgram(scriptPath, wrapped, libPrefixed);
-  for (const d of [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()]) {
+  for (const d of import_typescript3.default.getPreEmitDiagnostics(program)) {
     const td = d;
     let line = 1;
     let col = 1;
@@ -228887,17 +228938,8 @@ function makeProgram(scriptPath, wrappedSource, facade) {
     getCanonicalFileName: (f) => f,
     useCaseSensitiveFileNames: () => true,
     getNewLine: () => "\n",
-    fileExists: (fileName) => memory.has(fileName) || fs.existsSync(path.join(TS_LIB_DIR, path.basename(fileName))),
-    readFile: (fileName) => {
-      const mem = memory.get(fileName);
-      if (mem !== void 0)
-        return mem;
-      try {
-        return fs.readFileSync(path.join(TS_LIB_DIR, path.basename(fileName)), "utf8");
-      } catch {
-        return void 0;
-      }
-    },
+    fileExists: (fileName) => memory.has(fileName) || TS_LIBS.has(path.basename(fileName)),
+    readFile: (fileName) => memory.get(fileName) ?? TS_LIBS.get(path.basename(fileName)),
     directoryExists: () => true,
     getDirectories: () => [],
     realpath: (p) => p
@@ -228915,7 +228957,7 @@ function formatDiagnostics(diags) {
     return "no diagnostics";
   return diags.map((d) => `${d.file}:${d.line}:${d.col} ${d.category === "error" ? "error" : "warning"}: ${d.message}`).join("\n");
 }
-var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, WRAP_PREFIX, WRAP_SUFFIX, LINEAR_WORKFLOW;
+var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, TS_LIBS, WRAP_PREFIX, WRAP_SUFFIX, LINEAR_WORKFLOW;
 var init_compiler = __esm({
   "dist/compiler.js"() {
     "use strict";
@@ -228957,6 +228999,12 @@ var init_compiler = __esm({
       "args"
     ]);
     TS_LIB_DIR = findTsLibDir();
+    TS_LIBS = /* @__PURE__ */ new Map();
+    for (const file of import_typescript3.default.sys.readDirectory(TS_LIB_DIR, [".d.ts"], void 0, ["lib.es*.d.ts", "lib.decorators*.d.ts"], 1)) {
+      const text = import_typescript3.default.sys.readFile(file);
+      if (text !== void 0)
+        TS_LIBS.set(path.basename(file), text);
+    }
     WRAP_PREFIX = "async function __wf_main() {\n";
     WRAP_SUFFIX = "\n}\n";
     LINEAR_WORKFLOW = "Linear workflows are not supported. Use branching, a loop, or parallel work.";
@@ -234989,57 +235037,50 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     }
                     return this.dispatchAsk(agentName, task, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
                   });
-                  let first;
                   let escalated;
-                  let text;
+                  let result;
+                  let tokens;
+                  let cachedTokens;
                   if (reopened) {
                     this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
                     const answer = await this.reparkQuestion(reopened);
                     escalated = { question: reopened.question, evidence: reopened.evidence, answer };
-                    first = { text: answer };
-                    text = answer;
+                    result = answer;
                   } else {
-                    first = await send(prompt);
-                    text = first.text;
-                    if (generation !== this.execGeneration) {
-                      resolve12(text);
-                      return;
-                    }
-                    sessionId = first.sessionId ?? sessionId;
-                    const esc2 = parseEscalation(text);
-                    if (esc2) {
-                      this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
-                      escalated = { ...esc2, answer: await this.parkQuestion(key, agentName, esc2) };
-                      text = escalated.answer;
-                    }
-                  }
-                  let result = text;
-                  let tokens = first.tokens;
-                  let cachedTokens = first.cachedTokens;
-                  if (!escalated && contract) {
-                    const decode3 = (reply) => {
-                      const value = rawReply ? reply : extractJson(reply);
-                      const error2 = value === void 0 ? "$: expected valid JSON" : validateResult(value, contract.schema);
-                      return { value, error: error2 };
-                    };
-                    let parsed = decode3(text);
-                    if (parsed.error !== void 0) {
+                    let task = prompt;
+                    for (let attempt = 0; ; attempt++) {
+                      const reply = await send(task);
+                      const { text } = reply;
+                      if (generation !== this.execGeneration) {
+                        resolve12(text);
+                        return;
+                      }
+                      sessionId = reply.sessionId ?? sessionId;
+                      if (reply.tokens !== void 0)
+                        tokens = (tokens ?? 0) + reply.tokens;
+                      if (reply.cachedTokens !== void 0)
+                        cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
+                      const esc2 = parseEscalation(text);
+                      if (esc2) {
+                        this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
+                        escalated = { ...esc2, answer: await this.parkQuestion(key, agentName, esc2) };
+                        result = escalated.answer;
+                        break;
+                      }
+                      result = contract && !rawReply ? extractJson(text) : text;
+                      if (!contract)
+                        break;
+                      const error2 = result === void 0 ? "$: expected valid JSON" : validateResult(result, contract.schema);
+                      if (error2 === void 0)
+                        break;
+                      if (attempt > 0)
+                        throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(text, 800)}`);
                       this.activity.transition(activityId, "retrying", "retry: invalid typed response");
                       this.notify();
-                      const retry = await send(`Task (again): ${prompt.slice(0, 400)}
+                      task = `Task (again): ${prompt.slice(0, 400)}
 
-Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`);
-                      text = retry.text;
-                      sessionId = retry.sessionId ?? sessionId;
-                      if (retry.tokens !== void 0)
-                        tokens = (tokens ?? 0) + retry.tokens;
-                      if (retry.cachedTokens !== void 0)
-                        cachedTokens = (cachedTokens ?? 0) + retry.cachedTokens;
-                      parsed = decode3(text);
+Your previous reply failed validation: ${truncate(error2, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                     }
-                    if (parsed.error !== void 0)
-                      throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${parsed.error}; last reply: ${truncate(text, 800)}`);
-                    result = parsed.value;
                   }
                   if (generation !== this.execGeneration) {
                     resolve12(result);
@@ -236649,6 +236690,32 @@ function startPanel(environment) {
   function list(id2, values) {
     $(id2).replaceChildren(...values.map((v) => el("li", v)));
   }
+  const joins = /* @__PURE__ */ new Map([
+    ["Promise.all", "\u041F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0435 \u0432\u0435\u0442\u0432\u0438, \u043D\u0443\u0436\u043D\u044B \u0432\u0441\u0435 \u043E\u0442\u0432\u0435\u0442\u044B"],
+    ["Promise.allSettled", "\u0414\u043E\u0436\u0434\u0430\u0442\u044C\u0441\u044F \u0432\u0441\u0435\u0445 \u0432\u0435\u0442\u0432\u0435\u0439, \u0432\u043A\u043B\u044E\u0447\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0438"],
+    ["Promise.any", "\u041F\u0435\u0440\u0432\u044B\u0439 \u0443\u0441\u043F\u0435\u0448\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442"],
+    ["Promise.race", "\u041F\u0435\u0440\u0432\u0430\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0432\u0448\u0430\u044F\u0441\u044F \u0432\u0435\u0442\u0432\u044C"]
+  ]);
+  function branchHint(node2) {
+    return (node2.branches || []).map((hint) => joins.get(hint) || hint).join("\n");
+  }
+  const plurals = new Intl2.PluralRules("ru");
+  function quantity(count2, one, few, many) {
+    return number3(count2) + " " + ({ one, few, many }[plurals.select(count2)] || many);
+  }
+  const agentCount = (n) => quantity(n, "\u0430\u0433\u0435\u043D\u0442", "\u0430\u0433\u0435\u043D\u0442\u0430", "\u0430\u0433\u0435\u043D\u0442\u043E\u0432");
+  function graphFor(s) {
+    const graph = s.phaseGraph || { nodes: [], edges: [] };
+    const agents = /* @__PURE__ */ new Map();
+    for (const { phase, agent } of s.monitor?.agents || []) {
+      if (!phase || !agent)
+        continue;
+      if (!agents.has(phase))
+        agents.set(phase, /* @__PURE__ */ new Set());
+      agents.get(phase).add(agent);
+    }
+    return { ...graph, nodes: graph.nodes.map((n) => ({ ...n, agentCount: agents.get(n.id)?.size || 0 })) };
+  }
   function detail(graph) {
     const n = (graph.nodes || []).find((v) => v.id === selected);
     setDetailLink("phase-permalink", n && runLink(run, { phase: n.id }));
@@ -236660,12 +236727,19 @@ function startPanel(environment) {
       return;
     }
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
-    text("phase-detail", n.label + " \u2014 " + (states[n.state] || n.state) + "; ask: " + number3(n.asks) + "; \u043A\u043E\u043C\u0430\u043D\u0434\u044B: " + number3(n.worldRuns) + (inputs.length ? "; \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043E\u0442: " + inputs.join(", ") : "; \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u043D\u0435\u0442"));
+    text("phase-detail", [
+      n.label + " \u2014 " + (states[n.state] || n.state),
+      agentCount(n.agentCount),
+      quantity(n.asks, "\u0437\u0430\u043F\u0440\u043E\u0441", "\u0437\u0430\u043F\u0440\u043E\u0441\u0430", "\u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432"),
+      quantity(n.worldRuns, "\u043A\u043E\u043C\u0430\u043D\u0434\u0430", "\u043A\u043E\u043C\u0430\u043D\u0434\u044B", "\u043A\u043E\u043C\u0430\u043D\u0434"),
+      inputs.length ? "\u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043E\u0442 " + inputs.join(", ") : "\u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u043D\u0435\u0442",
+      branchHint(n)
+    ].filter(Boolean).join(" \xB7 "));
   }
   function drawGraph(graph) {
     const target = $("graph"), nodes = graph.nodes || [], edges = graph.edges || [];
     const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
-    text("phase-count", number3(nodes.length) + " \u0444\u0430\u0437 \xB7 " + number3(edges.length) + " \u0441\u0432\u044F\u0437\u0435\u0439");
+    text("phase-count", quantity(nodes.length, "\u0444\u0430\u0437\u0430", "\u0444\u0430\u0437\u044B", "\u0444\u0430\u0437") + " \xB7 " + quantity(edges.length, "\u0441\u0432\u044F\u0437\u044C", "\u0441\u0432\u044F\u0437\u0438", "\u0441\u0432\u044F\u0437\u0435\u0439"));
     if (!nodes.length) {
       target.replaceChildren(el("p", "\u0412 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 phase(). \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043C\u0430\u0440\u043A\u0435\u0440\u044B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0430\u0444.", "empty"));
       list("edges", []);
@@ -236713,10 +236787,26 @@ function startPanel(environment) {
     for (const n of nodes) {
       const p = positions.get(n.id);
       const state = states[n.state] ? n.state : "pending";
-      const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + (selected === n.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": n.label + ": " + (states[state] || state), "data-phase": n.id });
+      const count2 = n.agentCount;
+      const batch = count2 > 1 ? agentCount(count2) : "";
+      const hint = branchHint(n);
+      const title = [n.label, batch, hint].filter(Boolean).join("\n");
+      const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + (selected === n.id ? " selected" : ""), tabindex: 0, role: "button", "aria-label": title + " \xB7 " + states[state], "data-phase": n.id });
       if (n.id === focused)
         restoredFocus = group;
-      group.append(svg("title", {}, n.label), svg("rect", { width: 220, height: 72, rx: 8 }), svg("text", { x: 14, y: 27 }, n.label.length > 28 ? n.label.slice(0, 27) + "\u2026" : n.label), svg("text", { x: 14, y: 50, class: "node-status" }, states[state]));
+      group.append(svg("title", {}, title));
+      for (let layer = Math.min(count2, 3) - 1; layer > 0; layer--) {
+        group.append(svg("rect", { x: layer * 7, y: -layer * 6, width: 220 - layer * 14, height: 72, rx: 8, "aria-hidden": true }));
+      }
+      const limit = hint ? 23 : 28;
+      group.append(svg("rect", { width: 220, height: 72, rx: 8 }), svg("text", { x: 14, y: 27 }, n.label.length > limit ? n.label.slice(0, limit - 1) + "\u2026" : n.label), svg("text", { x: 14, y: 50, class: "node-status" }, states[state]));
+      if (hint) {
+        group.append(svg("path", { d: "M189 22h4q4 0 4-4t4-4h5m-3-3 3 3-3 3m-10 5q4 0 4 4t4 4h5m-3-3 3 3-3 3", stroke: "var(--muted)", "stroke-width": 1.6, fill: "none", "aria-hidden": true }));
+        group.addEventListener("focus", () => text("phase-detail", title));
+        group.addEventListener("blur", () => detail(graph));
+      }
+      if (batch)
+        group.append(svg("text", { x: 206, y: 50, "text-anchor": "end", class: "node-status", "font-weight": 700 }, batch));
       const select = () => {
         selected = n.id;
         for (const g of drawing.querySelectorAll("[data-phase]"))
@@ -237440,7 +237530,7 @@ function startPanel(environment) {
     if (paused)
       return;
     displayed = s;
-    const graph = s.phaseGraph || { nodes: [], edges: [], warnings: [] };
+    const graph = graphFor(s);
     const opened = restoreLinkedView(s, graph);
     wantedCursor = s.monitor?.outputCursor || 0;
     if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
@@ -237576,7 +237666,7 @@ function startPanel(environment) {
     selected = "";
     if (displayed) {
       drawAgents(displayed);
-      drawGraph(displayed.phaseGraph || { nodes: [], edges: [] });
+      drawGraph(graphFor(displayed));
     }
   });
   $("all-agents").addEventListener("click", () => chooseAsk(""));
@@ -242536,7 +242626,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.8.8";
+var version2 = false ? "development" : "0.8.9";
 var workspace = path22.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {

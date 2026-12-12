@@ -29,6 +29,13 @@ function findTsLibDir() {
     }
 }
 const TS_LIB_DIR = findTsLibDir();
+// Marketplace updates can remove the version directory while this server is still running.
+const TS_LIBS = new Map();
+for (const file of ts.sys.readDirectory(TS_LIB_DIR, [".d.ts"], undefined, ["lib.es*.d.ts", "lib.decorators*.d.ts"], 1)) {
+    const text = ts.sys.readFile(file);
+    if (text !== undefined)
+        TS_LIBS.set(path.basename(file), text);
+}
 const WRAP_PREFIX = "async function __wf_main() {\n";
 const WRAP_SUFFIX = "\n}\n";
 /** True when the identifier is a property name or a declared name, not a value read. */
@@ -271,7 +278,7 @@ export function compileWorkflow(scriptPath, source, mode) {
     const wrapped = WRAP_PREFIX + source + WRAP_SUFFIX;
     const libPrefixed = facadeSource(mode);
     const program = makeProgram(scriptPath, wrapped, libPrefixed);
-    for (const d of [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()]) {
+    for (const d of ts.getPreEmitDiagnostics(program)) {
         const td = d;
         let line = 1;
         let col = 1;
@@ -462,18 +469,8 @@ function makeProgram(scriptPath, wrappedSource, facade) {
         getCanonicalFileName: (f) => f,
         useCaseSensitiveFileNames: () => true,
         getNewLine: () => "\n",
-        fileExists: (fileName) => memory.has(fileName) || fs.existsSync(path.join(TS_LIB_DIR, path.basename(fileName))),
-        readFile: (fileName) => {
-            const mem = memory.get(fileName);
-            if (mem !== undefined)
-                return mem;
-            try {
-                return fs.readFileSync(path.join(TS_LIB_DIR, path.basename(fileName)), "utf8");
-            }
-            catch {
-                return undefined;
-            }
-        },
+        fileExists: (fileName) => memory.has(fileName) || TS_LIBS.has(path.basename(fileName)),
+        readFile: (fileName) => memory.get(fileName) ?? TS_LIBS.get(path.basename(fileName)),
         directoryExists: () => true,
         getDirectories: () => [],
         realpath: (p) => p,
