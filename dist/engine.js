@@ -908,56 +908,49 @@ export class WfRun {
                                 }
                                 return this.dispatchAsk(agentName, task, rawReply ? undefined : typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
                             });
-                            let first;
                             let escalated;
-                            let text;
+                            let result;
+                            let tokens;
+                            let cachedTokens;
                             if (reopened) {
                                 this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
                                 const answer = await this.reparkQuestion(reopened);
                                 escalated = { question: reopened.question, evidence: reopened.evidence, answer };
-                                first = { text: answer };
-                                text = answer;
+                                result = answer;
                             }
                             else {
-                                first = await send(prompt);
-                                text = first.text;
-                                if (generation !== this.execGeneration) {
-                                    resolve(text);
-                                    return;
-                                }
-                                sessionId = first.sessionId ?? sessionId;
-                                const esc = parseEscalation(text);
-                                if (esc) {
-                                    this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
-                                    escalated = { ...esc, answer: await this.parkQuestion(key, agentName, esc) };
-                                    text = escalated.answer;
-                                }
-                            }
-                            let result = text;
-                            let tokens = first.tokens;
-                            let cachedTokens = first.cachedTokens;
-                            if (!escalated && contract) {
-                                const decode = (reply) => {
-                                    const value = rawReply ? reply : extractJson(reply);
-                                    const error = value === undefined ? "$: expected valid JSON" : validateResult(value, contract.schema);
-                                    return { value, error };
-                                };
-                                let parsed = decode(text);
-                                if (parsed.error !== undefined) {
+                                let task = prompt;
+                                for (let attempt = 0;; attempt++) {
+                                    const reply = await send(task);
+                                    const { text } = reply;
+                                    if (generation !== this.execGeneration) {
+                                        resolve(text);
+                                        return;
+                                    }
+                                    sessionId = reply.sessionId ?? sessionId;
+                                    if (reply.tokens !== undefined)
+                                        tokens = (tokens ?? 0) + reply.tokens;
+                                    if (reply.cachedTokens !== undefined)
+                                        cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
+                                    const esc = parseEscalation(text);
+                                    if (esc) {
+                                        this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
+                                        escalated = { ...esc, answer: await this.parkQuestion(key, agentName, esc) };
+                                        result = escalated.answer;
+                                        break;
+                                    }
+                                    result = contract && !rawReply ? extractJson(text) : text;
+                                    if (!contract)
+                                        break;
+                                    const error = result === undefined ? "$: expected valid JSON" : validateResult(result, contract.schema);
+                                    if (error === undefined)
+                                        break;
+                                    if (attempt > 0)
+                                        throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(text, 800)}`);
                                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
                                     this.notify();
-                                    const retry = await send(`Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(parsed.error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`);
-                                    text = retry.text;
-                                    sessionId = retry.sessionId ?? sessionId;
-                                    if (retry.tokens !== undefined)
-                                        tokens = (tokens ?? 0) + retry.tokens;
-                                    if (retry.cachedTokens !== undefined)
-                                        cachedTokens = (cachedTokens ?? 0) + retry.cachedTokens;
-                                    parsed = decode(text);
+                                    task = `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                                 }
-                                if (parsed.error !== undefined)
-                                    throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${parsed.error}; last reply: ${truncate(text, 800)}`);
-                                result = parsed.value;
                             }
                             if (generation !== this.execGeneration) {
                                 resolve(result);

@@ -228714,7 +228714,7 @@ function compileWorkflow(scriptPath, source, mode) {
   const wrapped = WRAP_PREFIX + source + WRAP_SUFFIX;
   const libPrefixed = facadeSource(mode);
   const program = makeProgram(scriptPath, wrapped, libPrefixed);
-  for (const d of [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()]) {
+  for (const d of import_typescript3.default.getPreEmitDiagnostics(program)) {
     const td = d;
     let line = 1;
     let col = 1;
@@ -228887,17 +228887,8 @@ function makeProgram(scriptPath, wrappedSource, facade) {
     getCanonicalFileName: (f) => f,
     useCaseSensitiveFileNames: () => true,
     getNewLine: () => "\n",
-    fileExists: (fileName) => memory.has(fileName) || fs.existsSync(path.join(TS_LIB_DIR, path.basename(fileName))),
-    readFile: (fileName) => {
-      const mem = memory.get(fileName);
-      if (mem !== void 0)
-        return mem;
-      try {
-        return fs.readFileSync(path.join(TS_LIB_DIR, path.basename(fileName)), "utf8");
-      } catch {
-        return void 0;
-      }
-    },
+    fileExists: (fileName) => memory.has(fileName) || TS_LIBS.has(path.basename(fileName)),
+    readFile: (fileName) => memory.get(fileName) ?? TS_LIBS.get(path.basename(fileName)),
     directoryExists: () => true,
     getDirectories: () => [],
     realpath: (p) => p
@@ -228915,7 +228906,7 @@ function formatDiagnostics(diags) {
     return "no diagnostics";
   return diags.map((d) => `${d.file}:${d.line}:${d.col} ${d.category === "error" ? "error" : "warning"}: ${d.message}`).join("\n");
 }
-var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, WRAP_PREFIX, WRAP_SUFFIX, LINEAR_WORKFLOW;
+var import_typescript3, FORBIDDEN_GLOBALS, SNIPPET_FORBIDDEN, TS_LIB_DIR, TS_LIBS, WRAP_PREFIX, WRAP_SUFFIX, LINEAR_WORKFLOW;
 var init_compiler = __esm({
   "dist/compiler.js"() {
     "use strict";
@@ -228957,6 +228948,12 @@ var init_compiler = __esm({
       "args"
     ]);
     TS_LIB_DIR = findTsLibDir();
+    TS_LIBS = /* @__PURE__ */ new Map();
+    for (const file of import_typescript3.default.sys.readDirectory(TS_LIB_DIR, [".d.ts"], void 0, ["lib.es*.d.ts", "lib.decorators*.d.ts"], 1)) {
+      const text = import_typescript3.default.sys.readFile(file);
+      if (text !== void 0)
+        TS_LIBS.set(path.basename(file), text);
+    }
     WRAP_PREFIX = "async function __wf_main() {\n";
     WRAP_SUFFIX = "\n}\n";
     LINEAR_WORKFLOW = "Linear workflows are not supported. Use branching, a loop, or parallel work.";
@@ -234989,57 +234986,50 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     }
                     return this.dispatchAsk(agentName, task, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
                   });
-                  let first;
                   let escalated;
-                  let text;
+                  let result;
+                  let tokens;
+                  let cachedTokens;
                   if (reopened) {
                     this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
                     const answer = await this.reparkQuestion(reopened);
                     escalated = { question: reopened.question, evidence: reopened.evidence, answer };
-                    first = { text: answer };
-                    text = answer;
+                    result = answer;
                   } else {
-                    first = await send(prompt);
-                    text = first.text;
-                    if (generation !== this.execGeneration) {
-                      resolve12(text);
-                      return;
-                    }
-                    sessionId = first.sessionId ?? sessionId;
-                    const esc2 = parseEscalation(text);
-                    if (esc2) {
-                      this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
-                      escalated = { ...esc2, answer: await this.parkQuestion(key, agentName, esc2) };
-                      text = escalated.answer;
-                    }
-                  }
-                  let result = text;
-                  let tokens = first.tokens;
-                  let cachedTokens = first.cachedTokens;
-                  if (!escalated && contract) {
-                    const decode3 = (reply) => {
-                      const value = rawReply ? reply : extractJson(reply);
-                      const error2 = value === void 0 ? "$: expected valid JSON" : validateResult(value, contract.schema);
-                      return { value, error: error2 };
-                    };
-                    let parsed = decode3(text);
-                    if (parsed.error !== void 0) {
+                    let task = prompt;
+                    for (let attempt = 0; ; attempt++) {
+                      const reply = await send(task);
+                      const { text } = reply;
+                      if (generation !== this.execGeneration) {
+                        resolve12(text);
+                        return;
+                      }
+                      sessionId = reply.sessionId ?? sessionId;
+                      if (reply.tokens !== void 0)
+                        tokens = (tokens ?? 0) + reply.tokens;
+                      if (reply.cachedTokens !== void 0)
+                        cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
+                      const esc2 = parseEscalation(text);
+                      if (esc2) {
+                        this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: void 0 });
+                        escalated = { ...esc2, answer: await this.parkQuestion(key, agentName, esc2) };
+                        result = escalated.answer;
+                        break;
+                      }
+                      result = contract && !rawReply ? extractJson(text) : text;
+                      if (!contract)
+                        break;
+                      const error2 = result === void 0 ? "$: expected valid JSON" : validateResult(result, contract.schema);
+                      if (error2 === void 0)
+                        break;
+                      if (attempt > 0)
+                        throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(text, 800)}`);
                       this.activity.transition(activityId, "retrying", "retry: invalid typed response");
                       this.notify();
-                      const retry = await send(`Task (again): ${prompt.slice(0, 400)}
+                      task = `Task (again): ${prompt.slice(0, 400)}
 
-Your previous reply failed validation: ${truncate(parsed.error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`);
-                      text = retry.text;
-                      sessionId = retry.sessionId ?? sessionId;
-                      if (retry.tokens !== void 0)
-                        tokens = (tokens ?? 0) + retry.tokens;
-                      if (retry.cachedTokens !== void 0)
-                        cachedTokens = (cachedTokens ?? 0) + retry.cachedTokens;
-                      parsed = decode3(text);
+Your previous reply failed validation: ${truncate(error2, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                     }
-                    if (parsed.error !== void 0)
-                      throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${parsed.error}; last reply: ${truncate(text, 800)}`);
-                    result = parsed.value;
                   }
                   if (generation !== this.execGeneration) {
                     resolve12(result);

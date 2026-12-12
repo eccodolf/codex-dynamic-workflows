@@ -53,6 +53,51 @@ test("MCP rejects an unknown caller root and persists explicit-workspace runs ac
   assert.ok(rpcBody(await next.call("workflow_list_runs")).runs.some((run) => run.id === created.run_id));
 });
 
+test("a running bundle keeps typed arrays after a plugin update removes its libraries", async (t) => {
+  const f = fixture(t);
+  const oldBin = process.env.CODEX_BIN;
+  const bin = setupStub(path.join(f.root, "stub"));
+  if (oldBin === undefined) delete process.env.CODEX_BIN;
+  else process.env.CODEX_BIN = oldBin;
+  const stub = path.join(f.root, "stub", "codex-stub.mjs");
+  fs.writeFileSync(stub, fs.readFileSync(stub, "utf8").replace('{ approved: true, feedback: "looks fine" }', '{ options: ["a"], sources: [] }'));
+  const client = await f.client("0.8.8", { env: { CODEX_BIN: bin } });
+  const created = rpcBody(await client.call("workflow_create", {
+    workspace: f.project,
+    script: `
+interface Research { options: string[]; sources: string[] }
+const read = future(() => agent("reader").ask<Research>("read"));
+const result = await read;
+if (result) report(result);`,
+  }));
+  fs.renameSync(path.join(client.plugin, "dist", "tslib"), path.join(client.plugin, "old-libs"));
+  const args = { run_id: created.run_id };
+  rpcBody(await client.call("workflow_start", args));
+  let snapshot;
+  do {
+    snapshot = rpcBody(await client.call("workflow_wait", { ...args, timeout_ms: 1000 }));
+  } while (snapshot.status === "running");
+  assert.equal(snapshot.status, "completed", JSON.stringify(snapshot.error));
+  assert.deepEqual(snapshot.reports[0].item, { options: ["a"], sources: [] });
+});
+
+test("a bundle without TypeScript libraries rejects the draft before dispatch", async (t) => {
+  const f = fixture(t);
+  const entry = path.join(f.root, "index.mjs");
+  fs.copyFileSync(path.resolve("dist/index.js"), entry);
+  const client = await rpcClient(entry, { cwd: f.root, env: { CODEX_HOME: f.home } });
+  try {
+    const response = rpcBody(await client.call("workflow_create", {
+      workspace: f.project,
+      script: 'interface Research { options: string[] } if (args.read) report(await agent("reader").ask<Research>("read"));',
+    }));
+    assert.equal(response.compiled, false);
+    assert.match(response.diagnostics, /lib\.es2023\.d\.ts|global type 'Array'/);
+  } finally {
+    await client.close();
+  }
+});
+
 test("MCP startup resumes an overdue quota stop only when enabled", async (t) => {
   const f = fixture(t);
   const oldBin = process.env.CODEX_BIN;
