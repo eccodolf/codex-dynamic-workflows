@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { acquireWorkflowOwner, Engine } from "../dist/engine.js";
+import { integrate } from "../dist/integration.js";
 import { Store } from "../dist/store.js";
 import { callTool, TOOLS } from "../dist/tools.js";
 import { assertCleanBase, collectPatch, patchPath, readPatch, savePatch, writerCheckout } from "../dist/worktrees.js";
@@ -425,3 +426,68 @@ test("confirmation rechecks checkout ownership, original verdict and ignored add
   assert.equal(git(workspace, "status", "--porcelain"), "");
   assert.equal(run.snapshot().integration.status, "approved");
 });
+
+test("ignored paths above and below additions block all edits and a late collision cannot report success", async t => {
+  const { run, workspace, apply } = await isolatedRun(t, "nested files", 'return agent("writer").ask("WORKTREE_NESTED");');
+  const { confirmation } = JSON.parse((await apply()).text);
+  const ancestor = path.join(workspace, "dir");
+  const descendant = path.join(workspace, "new file.txt", "notes");
+  fs.appendFileSync(path.join(workspace, ".git", "info", "exclude"), "\ndir\nnew file.txt/\n");
+  fs.mkdirSync(path.dirname(descendant));
+  for (const file of [descendant, ancestor]) {
+    fs.writeFileSync(file, "important");
+    const result = await apply(confirmation);
+    assert.equal(result.isError, true, result.text);
+    assert.match(result.text, /ignored|git apply --check/i);
+    assert.equal(fs.readFileSync(file, "utf8"), "important");
+    assert.equal(fs.readFileSync(path.join(workspace, "release-reply"), "utf8"), "ready");
+    assert.ok(!run.journal.all().some(e => e.k === "apply_started"));
+    fs.unlinkSync(file);
+    if (file === descendant) fs.rmdirSync(path.dirname(descendant));
+  }
+
+  const append = run.journal.append.bind(run.journal);
+  run.journal.append = entry => {
+    append(entry);
+    if (entry.k === "apply_started") fs.writeFileSync(ancestor, "late change");
+  };
+  const failed = await apply(confirmation);
+  assert.equal(failed.isError, true, failed.text);
+  assert.equal(fs.readFileSync(ancestor, "utf8"), "late change");
+  assert.equal(run.snapshot().integration.status, "unknown");
+});
+
+test("gitlink additions cannot reach the verifier", async t => {
+  const { workspace, ctx, baseHead } = repo(t);
+  const run = ctx.engine.createRun({ ...isolation, name: "nested", script: workflowFixture("return 1;") });
+  const writer = writerCheckout(run.dir, workspace, "writer", baseHead);
+  git(writer, "clone", "-q", "--local", workspace, "nested");
+  const patch = collectPatch(run.dir, writer, "writer", baseHead, ["."]);
+  assert.match(readPatch(run.dir, patch).toString(), /new file mode 160000/);
+  run.meta.patches = [patch];
+  let reviews = 0;
+  await assert.rejects(integrate(run, async () => { reviews++; }), /gitlink|submodule/i);
+  assert.equal(reviews, 0);
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+});
+
+for (const change of ["index during review", "script before review", "script during review"]) {
+  test("verification fails closed after changing the " + change, async t => {
+    const { workspace, ctx, root } = repo(t);
+    const before = change.includes("before");
+    const run = ctx.engine.createRun({
+      ...isolation, name: "SLOW check",
+      script: workflowFixture('return agent("writer").ask("' + (before ? "SLOW " : "") + 'WORKTREE_CHANGE");'),
+    });
+    const execution = run.startExecution();
+    const { cwd } = await waitFor(() => readStubCalls(root)[before ? 0 : 1], { timeoutMs: 20000 });
+    if (change.startsWith("index")) git(cwd, "restore", "--staged", "--", ".");
+    else fs.writeFileSync(run.meta.scriptPath, "return 42;");
+    await execution;
+    assert.equal(run.meta.status, "errored", JSON.stringify(run.snapshot().integration));
+    assert.match(run.error.message, /script|index|integration/i);
+    assert.equal(run.snapshot().integration, undefined);
+    assert.equal(readStubCalls(root).length, before ? 1 : 2);
+    assert.equal(git(workspace, "status", "--porcelain"), "");
+  });
+}

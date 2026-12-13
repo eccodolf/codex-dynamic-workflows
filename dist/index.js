@@ -156896,11 +156896,11 @@ ${lanes.join("\n")}
         const emitKind = isNumber(optionsOrEmitKind) ? optionsOrEmitKind : getBuilderFileEmit(optionsOrEmitKind);
         if (oldEmitKind === emitKind) return 0;
         if (!oldEmitKind || !emitKind) return emitKind;
-        const diff = oldEmitKind ^ emitKind;
+        const diff2 = oldEmitKind ^ emitKind;
         let result = 0;
-        if (diff & 7) result = emitKind & 7;
-        if (diff & 8) result = result | emitKind & 8;
-        if (diff & 48) result = result | emitKind & 48;
+        if (diff2 & 7) result = emitKind & 7;
+        if (diff2 & 8) result = result | emitKind & 8;
+        if (diff2 & 48) result = result | emitKind & 48;
         return result;
       }
       function hasSameKeys(map1, map2) {
@@ -204696,8 +204696,8 @@ ${content}
           let diffOfCurrentComparer = 0;
           for (const listToSort of originalGroups) {
             if (listToSort.length <= 1) continue;
-            const diff = measureSortedness(listToSort, curComparer);
-            diffOfCurrentComparer += diff;
+            const diff2 = measureSortedness(listToSort, curComparer);
+            diffOfCurrentComparer += diff2;
           }
           if (diffOfCurrentComparer < bestDiff) {
             bestDiff = diffOfCurrentComparer;
@@ -233823,8 +233823,8 @@ function grepMatches(cwd, pattern, glob, maxResults = 100) {
 function gitChangedFiles(cwd, base) {
   const out = [];
   if (base) {
-    const diff = git(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", `${commitRef(cwd, base)}...HEAD`, "--"]);
-    out.push(...diff.split("\0"));
+    const diff2 = git(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", `${commitRef(cwd, base)}...HEAD`, "--"]);
+    out.push(...diff2.split("\0"));
   }
   out.push(...gitStatus(cwd).map((entry) => entry.path));
   const cleaned = [...new Set(out.map((p) => p.split(path5.sep).join("/")).filter((p) => p.length > 0))];
@@ -234508,28 +234508,34 @@ function savePatch(dir, patch, data) {
     writeFileAtomic(file, data);
   readPatch(dir, patch);
 }
-function collectPatch(dir, cwd, agent, baseHead, writes) {
+function stagedDiff(cwd, baseHead, index) {
+  return git2(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+}
+function worktreeDiff(dir, cwd, baseHead) {
   const index = path8.join(dir, randomUUID() + ".index");
   const source = git2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs7.copyFileSync(source, index, fs7.constants.COPYFILE_EXCL);
   try {
     git2(cwd, ["add", "-A", "--", "."], index);
-    const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
-    const data = git2(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+    const data = stagedDiff(cwd, baseHead, index);
     const names = git2(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);
     const files = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(names).split("\0").filter(Boolean);
-    const fold2 = (s) => process.platform === "win32" ? s.toLowerCase() : s;
-    const scopes = writes.map(fold2);
-    const violations = files.filter((file) => {
-      const name = fold2(file);
-      return !scopes.some((scope) => scope === "." || scope === name || name.startsWith(scope + "/"));
-    });
-    const patch = { agent, baseHead, digest: createHash3("sha256").update(data).digest("hex"), files, violations, writes };
-    savePatch(dir, patch, data);
-    return patch;
+    return { data, files };
   } finally {
     fs7.unlinkSync(index);
   }
+}
+function collectPatch(dir, cwd, agent, baseHead, writes) {
+  const { data, files } = worktreeDiff(dir, cwd, baseHead);
+  const fold2 = (s) => process.platform === "win32" ? s.toLowerCase() : s;
+  const scopes = writes.map(fold2);
+  const violations = files.filter((file) => {
+    const name = fold2(file);
+    return !scopes.some((scope) => scope === "." || scope === name || name.startsWith(scope + "/"));
+  });
+  const patch = { agent, baseHead, digest: createHash3("sha256").update(data).digest("hex"), files, violations, writes };
+  savePatch(dir, patch, data);
+  return patch;
 }
 function writerPath(dir, agent) {
   return path8.join(dir, "worktrees", shortHash(agent, 16));
@@ -234560,10 +234566,12 @@ function writerCheckout(dir, workspace2, agent, baseHead, previous) {
   }
   return cwd;
 }
+var diff;
 var init_worktrees = __esm({
   "dist/worktrees.js"() {
     "use strict";
     init_util2();
+    diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none"];
   }
 });
 
@@ -235249,6 +235257,7 @@ var init_maintenance = __esm({
 
 // dist/integration.js
 import { randomUUID as randomUUID2 } from "node:crypto";
+import { readFileSync as readFileSync7 } from "node:fs";
 function verdict(result) {
   if (typeof result === "string") {
     try {
@@ -235275,23 +235284,35 @@ async function integrate(run, verify) {
   assertCleanBase(workspace2, baseHead);
   const agent = randomUUID2();
   const cwd = writerCheckout(dir, workspace2, agent, baseHead);
-  const applied = /* @__PURE__ */ new Set();
+  const applied = [];
   for (const patch of patches) {
     const data = readPatch(dir, patch);
     if (!data.length)
       continue;
     try {
       git2(cwd, ["apply", "--index", "--binary", "--whitespace=nowarn", "-"], void 0, data);
-    } catch {
-      const files2 = patch.files.filter((name) => applied.has(name));
-      return { status: "conflict", files: files2.length ? files2 : patch.files };
+    } catch (error2) {
+      const files2 = patch.files.filter((name) => applied.some((previous) => pathsOverlap(previous, name)));
+      if (error2.status !== 1 || !files2.length) {
+        throw new Error("Git could not combine the writer patches. Inspect the retained worktrees.");
+      }
+      return { status: "conflict", files: files2 };
     }
     for (const file of patch.files)
-      applied.add(file);
+      applied.push(file);
+  }
+  const raw = git2(cwd, ["diff", "--cached", "--raw", "--no-renames", "--ignore-submodules=none", "-z", baseHead, "--"]);
+  if (raw.toString().split("\0").some((record6, i) => i % 2 === 0 && /^:(?:160000 |[0-7]{6} 160000 )/.test(record6))) {
+    throw new Error("Submodule changes cannot be applied as a working tree patch. Inspect the retained worktrees.");
   }
   const combined = () => {
     assertWriter(cwd, baseHead);
-    return collectPatch(dir, cwd, agent, baseHead, ["."]);
+    const patch = collectPatch(dir, cwd, agent, baseHead, ["."]);
+    if (!stagedDiff(cwd, baseHead).equals(readPatch(dir, patch)))
+      throw new Error("Integration index differs from the working tree.");
+    if (sha256(readFileSync7(run.meta.scriptPath, "utf8")) !== run.meta.scriptDigest)
+      throw new Error("Workflow script changed before approval.");
+    return patch;
   };
   const { digest: digest2, files } = combined();
   if (!files.length)
@@ -235348,6 +235369,13 @@ function approvedPatch(run) {
   } catch {
     throw new Error("git apply --check failed. The checkout has not been changed.");
   }
+  const ignored = git2(workspace2, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"]);
+  for (const entry of ignored.toString().split("\0")) {
+    const name = entry.replace(/\/$/, "");
+    if (name && files.some((file) => pathsOverlap(file, name))) {
+      throw new Error("An ignored file overlaps the approved paths. The checkout has not been changed.");
+    }
+  }
   return { data, preview: { run_id: run.id, workspace: workspace2, baseHead, digest: digest2, files, summary, feedback } };
 }
 function applyCheckedPatch(run, digest2, data) {
@@ -235355,7 +235383,8 @@ function applyCheckedPatch(run, digest2, data) {
   let outcome = "unknown";
   try {
     git2(run.meta.workspace, ["apply", "--binary", "--whitespace=nowarn", "-"], void 0, data);
-    outcome = "applied";
+    if (worktreeDiff(run.dir, run.meta.workspace, run.meta.baseHead).data.equals(data))
+      outcome = "applied";
   } catch {
   }
   try {
@@ -235375,8 +235404,9 @@ var init_integration = __esm({
     init_journal();
     init_util2();
     init_worktrees();
+    init_write_queue();
     UNKNOWN_APPLY = "Patch application outcome is unknown. Check the checkout diff and new files against the saved patch before taking any further action. Do not retry.";
-    binding = ({ id: id2, meta: { workspace: workspace2, baseHead, patches } }) => sha256(JSON.stringify([id2, workspace2, baseHead, patches]));
+    binding = ({ id: id2, meta: { workspace: workspace2, baseHead, scriptDigest, patches } }) => sha256(JSON.stringify([id2, workspace2, baseHead, scriptDigest, patches]));
   }
 });
 

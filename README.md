@@ -595,8 +595,10 @@ a fresh draft against the current clean HEAD.
 
 At completion the engine combines the patches in dispatch order in another
 detached worktree. A scope violation blocks the set. A conflict lists affected
-files and preserves the original patches. For nonempty compatible changes, an
-independent read-only Codex turn reviews the combined tree. This extra turn
+files and preserves the original patches. Changes to submodule references
+are unsupported. For nonempty compatible changes, an independent read-only
+Codex turn reviews the combined tree. The staged diff, working tree and
+workflow script must stay unchanged throughout review. This extra turn
 counts toward the run's token budget. Check `workflow_status.integration` for
 the verdict and files. Both dashboards show the outcome and cannot apply edits.
 If the host does not identify the caller project, include its absolute
@@ -610,8 +612,10 @@ If the host does not identify the caller project, include its absolute
    confirmation applies only to those reviewed changes. Draft and start
    approvals do not authorize this step.
 3. The engine rechecks the verdict, original and combined patch bytes, clean
-   checkout, base commit and `git apply --check` under lock. A successful apply
-   leaves unstaged changes without a commit or push. If the journal reports
+   checkout, base commit and `git apply --check` under lock. Ignored files
+   blocking a target path also prevent application. The engine compares the
+   resulting diff with the approved bytes before reporting success. Changes
+   stay unstaged without a commit or push. If the journal reports
    `unknown`, compare the working tree, including new files, with the saved
    patch. Do not retry. The run blocks another application even after restart.
 

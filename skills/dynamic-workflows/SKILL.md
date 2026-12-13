@@ -121,7 +121,8 @@ Rules the compiler enforces:
   Inspect `workflow_status.patches` for local paths, digests and violations.
   Keep patches private and preserve any failed writer's checkout for review.
 - Check `workflow_status.integration` before proposing application. Report
-  blocked paths, conflicts or rejection to the owner. For an approved result,
+  blocked paths, conflicts or rejection to the owner. Submodule changes are
+  unsupported. Preserve ignored files obstructing target paths. For an approved result,
   call `workflow_apply({ run_id })` and show the project, base, files, summary,
   digest and feedback. Only after separate owner approval repeat the call
   with that preview's `confirmation` in the same session. When the caller

@@ -82,29 +82,39 @@ export function savePatch(dir: string, patch: WriterPatch, data: Buffer): void {
   readPatch(dir, patch);
 }
 
-export function collectPatch(dir: string, cwd: string, agent: string, baseHead: string, writes: string[]): WriterPatch {
+const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none"];
+
+export function stagedDiff(cwd: string, baseHead: string, index?: string): Buffer {
+  return git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+}
+
+export function worktreeDiff(dir: string, cwd: string, baseHead: string) {
   // Stage a copy of the author's index so new files are included without disturbing staged changes.
   const index = path.join(dir, randomUUID() + ".index");
   const source = git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs.copyFileSync(source, index, fs.constants.COPYFILE_EXCL);
   try {
     git(cwd, ["add", "-A", "--", "."], index);
-    const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
-    const data = git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+    const data = stagedDiff(cwd, baseHead, index);
     const names = git(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);
     const files = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(names).split("\0").filter(Boolean);
-    const fold = (s: string) => process.platform === "win32" ? s.toLowerCase() : s;
-    const scopes = writes.map(fold);
-    const violations = files.filter(file => {
-      const name = fold(file);
-      return !scopes.some(scope => scope === "." || scope === name || name.startsWith(scope + "/"));
-    });
-    const patch = { agent, baseHead, digest: createHash("sha256").update(data).digest("hex"), files, violations, writes };
-    savePatch(dir, patch, data);
-    return patch;
+    return { data, files };
   } finally {
     fs.unlinkSync(index);
   }
+}
+
+export function collectPatch(dir: string, cwd: string, agent: string, baseHead: string, writes: string[]): WriterPatch {
+  const { data, files } = worktreeDiff(dir, cwd, baseHead);
+  const fold = (s: string) => process.platform === "win32" ? s.toLowerCase() : s;
+  const scopes = writes.map(fold);
+  const violations = files.filter(file => {
+    const name = fold(file);
+    return !scopes.some(scope => scope === "." || scope === name || name.startsWith(scope + "/"));
+  });
+  const patch = { agent, baseHead, digest: createHash("sha256").update(data).digest("hex"), files, violations, writes };
+  savePatch(dir, patch, data);
+  return patch;
 }
 
 export function writerPath(dir: string, agent: string): string {
