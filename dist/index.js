@@ -237187,18 +237187,17 @@ function mountWorkflowUI(document, window) {
     const rounds = [...passes.values()];
     const latest = rounds.findLast((r) => r.visits[0].visitId);
     const planned = data.edges.filter((e) => byId.has(e.from) && byId.has(e.to));
-    const transitions = [];
+    const transitions = [], roots = /* @__PURE__ */ new Map();
     for (const v of byVisit.values()) {
       const from = byVisit.get(v.previousVisitId);
+      const a = passOf.get(v.previousVisitId), b = passOf.get(v.visitId);
+      roots.set(v.visitId, a === b && roots.get(v.previousVisitId) || v.visitId);
       if (!from)
         continue;
-      const a = passOf.get(from.visitId), b = passOf.get(v.visitId);
       const repeat2 = a && b && a.path.some((step, i) => step.loop === b.path[i]?.loop && step.iteration < b.path[i].iteration);
-      if (repeat2) {
-        a.next = b;
+      if (repeat2)
         a.turn = from.name;
-      }
-      transitions.push({ from: from.name, to: v.name, kind: repeat2 ? "loop" : "visit", a, b });
+      transitions.push({ from: from.name, to: v.name, kind: repeat2 ? "loop" : "visit", a, b, root: roots.get(from.visitId) });
     }
     const passName = (r) => (loops.size > 1 ? "\u0426\u0438\u043A\u043B " + loops.get(r.loop) + " \xB7 " : "") + "\u041F\u043E\u043F\u044B\u0442\u043A\u0430 " + r.index;
     const legacy = visits.some((v) => !v.visitId);
@@ -237231,10 +237230,14 @@ function mountWorkflowUI(document, window) {
       scope = round ? new Set(round.visits.map((v) => v.visitId).filter(Boolean)) : void 0;
       if (selection.visitId && (selection.phaseId || !round))
         scope = /* @__PURE__ */ new Set([selection.visitId]);
-      const active = round && new Set(round.visits.map((v) => v.name));
-      const turn = round?.turn;
+      const focus = byVisit.get(selection.visitId);
+      const root2 = selection.visitId && (selection.phaseId || selection.askId || !round) ? roots.get(selection.visitId) ?? selection.visitId : void 0;
+      const route = (round?.visits || (focus ? [focus] : [])).filter((v) => !root2 || roots.get(v.visitId) === root2);
+      const active = round && new Set(route.map((v) => v.name));
       const observed = actual ?? !!byVisit.size;
-      const recorded = transitions.filter((e) => !round || e.a === round && (e.b === round || e.kind === "loop"));
+      const recorded = transitions.filter((e) => (!root2 || e.root === root2) && (!round || e.a === round && (e.b === round || e.kind === "loop")));
+      const repeat2 = round && recorded.find((e) => e.kind === "loop");
+      const turn = repeat2?.from;
       const edges = observed ? [...new Map(recorded.map((e) => [JSON.stringify([e.from, e.to, e.kind]), e])).values()] : planned;
       plan.setAttribute("aria-pressed", String(!observed));
       fact.setAttribute("aria-pressed", String(observed));
@@ -237248,6 +237251,7 @@ function mountWorkflowUI(document, window) {
       const tab = (label, key, end, last2) => {
         const button = el("button", label);
         button.type = "button";
+        button.dataset.pass = key;
         button.setAttribute("aria-pressed", String(key === (round?.key ?? "all")));
         button.addEventListener("click", () => selectPass(key));
         if (end)
@@ -237256,12 +237260,15 @@ function mountWorkflowUI(document, window) {
       };
       tabs.hidden = !rounds.length;
       const scroll = tabs.scrollLeft;
-      const focusedTab = tabs.contains(document.activeElement);
-      tabs.replaceChildren(tab("\u0412\u0441\u0435 \u0444\u0430\u0437\u044B", "all"), ...rounds.map((r) => tab(passName(r), r.key, byId.get(r.turn ?? r.visits.at(-1).name).label.slice(0, 22) + (r.next ? " \u21A9" : ""), !r.next)));
+      const focusedTab = tabs.contains(document.activeElement) && document.activeElement.dataset.pass;
+      tabs.replaceChildren(tab("\u0412\u0441\u0435 \u0444\u0430\u0437\u044B", "all"), ...rounds.map((r) => {
+        const returning = r === round ? turn : r.turn;
+        const last2 = r === round ? route.at(-1) : r.visits.at(-1);
+        return tab(passName(r), r.key, byId.get(returning ?? last2.name).label.slice(0, 22) + (returning ? " \u21A9" : ""), !returning);
+      }));
       tabs.scrollLeft = chosen ? scroll : tabs.scrollWidth;
       if (focusedTab)
-        tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-      const focus = byVisit.get(selection.visitId);
+        Array.from(tabs.children).find((button) => button.dataset.pass === focusedTab)?.focus({ preventScroll: true });
       const choices = $("visit-choices");
       const siblings = (round?.visits ?? visits).filter((v) => v.visitId && v.name === selection.phaseId);
       const focusedVisit = choices.contains(document.activeElement) && document.activeElement.dataset.visit;
@@ -237280,7 +237287,7 @@ function mountWorkflowUI(document, window) {
       if (next.parentElement.hidden)
         $("route").replaceChildren();
       if (round || focus) {
-        const path24 = (round?.visits || [focus]).map((v, i, items) => {
+        const path24 = route.map((v, i, items) => {
           const branch = v.branchId?.replace(/^(if|switch)-\d+-/, "");
           const parent = byVisit.get(v.parentVisitId);
           const label = [
@@ -237291,8 +237298,8 @@ function mountWorkflowUI(document, window) {
           return (i === 0 ? "" : v.previousVisitId && items[i - 1].visitId === v.previousVisitId ? " \u2192 " : " \xB7 ") + label;
         });
         $("route").replaceChildren(el("strong", round ? passName(round) + (turn ? " \xB7 \u043F\u043E\u0432\u0442\u043E\u0440 \u043F\u043E\u0441\u043B\u0435 \xAB" + byId.get(turn).label + "\xBB" : "") : "\u0412\u044B\u0437\u043E\u0432 \u0444\u0430\u0437\u044B"), el("span", path24.join("")));
-        next.textContent = round?.next ? "\u041A \u043F\u043E\u043F\u044B\u0442\u043A\u0435 " + round.next.index + " \u2192" : "\u0412\u0441\u0435 \u0444\u0430\u0437\u044B";
-        next.onclick = () => selectPass(round?.next?.key ?? "all");
+        next.textContent = repeat2 ? "\u041A \u043F\u043E\u043F\u044B\u0442\u043A\u0435 " + repeat2.b.index + " \u2192" : "\u0412\u0441\u0435 \u0444\u0430\u0437\u044B";
+        next.onclick = () => selectPass(repeat2?.b.key ?? "all");
       }
       width = target.clientWidth;
       if (!nodes.length) {
@@ -237301,7 +237308,8 @@ function mountWorkflowUI(document, window) {
       }
       const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
       const rank = new Map(nodes.map((n) => [n.id, 0])), degree = new Map(rank);
-      const forward = edges.filter((e) => e.kind !== "loop" && e.from !== e.to);
+      const layout = planned.some((e) => e.kind !== "loop") ? planned : edges;
+      const forward = layout.filter((e) => e.kind !== "loop" && e.from !== e.to);
       for (const e of forward)
         degree.set(e.to, degree.get(e.to) + 1);
       const queue = nodes.filter((n) => !degree.get(n.id)).map((n) => n.id);
@@ -237328,7 +237336,8 @@ function mountWorkflowUI(document, window) {
       const lanes = Math.max(...rows.values());
       const vertical = narrow && levels > 1;
       const w = vertical ? Math.max(150, Math.min(200, width - 98)) : Math.max(158, Math.min(210, Math.floor((width || 960) / levels) - 66));
-      const h = 74, dx = w + (vertical ? 28 : 64), dy = vertical ? 119 : 108;
+      const gap = Math.floor(((width || 960) - 72 - levels * w) / Math.max(1, levels - 1));
+      const h = 74, dx = w + (vertical ? 28 : Math.max(34, Math.min(64, gap))), dy = vertical ? 119 : 108;
       const count2 = /* @__PURE__ */ new Map();
       for (const n of nodes) {
         const level = rank.get(n.id), i = count2.get(level) || 0;
@@ -237389,9 +237398,9 @@ function mountWorkflowUI(document, window) {
         const p = pos.get(n.id);
         const count3 = scope ? new Set((options.calls || []).filter((a) => a.phaseId === n.id && scope.has(a.visitId)).map((a) => a.name)).size : n.agentCount || 0;
         const outside = active && !active.has(n.id);
-        const skipped = outside && !options.truncated && !legacy && (turn || round.visits.some((v) => v.exitReason)) && rounds.some((r) => r.loop === round.loop && r.visits.some((v) => v.name === n.id));
-        const state = outside ? "pending" : round?.next ? "settled" : n.state;
-        const tone = n.id === turn ? " returning" : round && n.id === round.visits[0].name ? " entry" : "";
+        const skipped = outside && !options.truncated && !legacy && !round.visits.some((v) => v.name === n.id) && (turn || route.some((v) => v.exitReason)) && rounds.some((r) => r.loop === round.loop && r.visits.some((v) => v.name === n.id));
+        const state = outside ? "pending" : repeat2 ? "settled" : n.state;
+        const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
         const status2 = skipped ? "\u041F\u0440\u043E\u043F\u0443\u0441\u043A" : outside ? options.truncated ? "\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445" : "\u0412\u043D\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438" : n.id === turn ? "\u041F\u043E\u0432\u0442\u043E\u0440" : active && state === "settled" ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : states[state] || states.pending;
         const hint = n.hint, batch2 = count3 > 1 ? options.agentCount(count3) : "";
         const title = [n.label, batch2, hint].filter(Boolean).join("\n");
@@ -237977,8 +237986,12 @@ function startPanel(environment, mount) {
     });
     if (!buttons.length)
       target.replaceChildren(el("p", agents.length ? "\u041D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u043C \u0444\u0438\u043B\u044C\u0442\u0440\u0430\u043C." : "\u0410\u0433\u0435\u043D\u0442\u0441\u043A\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0424\u0430\u0437\u044B \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432\u0438\u0434\u043D\u044B \u043D\u0438\u0436\u0435.", "empty"));
-    else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button))
+    else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button)) {
+      const focused = target.contains(document.activeElement) && document.activeElement.dataset.ask;
       target.replaceChildren(...buttons);
+      if (focused)
+        buttons.find((button) => button.dataset.ask === focused)?.focus({ preventScroll: true });
+    }
     drawAgentDetail();
   }
   function resetOutput() {
@@ -237997,8 +238010,8 @@ function startPanel(environment, mount) {
   function drawOutput() {
     const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
     const { attempt } = ui.selection;
-    const included = !ui.matches() && new Set((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => a.id));
-    const scoped = outputRecords.filter((event) => (!included || included.has(event.askId)) && (attempt === void 0 || attempt === event.attempt));
+    const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
+    const scoped = outputRecords.filter((event) => (!included || included.has(event.askId) && included.get(event.askId) === event.visitId) && (attempt === void 0 || attempt === event.attempt));
     const matching = scoped.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
     const shown = matching.slice(-1e3), target = $("output"), scroll = target.scrollTop;
     const value = shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";

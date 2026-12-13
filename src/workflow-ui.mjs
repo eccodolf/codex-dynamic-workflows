@@ -254,15 +254,17 @@ export function mountWorkflowUI(document, window) {
     const rounds = [...passes.values()];
     const latest = rounds.findLast(r => r.visits[0].visitId);
     const planned = data.edges.filter(e => byId.has(e.from) && byId.has(e.to));
-    const transitions = [];
+    const transitions = [], roots = new Map();
     for (const v of byVisit.values()) {
       const from = byVisit.get(v.previousVisitId);
+      const a = passOf.get(v.previousVisitId), b = passOf.get(v.visitId);
+      // Parallel activations can share the entire loop path. Only predecessors join their markers.
+      roots.set(v.visitId, (a === b && roots.get(v.previousVisitId)) || v.visitId);
       if (!from) continue;
-      const a = passOf.get(from.visitId), b = passOf.get(v.visitId);
       const repeat = a && b && a.path.some((step, i) =>
         step.loop === b.path[i]?.loop && step.iteration < b.path[i].iteration);
-      if (repeat) { a.next = b; a.turn = from.name; }
-      transitions.push({ from:from.name, to:v.name, kind:repeat ? "loop" : "visit", a, b });
+      if (repeat) a.turn = from.name;
+      transitions.push({ from:from.name, to:v.name, kind:repeat ? "loop" : "visit", a, b, root:roots.get(from.visitId) });
     }
     const passName = r => (loops.size > 1 ? "Цикл " + loops.get(r.loop) + " · " : "") + "Попытка " + r.index;
     const legacy = visits.some(v => !v.visitId);
@@ -285,10 +287,16 @@ export function mountWorkflowUI(document, window) {
       // An empty set keeps unlinked legacy calls out of an explicitly selected pass.
       scope = round ? new Set(round.visits.map(v => v.visitId).filter(Boolean)) : undefined;
       if (selection.visitId && (selection.phaseId || !round)) scope = new Set([selection.visitId]);
-      const active = round && new Set(round.visits.map(v => v.name));
-      const turn = round?.turn;
+      const focus = byVisit.get(selection.visitId);
+      const root = selection.visitId && (selection.phaseId || selection.askId || !round)
+        ? roots.get(selection.visitId) ?? selection.visitId : undefined;
+      const route = (round?.visits || (focus ? [focus] : [])).filter(v => !root || roots.get(v.visitId) === root);
+      const active = round && new Set(route.map(v => v.name));
       const observed = actual ?? !!byVisit.size;
-      const recorded = transitions.filter(e => !round || (e.a === round && (e.b === round || e.kind === "loop")));
+      const recorded = transitions.filter(e => (!root || e.root === root) &&
+        (!round || (e.a === round && (e.b === round || e.kind === "loop"))));
+      const repeat = round && recorded.find(e => e.kind === "loop");
+      const turn = repeat?.from;
       const edges = observed ? [...new Map(recorded.map(e => [JSON.stringify([e.from,e.to,e.kind]),e])).values()] : planned;
       plan.setAttribute("aria-pressed", String(!observed));
       fact.setAttribute("aria-pressed", String(observed));
@@ -302,6 +310,7 @@ export function mountWorkflowUI(document, window) {
       const tab = (label, key, end, last) => {
         const button = el("button", label);
         button.type = "button";
+        button.dataset.pass = key;
         button.setAttribute("aria-pressed", String(key === (round?.key ?? "all")));
         button.addEventListener("click", () => selectPass(key));
         if (end) button.append(el("span", end, last ? "last" : ""));
@@ -309,12 +318,14 @@ export function mountWorkflowUI(document, window) {
       };
       tabs.hidden = !rounds.length;
       const scroll = tabs.scrollLeft;
-      const focusedTab = tabs.contains(document.activeElement);
-      tabs.replaceChildren(tab("Все фазы", "all"), ...rounds.map(r =>
-        tab(passName(r), r.key, byId.get(r.turn ?? r.visits.at(-1).name).label.slice(0, 22) + (r.next ? " ↩" : ""), !r.next)));
+      const focusedTab = tabs.contains(document.activeElement) && document.activeElement.dataset.pass;
+      tabs.replaceChildren(tab("Все фазы", "all"), ...rounds.map(r => {
+        const returning = r === round ? turn : r.turn;
+        const last = r === round ? route.at(-1) : r.visits.at(-1);
+        return tab(passName(r), r.key, byId.get(returning ?? last.name).label.slice(0, 22) + (returning ? " ↩" : ""), !returning);
+      }));
       tabs.scrollLeft = chosen ? scroll : tabs.scrollWidth;
-      if (focusedTab) tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-      const focus = byVisit.get(selection.visitId);
+      if (focusedTab) Array.from(tabs.children).find(button => button.dataset.pass === focusedTab)?.focus({ preventScroll:true });
       const choices = $("visit-choices");
       const siblings = (round?.visits ?? visits).filter(v => v.visitId && v.name === selection.phaseId);
       const focusedVisit = choices.contains(document.activeElement) && document.activeElement.dataset.visit;
@@ -331,7 +342,7 @@ export function mountWorkflowUI(document, window) {
       next.parentElement.hidden = !round && !focus;
       if (next.parentElement.hidden) $("route").replaceChildren();
       if (round || focus) {
-        const path = (round?.visits || [focus]).map((v, i, items) => {
+        const path = route.map((v, i, items) => {
           const branch = v.branchId?.replace(/^(if|switch)-\d+-/, "");
           const parent = byVisit.get(v.parentVisitId);
           const label = [(parent ? byId.get(parent.name).label + " › " : "") + byId.get(v.name).label, branch && "ветвь " + branch,
@@ -340,8 +351,8 @@ export function mountWorkflowUI(document, window) {
         });
         $("route").replaceChildren(el("strong", round ? passName(round) + (turn ? " · повтор после «" + byId.get(turn).label + "»" : "") : "Вызов фазы"),
           el("span", path.join("")));
-        next.textContent = round?.next ? "К попытке " + round.next.index + " →" : "Все фазы";
-        next.onclick = () => selectPass(round?.next?.key ?? "all");
+        next.textContent = repeat ? "К попытке " + repeat.b.index + " →" : "Все фазы";
+        next.onclick = () => selectPass(repeat?.b.key ?? "all");
       }
       width = target.clientWidth;
       if (!nodes.length) {
@@ -350,7 +361,9 @@ export function mountWorkflowUI(document, window) {
       }
       const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
       const rank = new Map(nodes.map(n => [n.id, 0])), degree = new Map(rank);
-      const forward = edges.filter(e => e.kind !== "loop" && e.from !== e.to);
+      // Keep the plan's lanes even when a pass shows only part of its path.
+      const layout = planned.some(e => e.kind !== "loop") ? planned : edges;
+      const forward = layout.filter(e => e.kind !== "loop" && e.from !== e.to);
       for (const e of forward) degree.set(e.to, degree.get(e.to) + 1);
       const queue = nodes.filter(n => !degree.get(n.id)).map(n => n.id);
       for (let i = 0; i < queue.length; i++) for (const e of forward.filter(e => e.from === queue[i])) {
@@ -373,7 +386,8 @@ export function mountWorkflowUI(document, window) {
       const lanes = Math.max(...rows.values());
       const vertical = narrow && levels > 1;
       const w = vertical ? Math.max(150, Math.min(200, width - 98)) : Math.max(158, Math.min(210, Math.floor((width || 960) / levels) - 66));
-      const h = 74, dx = w + (vertical ? 28 : 64), dy = vertical ? 119 : 108;
+      const gap = Math.floor(((width || 960) - 72 - levels*w) / Math.max(1, levels-1));
+      const h = 74, dx = w + (vertical ? 28 : Math.max(34, Math.min(64, gap))), dy = vertical ? 119 : 108;
       const count = new Map();
       for (const n of nodes) {
         const level = rank.get(n.id), i = count.get(level) || 0;
@@ -427,10 +441,10 @@ export function mountWorkflowUI(document, window) {
         const p = pos.get(n.id);
         const count = scope ? new Set((options.calls || []).filter(a => a.phaseId === n.id && scope.has(a.visitId)).map(a => a.name)).size : n.agentCount || 0;
         const outside = active && !active.has(n.id);
-        const skipped = outside && !options.truncated && !legacy && (turn || round.visits.some(v => v.exitReason)) &&
+        const skipped = outside && !options.truncated && !legacy && !round.visits.some(v => v.name === n.id) && (turn || route.some(v => v.exitReason)) &&
           rounds.some(r => r.loop === round.loop && r.visits.some(v => v.name === n.id));
-        const state = outside ? "pending" : round?.next ? "settled" : n.state;
-        const tone = n.id === turn ? " returning" : round && n.id === round.visits[0].name ? " entry" : "";
+        const state = outside ? "pending" : repeat ? "settled" : n.state;
+        const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
         const status = skipped ? "Пропуск" : outside ? (options.truncated ? "Нет данных" : "Вне попытки") : n.id === turn ? "Повтор" :
           active && state === "settled" ? "Пройдено" : states[state] || states.pending;
         const hint = n.hint, batch = count > 1 ? options.agentCount(count) : "";

@@ -367,8 +367,12 @@ export function startPanel(environment, mount) {
         });
         if (!buttons.length)
             target.replaceChildren(el('p', agents.length ? 'Нет запросов по выбранным фильтрам.' : 'Агентских запросов пока нет. Фазы и команды видны ниже.', 'empty'));
-        else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button))
+        else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button)) {
+            const focused = target.contains(document.activeElement) && document.activeElement.dataset.ask;
             target.replaceChildren(...buttons);
+            if (focused)
+                buttons.find(button => button.dataset.ask === focused)?.focus({ preventScroll: true });
+        }
         drawAgentDetail();
     }
     function resetOutput() {
@@ -387,8 +391,9 @@ export function startPanel(environment, mount) {
     function drawOutput() {
         const needle = $('output-search').value.toLocaleLowerCase('ru-RU'), kind = $('output-kind').value;
         const { attempt } = ui.selection;
-        const included = !ui.matches() && new Set((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase, a.visitId)).map(a => a.id));
-        const scoped = outputRecords.filter(event => (!included || included.has(event.askId)) && (attempt === undefined || attempt === event.attempt));
+        const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase, a.visitId)).map(a => [a.id, a.visitId]));
+        const scoped = outputRecords.filter(event => (!included || (included.has(event.askId) && included.get(event.askId) === event.visitId)) &&
+            (attempt === undefined || attempt === event.attempt));
         const matching = scoped.filter((event) => (kind === 'all' || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
         const shown = matching.slice(-1000), target = $('output'), scroll = target.scrollTop;
         const value = shown.length ? shown.map(formatOutput).join('\n\n') : !outputLoaded ? 'Загрузка вывода…' : outputRecords.length ? 'Нет событий по выбранному фильтру.' : 'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
