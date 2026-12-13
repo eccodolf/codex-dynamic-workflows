@@ -253,7 +253,7 @@ export function buildExecSource(source: string, holeBindings: Record<number, str
         const args = node.arguments.map((a) => ts.visitNode(a, visit) as ts.Expression);
         const phase = ts.factory.createStringLiteral(site?.phase ?? "");
         // A later marker with the same name cannot replace a deferred callback's lexical visit.
-        const visitId = site?.phase
+        const visitId = site?.phase && (site.marker !== undefined || site.nameLookup)
           ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === undefined ? phase : f.createNumericLiteral(site.marker))
           : f.createVoidZero();
         if (isAsk && ts.isPropertyAccessExpression(node.expression)) {
