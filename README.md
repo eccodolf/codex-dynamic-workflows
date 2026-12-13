@@ -91,8 +91,17 @@ To edit, resubmit the edited `draftPath` via `workflow_create` with the intended
 settings. Use `workflow_configure_draft` to change concurrency or model.
 After approval, pass the current `run_id` and `confirmation` to `workflow_start`.
 
-The estimate counts concurrency-limited waves within each generated stage.
-For custom scripts it counts one turn per static ask site in serial order.
+The estimate includes `askRange` and `waveRange`, each with `min` and `max`.
+It counts simple integer `for` loops and literal arrays, allows for branches
+and early exits, and groups direct parallel asks in `Promise.all` by the
+concurrency limit. Five sequential asks take five waves. Five parallel asks
+with two slots take three. No workflow code runs during estimation.
+
+The numeric `asks` and `waves` use the upper bounds when known. A `null`
+maximum means the count is unknown, for example with an agent-controlled
+loop, a modified counter, a callback of unknown frequency or integer overflow.
+In that case the reference estimate counts the larger of the known minimum
+and the number of static ask sites, assuming serial execution.
 It assumes one minute per wave, 15 seconds of startup, 4,800 input and 1,200
 output tokens per turn plus a script-size allowance. USD is a fixed comparison
 using [GPT-5.4 API rates](https://developers.openai.com/api/docs/models/gpt-5.4)

@@ -31,6 +31,54 @@ function fixture(t) {
   return { ws, call, ok, ctx };
 }
 
+test("one static ask site costs five turns in a five-pass workflow, including at launch", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const script = count => `for(let i=0;i<${count};i++){phase("Test");await agent().ask("inspect");}`;
+  const prepare = count => ok("workflow_create", { script: script(count), max_tokens: 10_000 });
+  const one = (await prepare(1)).summary.estimate;
+  const huge = (await prepare(Number.MAX_SAFE_INTEGER)).summary.estimate;
+  assert.ok(Number.isFinite(huge.costUSD) && huge.overBudget);
+  const draft = await prepare(5);
+  const { run_id, confirmation } = draft;
+  const five = draft.summary.estimate;
+  assert.deepEqual([one.asks, five.asks], [1, 5]);
+  assert.equal(one.overBudget, false);
+  assert.equal(five.overBudget, true);
+  assert.equal(five.tokens, 30_022);
+  assert.deepEqual(five.askRange, { min: 5, max: 5 });
+  assert.deepEqual(five.waveRange, { min: 5, max: 5 });
+  assert.deepEqual((await ok("workflow_draft", { run_id })).summary.estimate, five);
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(run.meta.estimatedUSD, five.costUSD);
+  assert.equal(readStubCalls(ws).length, 0);
+  await ok("workflow_start", { run_id, confirmation });
+  assert.equal(await waitRun(run), "completed", JSON.stringify(run.snapshot().error));
+  assert.equal(run.snapshot().estimatedUSD, five.costUSD);
+  const revised = await ok("workflow_amend", { run_id, max_tokens: 50_000 });
+  assert.equal(revised.estimate.overBudget, false);
+  assert.equal(revised.estimate.asks, 5);
+  assert.deepEqual((await ok("workflow_amend", { run_id, script: script(1) })).estimate, one);
+});
+
+test("custom scripts group parallel waves per iteration and distinguish unknown bounds", async t => {
+  const { ok } = fixture(t);
+  const script = 'for(let i=0;i<2;i++) await Promise.all([agent().ask("a"),agent().ask("b"),agent().ask("c")]);';
+  const draft = await ok("workflow_create", { script, max_concurrency: 2 });
+  const parallel = draft.summary.estimate;
+  assert.deepEqual(parallel.askRange, { min: 6, max: 6 });
+  assert.deepEqual(parallel.waveRange, { min: 4, max: 4 });
+  assert.equal(parallel.waves, 4);
+  const changed = await ok("workflow_configure_draft", { run_id: draft.run_id, max_concurrency: 1 });
+  assert.equal(changed.summary.estimate.waves, 6);
+  assert.equal(changed.summary.estimate.tokens, parallel.tokens);
+  const unknown = await ok("workflow_create", { script: 'while(await agent().ask<boolean>("more?")) {}' });
+  const estimate = unknown.summary.estimate;
+  assert.deepEqual(estimate.askRange, { min: 1, max: null });
+  assert.deepEqual(estimate.waveRange, { min: 1, max: null });
+  assert.equal(estimate.asks, 1);
+  assert.match(estimate.basis, /unknown/i);
+});
+
 test("all six plans compile to runnable drafts with verification and weighted parallel estimates", async t => {
   const { ws, ok } = fixture(t);
   const tasks = ["Review each module", "Summarize", "Исправь ошибку", "Reach consensus", "Compare alternatives", "Fix every module"];

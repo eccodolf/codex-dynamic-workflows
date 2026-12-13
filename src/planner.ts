@@ -1,3 +1,5 @@
+import type { CompileResult } from "./compiler.js";
+
 export const strategies = ["mapreduce", "pipeline", "adversarial", "consensus", "treesearch", "hybrid"] as const;
 type Strategy = typeof strategies[number];
 
@@ -93,17 +95,21 @@ export function planWorkflow(task: unknown, strategy?: unknown, items?: unknown,
   return { plan, script: lines.join("\n") };
 }
 
-export function estimate(asks: number, length: number, concurrency: number, plan?: Plan, cap?: number) {
-  const widths = plan?.stages.map(stage => stage.roles.length);
-  const waves = widths?.reduce((total, width) => total + Math.ceil(width / concurrency), 0) ?? asks;
+export function estimate(compiled: CompileResult, length: number, concurrency: number, cap?: number) {
+  const { askRange } = compiled;
+  const waveRange = compiled.waveRange(concurrency);
+  const asks = askRange.max ?? Math.max(askRange.min, compiled.askSites);
+  const waves = waveRange.max ?? Math.max(waveRange.min, asks);
   const inputTokens = asks * 4800 + (asks ? Math.ceil(length / 3) : 0);
   const outputTokens = asks * 1200;
   const tokens = inputTokens + outputTokens;
   // Fixed comparison unit, independent of the user's subscription or routed models.
   const costUSD = (inputTokens * 2.5 + outputTokens * 15) / 1e6;
   return {
-    basis: plan ? "planned stages" : "one turn per static ask site, serial",
-    asks, waves, maxConcurrent: widths ? Math.min(concurrency, Math.max(...widths)) : Math.min(concurrency, asks),
+    basis: askRange.max === null
+      ? "Unknown upper bound. Numeric estimates use the larger of the minimum and the static ask count, in serial."
+      : "Numeric estimates use the upper bounds for calls and concurrency-limited waves.",
+    askRange, waveRange, asks, waves, maxConcurrent: Math.min(concurrency, asks, compiled.maxParallel),
     inputTokens, outputTokens, tokens, minutes: waves ? Math.ceil((15 + waves * 60) / 60) : 0,
     costUSD: Number(costUSD.toFixed(4)),
     assumptions: "60s and 4800 input + 1200 output tokens per turn plus script size. GPT-5.4 API comparison at USD 2.50/15 per million. Actual Codex usage varies with loops, tools, retries and caching.",

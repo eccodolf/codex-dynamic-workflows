@@ -479,7 +479,7 @@ export class WfRun {
         return;
       }
 
-      this.meta.estimatedUSD = estimate(compiled.askSites, source.length, this.meta.maxConcurrency, this.meta.plan).costUSD;
+      this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
       if (this.meta.worldCommands === "deny" && compiled.commands.length) {
         this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
         return;
