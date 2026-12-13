@@ -66,6 +66,82 @@ function mount(t,options={}){
   };
 }
 
+test("the shared graph traces one pass, keeps the selection on refresh and excludes earlier executions", async t => {
+  const state = snapshot();
+  state.phaseInstances = [
+    { name:"Next", loop:0, iteration:9, historical:true },
+    { name:"Work", loop:0, iteration:1 }, { name:"Work", loop:0, iteration:2 }, { name:"Next", loop:0, iteration:2 },
+  ];
+  state.phaseGraph.nodes[1].state = "settled";
+  const app = mount(t, { snapshot:state, asset:true });
+  await app.ready();
+  const doc = app.document;
+  assert.equal(doc.querySelectorAll("#passes button").length, 3);
+  assert.match(doc.getElementById("route").textContent, /Work → Next/);
+  app.click("#passes button:nth-child(2)");
+  assert.match(doc.getElementById("route").textContent, /повтор после «Work»/);
+  assert.ok(doc.querySelector(".edge.loop.traced"));
+  assert.match(doc.querySelector('[data-phase="Next"]').textContent, /Вне попытки/);
+  state.phaseGraph.nodes[0].state = "settled";
+  app.emit(state);
+  assert.match(doc.querySelector('#passes [aria-pressed=true]').textContent, /Попытка 1/);
+  app.click("#next-pass");
+  assert.match(doc.getElementById("route").textContent, /Попытка 2/);
+  app.click("#passes button");
+  assert.equal(doc.getElementById("next-pass").parentElement.hidden, true);
+});
+
+test("theme reveal starts at the button, covers the far corner and respects reduced motion", async t => {
+  const app = mount(t);
+  await app.ready();
+  const { document, window } = app;
+  const root = document.documentElement;
+  const toggle = document.getElementById("theme-toggle");
+  assert.equal(root.dataset.theme, "dark");
+  toggle.getBoundingClientRect = () => ({ left:70, top:0, width:20, height:20 });
+  let animation, reduced = false;
+  window.matchMedia = () => ({ matches:reduced });
+  window.innerWidth = 100;
+  window.innerHeight = 70;
+  document.startViewTransition = apply => { apply(); return { ready:Promise.resolve() }; };
+  root.animate = (frames, options) => { animation = { frames, options }; };
+  toggle.click();
+  await app.flush();
+  assert.equal(root.dataset.theme, "light");
+  assert.deepEqual(animation.frames.clipPath, ["circle(0px at 80px 10px)", "circle(100px at 80px 10px)"]);
+  assert.equal(animation.options.pseudoElement, "::view-transition-new(root)");
+  reduced = true;
+  animation = undefined;
+  toggle.click();
+  await app.flush();
+  assert.equal(root.dataset.theme, "dark");
+  assert.equal(animation, undefined);
+});
+
+test("the web history table distinguishes missing usage from zero and escapes names", async t => {
+  const state = snapshot();
+  const runs = [
+    { ...state, estimatedUSD:0.034, progress:{ total:3, done:1, failed:1, usage:0 } },
+    { ...state, id:"older", name:"<img src=x>" },
+  ];
+  const app = mount(t, { history:() => ({ runs, nextCursor:null }) });
+  await app.ready();
+  app.click('nav a[href="#history-section"]');
+  await app.flush();
+  const [first, old] = app.document.querySelectorAll("#history-runs tr");
+  assert.equal(first.querySelector("progress").getAttribute("max"), "3");
+  assert.match(first.textContent, /ошибок 1/);
+  assert.equal(first.children[3].textContent, "0");
+  assert.equal(first.children[4].textContent, "0.0340");
+  assert.equal(old.children[3].textContent, "—");
+  assert.equal(old.querySelector("img"), null);
+  app.emit({ ...runs[0], status:"completed", progress:{ total:3, done:3, failed:0, usage:24 } });
+  const current = app.document.querySelector("#history-runs .current");
+  assert.match(current.textContent, /Завершён/);
+  assert.equal(current.querySelector("progress").getAttribute("value"), "3");
+  assert.equal(current.children[3].textContent, "24");
+});
+
 test("the emitted classic browser asset boots independently of its module environment",async(t)=>{
   const app=mount(t,{asset:true});await app.ready();
   assert.match(app.document.getElementById("output").textContent,/Public progress/);

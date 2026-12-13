@@ -29,9 +29,19 @@ Legacy history is read-only: view it, but do not try to resume, amend or relocat
 
 | The request | The tool |
 | --- | --- |
-| The user names workflow/工作流/воркфлоу and the task needs branching, iteration or parallel work | `workflow_create` |
+| The user asks for a workflow from a goal | `workflow_plan` for an automatic draft with independent verification |
+| The task requires custom gates, loops, tools or a saved definition | `workflow_create` |
 | One delegated thing, or a few independent lookups | do it yourself in this session |
 | Anything else | do it yourself |
+
+For a generated plan pass `workspace`, `task` and any independent scopes as
+`items`. Let the planner choose between mapreduce, pipeline, adversarial,
+consensus, treesearch and hybrid, or specify the requested `strategy`.
+Keep the default read-only mode for analysis. Use workspace-write only for
+requested edits. Show the stages, script, permissions, token estimate, time
+and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
+Pass the approved draft's confirmation to `workflow_start`. Check the final
+verification report and surface any rejected result and remaining changes.
 
 Only an explicit user request starts a workflow. Use a conditional branch, a loop,
 or parallel work to model an actual dependency in the task. For a sequence of steps
@@ -234,9 +244,10 @@ The run replays after a fill: settled steps come from the journal at zero cost.
 
 A subagent blocked on something only the run's owner can answer replies with
 `{"escalate": true, "question": "…", "evidence": "…"}`. Only that one ask parks; the rest
-of the run keeps going. Answer with `workflow_answer_question` — your text becomes the
-result of that ask, verbatim, and the subagent continues from there. If the question
-reveals the *script* is broken, amend instead: no sentence fixes a broken gate.
+of the run keeps going. Answer with `workflow_answer_question`. For text asks
+the answer becomes the result verbatim. Structured asks send the clarification
+back to the agent and validate the resulting JSON against the original contract.
+Use `workflow_amend` when the script itself needs a correction.
 
 ## 8. After you submit
 

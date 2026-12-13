@@ -13,6 +13,9 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Engine } from "./engine.js";
+import type { Socket } from "node:net";
+import { connectService, startService } from "./service.js";
+import { inheritCodexParent, resolveCodexLaunch } from "./launcher.js";
 import { Store } from "./store.js";
 import { codexThreadWorkspace, storageOptions } from "./storage.js";
 import { TOOLS, callTool, type ToolContext } from "./tools.js";
@@ -27,18 +30,15 @@ process.on("uncaughtException", (err) => {
   process.stderr.write(`[codex-dynamic-workflows] uncaught: ${err.stack ?? err.message}\n`);
 });
 
-async function serve(): Promise<void> {
+async function serve(engine: Engine, socket?: Socket, shutdown?: () => void): Promise<void> {
   const mcpAppEnabled = process.env.CODEX_WF_MCP_APP === "1";
-  const workflowMode = process.env.CODEX_WF_MODE ?? "explicit";
-  const autoResumeQuota = process.env.CODEX_WF_AUTO_RESUME_QUOTA === "1" &&
-    (workflowMode === "explicit" || workflowMode === "auto");
   const server = new Server(
     { name: "codex-dynamic-workflows", version },
     { capabilities: { tools: {}, ...(mcpAppEnabled ? { resources: {}, extensions: { [MCP_APP_EXTENSION]: {} } } : {}) } },
   );
 
   const ctx: ToolContext = {
-    engine: new Engine(workspace, { ...storageOptions(workspace, pluginRoot), autoResumeQuota }),
+    engine,
     store: new Store(workspace),
     pluginRoot,
     explicitWorkspace: !!process.env.CODEX_WF_ROOT,
@@ -54,13 +54,8 @@ async function serve(): Promise<void> {
       }
     },
   };
-  let quotaTimer: ReturnType<typeof setInterval> | undefined;
-  const quotaRecovery = new AbortController();
-  server.onclose = () => {
-    quotaRecovery.abort();
-    clearInterval(quotaTimer);
-    void ctx.viewer?.close();
-  };
+  server.onclose = () => { shutdown?.(); void ctx.viewer?.close(); };
+  socket?.once("close", () => { void server.close(); });
 
   const clientSupportsApp = () => {
     // Codex can read widget resources even when its MCP client omits the UI extension.
@@ -104,26 +99,27 @@ async function serve(): Promise<void> {
     };
   });
 
-  const transport = new StdioServerTransport();
+  const transport = new StdioServerTransport(socket, socket);
   await server.connect(transport);
-  if (autoResumeQuota) {
-    let checking = false;
-    const resumeQuota = async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        await ctx.engine.resumeDueQuotaRuns(Date.now(), quotaRecovery.signal);
-      } catch (error) {
-        process.stderr.write(`[codex-dynamic-workflows] quota resume scan failed: ${(error as Error).message}\n`);
-      } finally {
-        checking = false;
-      }
-    };
-    // shortcut: service-local polling, add an external scheduler if runs must wake without MCP.
-    void resumeQuota();
-    quotaTimer = setInterval(resumeQuota, 30_000).unref();
-  }
-  process.stderr.write(`[codex-dynamic-workflows] ready (default workspace: ${workspace}; runs: ${ctx.engine.runsDir()})\n`);
+}
+
+function watchQuota(engine: Engine) {
+  const controller = new AbortController();
+  let checking = false;
+  const resumeQuota = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await engine.resumeDueQuotaRuns(Date.now(), controller.signal);
+    } catch (error) {
+      process.stderr.write(`[codex-dynamic-workflows] quota resume scan failed: ${(error as Error).message}\n`);
+    } finally {
+      checking = false;
+    }
+  };
+  void resumeQuota();
+  const timer = setInterval(resumeQuota, 30_000).unref();
+  return () => { controller.abort(); clearInterval(timer); };
 }
 
 async function main(): Promise<void> {
@@ -145,7 +141,11 @@ async function main(): Promise<void> {
     }
     return;
   }
-  if (mode !== undefined) {
+  if (mode === "--service") {
+    const launch = resolveCodexLaunch();
+    return connectService(fileURLToPath(import.meta.url), version, launch.source === "parent" ? launch.command : "");
+  }
+  if (mode !== undefined && mode !== "--worker") {
     try {
       const { historyCli } = await import("./history-cli.js");
       await historyCli(process.argv.slice(2), workspace, pluginRoot);
@@ -155,7 +155,20 @@ async function main(): Promise<void> {
     }
     return;
   }
-  await serve();
+  const workflowMode = process.env.CODEX_WF_MODE ?? "explicit";
+  const autoResumeQuota = process.env.CODEX_WF_AUTO_RESUME_QUOTA === "1" &&
+    (workflowMode === "explicit" || workflowMode === "auto");
+  const engine = new Engine(workspace, { ...storageOptions(workspace, pluginRoot), autoResumeQuota });
+  if (mode === "--worker") {
+    inheritCodexParent(process.argv[4] ?? "");
+    if (startService(process.argv[3]!, engine, socket => serve(engine, socket)) && autoResumeQuota) watchQuota(engine);
+  } else {
+    await serve(engine, undefined, autoResumeQuota ? watchQuota(engine) : undefined);
+    process.stderr.write(`[codex-dynamic-workflows] ready (default workspace: ${workspace}; runs: ${engine.runsDir()})\n`);
+  }
 }
 
-void main();
+void main().catch(error => {
+  process.stderr.write(`[codex-dynamic-workflows] ${(error as Error).message}\n`);
+  process.exitCode = 1;
+});

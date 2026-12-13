@@ -313,6 +313,19 @@ test("codexAsk reports the bounded stderr tail, not an unbounded or stale prefix
   assert.ok(events.every((event) => Buffer.byteLength(event.text, "utf8") <= 16 * 1024));
 });
 
+test("progress refreshes the idle timer but never extends the absolute deadline", async (t) => {
+  const runtime = liveFixture(t, `
+    for (let i = 0; i < 7; i++) {
+      emit({ type: "item.updated", item: { id: "p", type: "agent_message", text: "step " + i } });
+      await sleep(180);
+    }
+    fs.writeFileSync(outFile, "ok");
+  `);
+  const request = { runtime, cwd: ws, prompt: "active", sandbox: "read-only" };
+  assert.equal((await codexAsk(request, undefined, 900)).text, "ok");
+  await assert.rejects(codexAsk(request, undefined, 900, 600), /maximum duration/);
+});
+
 test("codexAsk stops event delivery on timeout, ignores queued late data, and cleans temporary files", async (t) => {
   const runtime = liveFixture(t, String.raw`
     emit({ type: "thread.started", thread_id: "timeout-session" });

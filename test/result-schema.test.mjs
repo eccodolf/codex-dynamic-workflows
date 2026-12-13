@@ -129,7 +129,9 @@ if (stdin.includes("SCHEMA_BAD_PRIMARY")) {
 if (stdin.includes("SCHEMA_BAD_CORRECTION")) {
   reply = stdin.includes("Reply again") ? JSON.stringify({ nested: { count: "invalid" } }) : "not JSON";
 }
-if (stdin.includes("SCHEMA_QUESTION") && stdin.includes("Reply again")) {
+if (stdin.includes("SCHEMA_QUESTION") && stdin.includes("Use both")) {
+  reply = JSON.stringify({ options: ["a", "b"] });
+} else if (stdin.includes("SCHEMA_QUESTION") && stdin.includes("Reply again")) {
   reply = JSON.stringify({ escalate: true, question: "Which options?", evidence: "two choices" });
 }
 ` + anchor), "utf8");
@@ -179,9 +181,33 @@ test("a question on a typed retry parks the ask and records both attempts", asyn
   assert.equal(question.evidence, "two choices");
   run.answerQuestion(question.id, "Use both");
   await done;
-  assert.equal(run.snapshot().result, "Use both");
+  assert.deepEqual(run.snapshot().result, { options: ["a", "b"] });
+  assert.equal(fixture.calls().length, 3);
+  assert.equal(fixture.calls().at(-1).resumed, true);
+  assert.equal(run.journal.all().find((entry) => entry.k === "ask").tokens, 3702);
+});
+
+test("a typed clarification survives a stop after the human answer and before dispatch", async t => {
+  const fixture = await askFixture(t);
+  const run = fixture.engine.createRun({
+    name: "clarification recovery",
+    script: workflowFixture('interface Verdict { approved: boolean; feedback: string } return await agent("reviewer").ask<Verdict>("ESCALATE threshold");'),
+  });
+  const first = run.startExecution();
+  await fixture.waitFor(() => run.questionsPending.size === 1);
+  run.answerQuestion([...run.questionsPending.keys()][0], "Use 94.");
+  run.stop("disconnect");
+  await first;
+  run.resume();
+  await fixture.waitFor(() => !run.isLive());
+  assert.equal(run.meta.status, "completed");
+  assert.equal(run.snapshot().result.approved, true);
   assert.equal(fixture.calls().length, 2);
-  assert.equal(run.journal.all().find((entry) => entry.k === "ask").tokens, 2468);
+  assert.match(fixture.calls().at(-1).prompt, /Use 94/);
+  const next = fixture.engine.amendRun(run, { name: "replay" });
+  await fixture.waitFor(() => !next.isLive());
+  assert.equal(next.snapshot().result.approved, true);
+  assert.equal(fixture.calls().length, 2);
 });
 
 test("a nested mismatch in a generic result triggers a corrective ask", async (t) => {
@@ -193,6 +219,19 @@ return (await agent("reviewer").ask<Output<number>>("SCHEMA_BAD_PRIMARY")).neste
   assert.equal(run.meta.status, "completed");
   assert.equal(run.snapshot().result, 7);
   assert.equal(fixture.calls().length, 2);
+});
+
+test("amend reconstructs the shared prefix without resuming discarded Codex turns", async (t) => {
+  const fixture = await askFixture(t);
+  const original = 'const a = agent("a"); await a.ask("first"); return await a.ask("discard");';
+  const run = await fixture.run(original);
+  const next = fixture.engine.amendRun(run, { script: workflowFixture(original.replace("discard", "new")) });
+  await fixture.waitFor(() => next.meta.status === "completed");
+  assert.equal(next.snapshot().replayedAsks, 1);
+  const calls = fixture.calls();
+  assert.deepEqual(calls.map(c => c.resumed), [false, true, false]);
+  assert.match(calls[2].prompt, /ok: first/);
+  assert.doesNotMatch(calls[2].prompt, /discard/);
 });
 
 test("amend checks the whole named agent request prefix before reusing later asks", async (t) => {

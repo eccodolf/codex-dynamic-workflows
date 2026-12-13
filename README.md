@@ -32,12 +32,12 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | --- | --- |
 | **Subagents as real sessions** | every `agent()` is a `codex exec` session; asks on the same subagent resume that session, so context accumulates |
 | **Typed results, validated** | `ask<T>()` — the declared interface (with its JSDoc) becomes the subagent's JSON contract; the reply is checked against the declared fields, with one corrective retry, then a hard error naming the missing fields |
-| **Background runs** | `workflow_create` → confirm with the user → `workflow_start`; the run executes in the engine, Codex loops `workflow_wait` |
+| **Background runs** | `workflow_plan` or `workflow_create` prepares a draft. After approval, `workflow_start` launches it in a local worker that survives the MCP client disconnecting. |
 | **Journals & replay** | every settled step lands in `<run>/journal.jsonl`; resume/amend replay finished work at zero token cost — an interrupted run (engine process restarted) resumes, and an escalation that was waiting is re-parked under its original id without a new dispatch |
 | **Human-visible progress** | `<run>/live.log` — every phase, log line, settled ask with token cost, and status transition, timestamped: `tail -f` it while the run works |
 | **Amend, don't restart** | `workflow_amend` previews script, command, and setting changes. Repeat with the returned confirmation after approval to start a successor with compatible journal entries |
 | **Holes** | `hole<T>()` parks the run mid-script; `workflow_fill_hole` previews the compiled changes. After approval, a confirmed live fill continues the parked branch where supported. Other fills use the journal for recovery |
-| **Escalations** | a blocked subagent replies `{"escalate": true, "question": …}`; only that ask parks; `workflow_answer_question` delivers the answer verbatim |
+| **Escalations** | a blocked subagent replies `{"escalate": true, "question": …}`; only that ask parks; `workflow_answer_question` returns text answers directly and sends structured tasks back to Codex for a validated result |
 | **Deterministic gates** | `world.run(cmd, args)` — exit code is a value; the command set is fixed at compile time and confirmed by the user |
 | **Pipelines** | `Promise.all` fan-out, per-item chaining, `channel<T>()` between stages (with `ChannelDeadlock` detection), bounded loops |
 | **Workflow topology** | Use a conditional branch, a loop, or parallel work. A sequence of steps alone fails workflow validation. |
@@ -48,6 +48,57 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
 | **Cost visibility & caps** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts; `max_tokens` caps a run's total spend — over budget it stops as `budget_exceeded`, and an amend with a higher cap continues from the journal |
 | **Model routing** | one typed table per script: `agent(n, { model: model(kind, ROUTES) })` — the key must exist in the table (compile error otherwise), ids are cross-checked against codex's own local model registry (read for free from `~/.codex/models_cache.json` via `workflow_list_models`), and each ask journals which model actually ran |
+
+## Plan a task before running
+
+Ask Codex to use `$workflow` with a goal and acceptance criteria. For example,
+"Compare the caching strategies in the API and worker, cite evidence from each,
+and show me the plan first." The `workflow_plan` MCP tool accepts a request like this.
+
+```json
+{
+  "task": "Compare caching strategies and cite evidence from both components",
+  "items": ["src/api", "src/worker"],
+  "max_concurrency": 2
+}
+```
+
+Planning uses local rules and the TypeScript compiler. It makes no model calls.
+The planner uses explicit `items`, a list of 2–32 bullets or numbered items in
+the task, or a set of review perspectives. It can select a strategy from English
+or Russian task wording. To choose one directly, pass `strategy`.
+
+| Strategy | Execution before the final check |
+| --- | --- |
+| `mapreduce` | Investigate each scope concurrently, then synthesize the findings |
+| `pipeline` | Inspect the workspace, then produce the result |
+| `adversarial` | Challenge the researcher's proposal before the author acts |
+| `consensus` | Collect independent decisions, count votes and explain disagreements |
+| `treesearch` | Generate alternatives, score each independently and rank them |
+| `hybrid` | Investigate in parallel, critique the combined evidence and synthesize |
+
+The strategy set and planning approach draw on
+[Open Dynamic Workflows](https://github.com/Suraj1235/open-dynamic-workflows/tree/972bb98/packages/core/src).
+All agents here run through the selected Codex CLI. Generated plans deny
+`world.run` and default to `read-only`. With explicit `sandbox: "workspace-write"`
+only the author receives write access. Other roles use `agent(name, { readOnly: true })`.
+A fresh verifier checks the candidate against the request and workspace.
+A rejection or empty explanation fails the workflow and leaves a verification report.
+Already applied changes remain in the workspace.
+
+Review `script`, `summary.plan`, `summary.permissions` and `summary.estimate`.
+To edit, resubmit the edited `draftPath` via `workflow_create` with the intended
+settings. Use `workflow_configure_draft` to change concurrency or model.
+After approval, pass the current `run_id` and `confirmation` to `workflow_start`.
+
+The estimate counts concurrency-limited waves within each generated stage.
+For custom scripts it counts one turn per static ask site in serial order.
+It assumes one minute per wave, 15 seconds of startup, 4,800 input and 1,200
+output tokens per turn plus a script-size allowance. USD is a fixed comparison
+using [GPT-5.4 API rates](https://developers.openai.com/api/docs/models/gpt-5.4)
+of $2.50 per million input and $15 per million output tokens. Your Codex
+subscription, model, tools, retries, loops and caching can change actual usage.
+`overBudget` is advisory. The engine enforces `max_tokens` using observed usage.
 
 ## Install
 
@@ -120,13 +171,22 @@ artifact. Filter agent requests by status, name, or phase, then inspect their pu
 output. You can pause display, toggle follow, and copy filtered output.
 The workspace and verified CLI version are visible. Final results, ordinary `report()`
 items and artifact paths have their own section; generated HTML is never executed.
-The planned/live dependency graph and report-backed metric charts remain available.
+The web History table and the Codex Desktop card show project runs, completed and failed
+requests, observed tokens, and the planner's GPT-5.4 API cost estimate in USD. Actual
+billing depends on your plan. Missing historical metrics appear as a dash.
+Use the sun/moon button to switch themes. The circular reveal respects reduced motion.
+
+For runs recorded with this version, place `phase()` markers inside loop bodies to
+browse the passes of the latest execution. Select a pass to highlight the visited phases,
+then select a node to inspect its details. The graph also shows the order of markers
+in a loop when there is no inferred dependency. The Desktop diagram includes up to
+16 phases and 128 recent loop markers. The web viewer retains the full visit list.
 The viewer is read-only: execution, approvals, holes and questions stay in Codex.
 It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
 after restarting the MCP server, request a new one.
 
-In an MCP Apps-compatible desktop chat, ask Codex to show the project's workflow runs. The read-only `workflow_inspect` widget lists recent runs and shows a timeline of phases, dependencies, and agent states. Active runs refresh automatically while the card is open. Pass `run_id` to open a specific run, or omit it to start with the latest.
+In an MCP Apps-compatible desktop chat, ask Codex to show the project's workflow runs. The read-only `workflow_inspect` widget shows the run table, interactive graph and timeline of phases, dependencies, and agent states. Active runs refresh automatically while the card is open. Pass `run_id` to open a specific run, or omit it to start with the latest.
 The widget opens inline. Use **Развернуть** or pass `fullscreen: true` to request fullscreen on a compatible host.
 In a local Codex Desktop chat, `workflow_inspect {}` uses the chat's workspace. Pass an absolute `workspace` path if the host cannot supply a workspace. Hosts without MCP Apps HTML support receive a text summary. Use `workflow_view` for the live console and artifacts.
 The plugin enables the widget in its MCP server configuration. Inline display also depends on MCP Apps support in the desktop host. For a manually configured stdio server, set `CODEX_WF_MCP_APP=1` to enable the widget resource.
@@ -193,7 +253,7 @@ parent, it uses the npm `@openai/codex` bootstrap on Windows when available, or
 ### Project workspace and durable history
 
 Pass the calling Codex session's absolute project directory as `workspace` to
-`workflow_create`, `workflow_eval_snippet`, `workflow_save` and `workflow_list_saved`.
+`workflow_plan`, `workflow_create`, `workflow_eval_snippet`, `workflow_save` and `workflow_list_saved`.
 The entry skill does this explicitly. A single advertised MCP file root can supply
 it; multiple roots are never guessed. `CODEX_WF_ROOT` remains an explicit default.
 An unknown caller root is rejected instead of writing into the plugin directory.
@@ -347,6 +407,28 @@ through the usual workflow tools.
 
 ### Runtime settings
 
+The plugin and standalone installer use `node dist/index.js --service`.
+This stdio bridge connects to a detached local worker over a named pipe on
+Windows or a Unix socket. The worker keeps active runs and pending agent
+questions alive when the chat disconnects. Reconnect with the same plugin
+entry, version, launch directory, Codex home, launcher and workflow settings.
+Use `workflow_list_runs` and `workflow_status` to find the running workflow.
+Approvals and private viewer links belong to the individual MCP connection.
+Request a new link with `workflow_view` after reconnecting.
+
+The worker exits after three idle seconds with no clients, live runs or
+scheduled quota recovery. A process crash or reboot still requires journal
+recovery through `workflow_resume`. An interrupted run or an amendment
+reconstructs shared turns from saved prompts and results in a fresh Codex
+session before new work. Live turns on the same agent continue with `exec resume`.
+For a process-bound server, run `node dist/index.js` without arguments.
+
+Public progress refreshes the 30-minute idle timer. Set
+`CODEX_WF_MAX_TURN_MS` to impose a separate wall-clock deadline per turn
+(0 disables this deadline). The `permissions` object in drafts and snapshots
+distinguishes the default subagent sandbox, workflow command policy and
+history access. The legacy `readOnly` field describes history access only.
+
 Set `CODEX_WF_MODE` to `explicit` (default), `off`, or `auto` before
 starting the MCP session. Auto mode permits a proposal. Launch approval is
 bound to the actual draft and can be retained for that exact script, settings,
@@ -357,7 +439,7 @@ before starting.
 Use `workflow_retune` to change the concurrency of an active run. A model
 change is an amendment and can reuse compatible results or recompute steps
 with the selected default model. `CODEX_WF_MAX_ACTIVE_AGENTS` sets the shared
-limit per MCP process (16 by default). Opt in to per-model adjustment with
+limit per engine (16 by default). Opt in to per-model adjustment with
 `CODEX_WF_ADAPT_CONCURRENCY=1` and set its starting bound with
 `CODEX_WF_MODEL_CONCURRENCY`.
 
@@ -378,7 +460,7 @@ time leave the run stopped for manual recovery.
 
 ## The tool surface
 
-`workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
+`workflow_plan` · `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
 `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
@@ -392,6 +474,8 @@ src/
   facade.ts     the ambient DSL the scripts are typechecked against
   compiler.ts   AST analysis + strict tsc diagnostics (literal commands, name rules, …)
   transform.ts  hole splicing, ask<T> rewriting, transpile to sandbox JS
+  planner.ts    task decomposition, strategies, verification and estimates
+  service.ts    local worker and stdio bridge
   engine.ts     run lifecycle, vm sandbox, journal replay, holes, questions, channels
   subagent.ts   the codex exec bridge (spawn / resume / --output-last-message)
   world.ts      files.*, git.changedFiles, world.run with caps
@@ -444,7 +528,7 @@ cover desktop/mobile layout, live updates, safe text labels, pause/resume and re
 
 Remaining limitations: graph analysis is conservative and reports ambiguous flow;
 `node:vm` is defense in depth, not an isolation boundary for untrusted code. Token
-budgets are observed after completed asks, not hard prepaid spending quotas; model
-pricing estimates and native Codex graphical panels are not provided. Broader runtime
+budgets are observed after completed asks, not hard prepaid spending quotas; the
+USD estimate uses a fixed API comparison rate. Broader runtime
 correctness work (same-agent FIFO, cancellation and deeper typed validation) is outside
 this observability release.

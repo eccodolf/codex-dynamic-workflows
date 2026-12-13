@@ -42,6 +42,7 @@ test("standalone install respects CODEX_HOME, installs both skills and writes va
   assert.equal(config.model, "fixture-model");
   assert.equal(config.mcp_servers.keep.command, "keep-me");
   assert.equal(config.mcp_servers["dynamic-workflows"].command, process.execPath);
+  assert.deepEqual(config.mcp_servers["dynamic-workflows"].args, [path.join(root, "dist", "index.js"), "--service"]);
   assert.equal(config.mcp_servers["dynamic-workflows"].default_tools_approval_mode, undefined);
 });
 

@@ -30,6 +30,9 @@ function readParentExecutable() {
     return "";
 }
 let parentExecutable;
+export function inheritCodexParent(executable) {
+    parentExecutable = executable;
+}
 /** Resolve the executable without shell command lookup. */
 export function resolveCodexLaunch(options = {}) {
     const env = options.env ?? process.env;

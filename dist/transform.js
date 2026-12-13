@@ -67,10 +67,16 @@ export function buildExecSource(source, holeBindings = {}) {
     const sites = analyzePhases(source).sites;
     const worldSites = worldReplaySites(sf);
     const transformer = (context) => (root) => {
+        const passes = new Map();
         const visit = (node) => {
             if (ts.isStatement(node) && node.parent && ts.isIterationStatement(node.parent, false) && node.parent.statement === node) {
                 const body = visitEffect(node);
-                const check = ts.factory.createExpressionStatement(ts.factory.createCallExpression(ts.factory.createIdentifier("__wfCheckLoop"), undefined, []));
+                const pass = passes.get(node.parent);
+                const guard = ts.factory.createCallExpression(ts.factory.createIdentifier("__wfCheckLoop"), undefined, pass ? [ts.factory.createNumericLiteral(node.parent.getStart(sf))] : []);
+                // Capture the pass lexically so parallel callbacks keep their original iteration.
+                const check = pass ? ts.factory.createVariableStatement(undefined, ts.factory.createVariableDeclarationList([
+                    ts.factory.createVariableDeclaration(pass, undefined, undefined, guard),
+                ], ts.NodeFlags.Const)) : ts.factory.createExpressionStatement(guard);
                 return ts.isBlock(body)
                     ? ts.factory.updateBlock(body, [check, ...body.statements])
                     : ts.factory.createBlock([check, body], true);
@@ -79,6 +85,16 @@ export function buildExecSource(source, holeBindings = {}) {
         };
         const visitEffect = (node) => {
             if (ts.isCallExpression(node)) {
+                if (ts.isIdentifier(node.expression) && node.expression.text === "phase" && node.arguments.length === 1 && sites.has(node.getStart(sf))) {
+                    const loop = ts.findAncestor(node, (ancestor) => ts.isIterationStatement(ancestor, false));
+                    if (loop && ts.isIterationStatement(loop, false) && node.pos >= loop.statement.pos) {
+                        const pass = passes.get(loop) ?? ts.factory.createUniqueName("__wfPass");
+                        passes.set(loop, pass);
+                        return ts.factory.updateCallExpression(node, node.expression, undefined, [
+                            ...node.arguments, ts.factory.createNumericLiteral(loop.getStart(sf)), pass,
+                        ]);
+                    }
+                }
                 const bindings = holeBindings[node.getStart(sf)];
                 if (bindings) {
                     const args = node.arguments.map((arg) => ts.visitNode(arg, visit));

@@ -158,7 +158,11 @@ export async function codexAsk(
   req: AskRequest,
   childOut?: (child: ChildProcess, runtime: CodexRuntime) => void,
   timeoutMs: number = DEFAULT_ASK_TIMEOUT_MS,
+  maxDurationMs = Number(process.env.CODEX_WF_MAX_TURN_MS ?? 0),
 ): Promise<AskResult> {
+  if (!Number.isSafeInteger(maxDurationMs) || maxDurationMs < 0 || maxDurationMs > 2147483647) {
+    throw new Error("CODEX_WF_MAX_TURN_MS must be between 0 and 2147483647.");
+  }
   const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
   return new Promise((resolve, reject) => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wf-ask-")), "last.txt");
@@ -195,9 +199,11 @@ export async function codexAsk(
     let stderrText = "";
     let stderrEnded = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const stderrDecoder = new StringDecoder("utf8");
     const notify = (event: PublicCodexEvent): void => {
       if (settled) return;
+      if (event.kind !== "stderr" && event.kind !== "warning" && event.kind !== "error") timer?.refresh();
       try {
         const result: unknown = req.onEvent?.(event);
         if (result && typeof (result as PromiseLike<unknown>).then === "function") {
@@ -240,6 +246,7 @@ export async function codexAsk(
     };
     const cleanup = (): void => {
       clearTimeout(timer);
+      clearTimeout(deadline);
       child.stdout?.off("data", onStdout);
       child.stdout?.off("end", onStdoutEnd);
       child.stderr?.off("data", onStderr);
@@ -295,8 +302,11 @@ export async function codexAsk(
     child.once("close", done);
     child.stdin?.on("error", (err) => fail(new Error(`codex exec input failed: ${err.message}`)));
     timer = setTimeout(() => {
-      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" produced nothing for ${timeoutMs}ms`));
+      fail(new AskTimeoutError(`codex exec for "${req.prompt.slice(0, 80)}" was idle for ${timeoutMs}ms`));
     }, timeoutMs);
+    if (maxDurationMs) deadline = setTimeout(() => {
+      fail(new Error(`codex exec exceeded maximum duration of ${maxDurationMs}ms`));
+    }, maxDurationMs);
 
     try {
       childOut?.(child, runtime);

@@ -52,7 +52,7 @@ async function checkMcp(entry, env) {
             const listing = await client.listTools(undefined, { timeout: MCP_TIMEOUT });
             return listing.tools.map((tool) => tool.name);
         });
-        if (!tools.includes("workflow_create") || !tools.includes("workflow_status")) {
+        if (!tools.includes("workflow_plan") || !tools.includes("workflow_create") || !tools.includes("workflow_status")) {
             throw new Error("The server does not expose the expected workflow tools");
         }
         return { ok: true, entry, tools };

@@ -95,7 +95,7 @@ test("snippet, saved workflow and fill paths use the selected project, never the
   fs.writeFileSync(path.join(f.project,"saved.ts"),workflowFixture('return await files.read("note.txt");'));
   const saved=parse(await callTool(f.ctx,"workflow_save",{workspace:f.project,name:"project-flow",description:"Project flow",scope:"project",script_path:"saved.ts"}));
   assert.ok(saved.saved.file.startsWith(f.project+path.sep));
-  assert.equal(parse(await callTool(f.ctx,"workflow_list_saved",{workspace:f.project})).workflows[0].name,"project-flow");
+  assert.equal(parse(await callTool(f.ctx,"workflow_list_saved",{workspace:f.project,scope:"project"})).workflows[0].name,"project-flow");
   const created=parse(await callTool(f.ctx,"workflow_create",{workspace:f.project,saved:{name:"project-flow"},auto_confirm:true}));
   await waitFor(()=>f.engine.getRun(created.run_id).meta.status==="completed");
   assert.equal(f.engine.getRun(created.run_id).snapshot().result,"project data");

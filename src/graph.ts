@@ -103,6 +103,8 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
       if (ts.isPropertyAccessExpression(callee)) return target(callee.expression) ?? callee.name.text;
       if (ts.isIdentifier(callee)) return callee.text;
     }
+    if (ts.isContinueStatement(n)) return "continue";
+    if (ts.isBreakStatement(n)) return "break";
     if (ts.isFunctionLike(n) || ts.isIfStatement(n)) return undefined;
     return n.forEachChild(target) ?? (ts.isReturnStatement(n) ? "return" : ts.isThrowStatement(n) ? "throw" : undefined);
   }
