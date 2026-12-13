@@ -141,6 +141,25 @@ test("a shared helper keeps each same-name caller's visit across an await", asyn
   assert.deepEqual(reports, [[1, "T", "v1"], [2, "T", "v2"]]);
 });
 
+for (const [context, calls] of [
+  ["nested", 'const p = send(1); const q = (async () => { phase("T"); await send(2); })();'],
+  ["deferred", 'const p = Promise.resolve().then(() => send(1)); phase("T"); const q = send(2);'],
+]) {
+  test(`a shared helper keeps its phase without guessing visits for ${context} calls`, async () => {
+    const reports = [];
+    let visits = 0;
+    await execute(`
+      async function send(i: number) { await Promise.resolve(); report(i); }
+      phase("T");
+      ${calls}
+      await Promise.all([p, q]);`, {
+      phase: () => "v" + ++visits,
+      report: (item, _tag, _site, phase, visitId) => reports.push([item, phase, visitId]),
+    });
+    assert.deepEqual(reports.sort(), [[1, "T", undefined], [2, "T", undefined]]);
+  });
+}
+
 test("adding a visit cursor preserves strict function receivers", async () => {
   const value = await execute('function check() { "use strict"; phase("Check"); return this === undefined; } return check();');
   assert.equal(value, true);

@@ -482,7 +482,7 @@ export class WfRun {
                 this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
                 return;
             }
-            this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+            this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
             if (this.meta.worldCommands === "deny" && compiled.commands.length) {
                 this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
                 return;
@@ -588,7 +588,22 @@ export class WfRun {
             else if (this.meta.pauseState)
                 this.meta.pauseState = "paused";
             this.meta.status = status;
-            this.meta.progress = this.progress();
+            const { tokens, attempts } = this.observedUsage();
+            this.meta.progress = this.progress(undefined, tokens);
+            if (this.replayedAsks)
+                this.meta.replayedAsks = this.replayedAsks;
+            if (status === "completed") {
+                // An empty list marks incomplete usage or unknown routing, never a fallback to the default.
+                const models = new Set();
+                for (const attempt of attempts.values()) {
+                    if (!attempt.model || attempt.tokens === undefined) {
+                        models.clear();
+                        break;
+                    }
+                    models.add(attempt.model);
+                }
+                this.meta.models = [...models].sort();
+            }
             if (status !== "waiting_holes")
                 this.meta.finishedAt = new Date().toISOString();
             this.journal.append({ k: "outcome", result: this.result, error: this.error });
@@ -796,13 +811,15 @@ export class WfRun {
             if (this.meta.status === "completed" || this.meta.status === "errored") {
                 throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
             }
-            const previous = this.meta.maxConcurrency;
+            const { maxConcurrency, effectiveConcurrency } = this.meta;
+            if (this.meta.startedAt && maxConcurrency !== limit)
+                this.meta.effectiveConcurrency = null;
             this.meta.maxConcurrency = limit;
             try {
                 this.saveMeta();
             }
             catch (error) {
-                this.meta.maxConcurrency = previous;
+                Object.assign(this.meta, { maxConcurrency, effectiveConcurrency });
                 throw error;
             }
             this.askPool.resize(limit);
@@ -1995,6 +2012,7 @@ export class WfRun {
             monitor,
             usageBreakdown,
             estimatedUSD: this.meta.estimatedUSD,
+            forecast: this.meta.forecast,
             progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
             replayedAsks: this.replayedAsks,
             holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
@@ -2238,6 +2256,7 @@ export class Engine {
                 args: old.meta.args,
                 savedWorkflow: old.meta.savedWorkflow,
                 plan: old.meta.scriptDigest === sha256(script) ? old.meta.plan : undefined,
+                forecast: opts.forecast,
                 supersedes: old.id,
                 amendmentCandidate: true,
             };

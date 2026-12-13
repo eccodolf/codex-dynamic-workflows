@@ -47,6 +47,10 @@ Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
 If `max` is null, say the upper bound is unknown. Use `basis` to explain the
 numeric estimate. Even when `overBudget` is false, actual usage may exceed
 the cap. Review the refreshed estimate after draft changes or amendments.
+When `summary.estimate.historical` is present, show its sample count,
+`p50Ms` and `p50Tokens`. Include `p90Ms` and `p90Tokens` when available.
+Otherwise show the static estimate. Keep USD labelled as a reference amount.
+Use the saved forecast in the monitors to compare with the actual run.
 Pass the approved draft's confirmation to `workflow_start`. Check the final
 verification report and surface any rejected result and remaining changes.
 
@@ -274,6 +278,13 @@ Use `workflow_amend` when the script itself needs a correction.
 
 - In the web viewer and `workflow_inspect`, **План** shows inferred dependencies
   and **Факт** shows recorded transitions. Select a loop pass to see its requests.
+  The web viewer and fullscreen Desktop filter the attempt timeline with that
+  same selection. Queue and work intervals share one clock. Overlap counts once
+  toward elapsed time. Missing bars mean no measured interval. Selecting a row
+  also filters web output to that attempt. In `workflow_inspect`, a request
+  marked `replayed: true` reused a saved answer. Its attempt count refers to
+  earlier executions. The spend summary covers the whole
+  run. Keep its USD plan estimate separate from measured tokens.
   Desktop uses opaque IDs and limits the snapshot to 16 phases, 48 requests and
   128 visits. Check `timelineTruncated` before drawing conclusions about missing
   steps. Older runs can lack visit links. Never infer a transition from timing.

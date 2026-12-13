@@ -112,6 +112,22 @@ of $2.50 per million input and $15 per million output tokens. Your Codex
 subscription, model, tools, retries, loops and caching can change actual usage.
 `overBudget` is advisory. The engine enforces `max_tokens` using observed usage.
 
+When comparable completed runs exist, `summary.estimate.historical` adds their
+count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
+(`p50Tokens`). With at least ten samples it also includes `p90Ms` and
+`p90Tokens`. Matching uses the project, exact script digest, model set and
+requested and effective concurrency limits. Runs with no model calls or
+a mid-run concurrency change, incomplete records, amendments and known
+replays are excluded. Amendments retain their static estimate because they
+may reuse earlier work.
+
+Without a match, use the static estimate above. The draft saves its forecast
+when prepared or reconfigured. If a server restart changes the effective
+concurrency limit, the updated draft and both monitors use the new static
+estimate. Both monitors compare the approved forecast with recorded time
+and usage, so a completed run can inform future drafts without revising its
+own forecast. USD remains a reference amount based on the static estimate.
+
 ## Install
 
 Use Node 22 or later and a signed-in Codex CLI. Add this repository as a
@@ -194,6 +210,20 @@ recorded transitions and shows branch choices and loop exits when available.
 Select a pass such as **2.1** to filter requests and web output. Select a phase to
 inspect individual visits, or a request to highlight its node. **Сбросить фильтр**
 restores the full list. The project history stays visible throughout.
+
+The web viewer and fullscreen Desktop show each agent attempt on a shared time
+axis. The thinner segment shows queue time and the thicker one shows work.
+Only measured intervals get bars. A pass or phase selection filters the rows
+and rescales the axis to the visible intervals. Select a row with a click,
+Enter or Space to highlight its phase and filter the web console to that
+attempt. If that attempt disappears from a later snapshot, the console keeps
+its filter until you change the selection. Inline Desktop keeps the compact
+phase list. A replayed answer has its own label and no new CLI attempt number.
+
+The summary below the chart compares the run's planned API cost in USD with
+observed token usage. Expand it to see totals by phase, visit and model.
+Totals cover the whole run even when the visible rows are filtered or limited.
+Cached tokens count toward the total once.
 
 Desktop shows up to 16 phases, 48 recent requests and 128 recent visits.
 It marks incomplete snapshots. Older journals may lack the links needed to

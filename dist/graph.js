@@ -32,7 +32,7 @@ export function analyzePhases(source) {
             graph.edges.push({ from, to, kind });
         }
     }
-    function stamp(n, phase, marker) {
+    function stamp(n, phase, marker, nameLookup = marker === undefined) {
         const previous = sites.get(n.getStart(sf));
         if (previous) {
             if (previous.phase !== phase) {
@@ -41,12 +41,13 @@ export function analyzePhases(source) {
             }
             if (previous.marker !== marker)
                 previous.marker = undefined;
+            previous.nameLookup &&= nameLookup;
             return;
         }
         const key = `${phase}|${n.getText(sf)}`;
         const occurrence = siteCounts.get(key) ?? 0;
         siteCounts.set(key, occurrence + 1);
-        sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
+        sites.set(n.getStart(sf), { phase, marker, nameLookup, id: `site-${shortHash(key, 16)}-${occurrence}` });
     }
     function unwrap(n) {
         while (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isParenthesizedExpression(n))
@@ -129,8 +130,12 @@ export function analyzePhases(source) {
         else
             expression(n, f);
     }
-    function closure(n, f, args = []) {
+    const frame = (n) => ts.findAncestor(n.parent, p => ts.isFunctionLike(p) || ts.isIterationStatement(p, false));
+    function closure(n, f, args = [], call) {
         const child = fork(f);
+        // Only a direct helper in the marker's frame captures the caller's current visit by name.
+        if (f.marker !== undefined)
+            child.nameLookup = f.nameLookup === undefined && !!call && frame(call) === frame(n);
         for (let i = 0; i < n.parameters.length; i++)
             bind(n.parameters[i].name, args[i] ?? new Set(), child);
         if (n.body && !ts.isBlock(n.body))
@@ -255,6 +260,7 @@ export function analyzePhases(source) {
                     edge(from, id, "control");
                 f.phase = id;
                 f.marker = n.getStart(sf);
+                f.nameLookup = undefined;
                 f.frontier = new Set();
                 stamp(n, id, f.marker);
                 return new Set();
@@ -276,6 +282,7 @@ export function analyzePhases(source) {
                     const child = fork(f);
                     child.phase = id;
                     child.marker = undefined;
+                    child.nameLookup = undefined;
                     child.frontier = new Set([id]);
                     return closure(fill, child);
                 }
@@ -292,7 +299,7 @@ export function analyzePhases(source) {
                     hint(f, "Promise." + prop.name.text);
                 }
                 if (prop.name.text === "ask" || (named(prop.expression, "world") && prop.name.text === "run")) {
-                    stamp(n, f.phase, f.marker);
+                    stamp(n, f.phase, f.marker, f.nameLookup);
                     for (const from of inputs)
                         edge(from, f.phase, "data");
                     return new Set(f.phase ? [f.phase] : []);
@@ -310,7 +317,7 @@ export function analyzePhases(source) {
                 return union(inputs, expression(prop.expression, f));
             }
             if (named(n.expression, "report"))
-                stamp(n, f.phase, f.marker);
+                stamp(n, f.phase, f.marker, f.nameLookup);
             const helper = ts.isIdentifier(n.expression) && helpers.get(n.expression.text);
             if (helper) {
                 const key = n.expression.getText(sf);
@@ -319,7 +326,7 @@ export function analyzePhases(source) {
                     return inputs;
                 }
                 visiting.add(key);
-                const result = closure(helper, f, args);
+                const result = closure(helper, f, args, n);
                 visiting.delete(key);
                 return result;
             }
