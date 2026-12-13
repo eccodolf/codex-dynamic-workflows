@@ -60,6 +60,26 @@ test("one static ask site costs five turns in a five-pass workflow, including at
   assert.deepEqual((await ok("workflow_amend", { run_id, script: script(1) })).estimate, one);
 });
 
+test("element access counts toward the token budget", async t => {
+  const { ok } = fixture(t);
+  const script = 'for(let i=0;i<5;i++) await agent()["ask"]("a");';
+  const { summary } = await ok("workflow_create", { script, max_tokens: 10_000 });
+  assert.deepEqual(summary.estimate.askRange, { min: 5, max: 5 });
+  assert.equal(summary.estimate.overBudget, true);
+});
+
+test("type assertions and non-agent tasks preserve parallel ask waves", async t => {
+  const { ok } = fixture(t);
+  for (const tasks of ['[agent().ask("a"), agent().ask("b")] as const',
+    '[agent().ask("a"), agent().ask("b"), files.read("a")]']) {
+    const script = `for(let i=0;i<5;i++) await Promise.all(${tasks});`;
+    const { summary } = await ok("workflow_create", { script, max_concurrency: 2 });
+    assert.deepEqual(summary.estimate.askRange, { min: 10, max: 10 });
+    assert.deepEqual(summary.estimate.waveRange, { min: 5, max: 5 });
+    assert.equal(summary.estimate.maxConcurrent, 2);
+  }
+});
+
 test("custom scripts group parallel waves per iteration and distinguish unknown bounds", async t => {
   const { ok } = fixture(t);
   const script = 'for(let i=0;i<2;i++) await Promise.all([agent().ask("a"),agent().ask("b"),agent().ask("c")]);';

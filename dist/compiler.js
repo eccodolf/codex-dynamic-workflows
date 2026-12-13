@@ -205,6 +205,12 @@ function iterations(loop) {
     return writes(loop.statement) ? null : count;
 }
 function analyzeAsks(root, sites) {
+    function unwrap(expression) {
+        while (ts.isParenthesizedExpression(expression) || ts.isAssertionExpression(expression) ||
+            ts.isSatisfiesExpression(expression) || ts.isNonNullExpression(expression))
+            expression = expression.expression;
+        return expression;
+    }
     function visit(n) {
         if (!n)
             return empty;
@@ -217,8 +223,10 @@ function analyzeAsks(root, sites) {
             const [test, yes, no] = ts.isIfStatement(n) ? [n.expression, n.thenStatement, n.elseStatement] : [n.condition, n.whenTrue, n.whenFalse];
             return combine([visit(test), combine([visit(yes), visit(no)], true)]);
         }
-        if (ts.isBinaryExpression(n) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken,
-            ts.SyntaxKind.QuestionQuestionToken].includes(n.operatorToken.kind)) {
+        if (ts.isBinaryExpression(n) && [
+            ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken,
+            ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken,
+        ].includes(n.operatorToken.kind)) {
             return combine([visit(n.left), combine([empty, visit(n.right)], true)]);
         }
         if (ts.isForStatement(n)) {
@@ -236,10 +244,15 @@ function analyzeAsks(root, sites) {
             const iteration = combine([visit(n.statement), test]);
             return combine([ts.isWhileStatement(n) ? test : repeat(iteration, 1), repeat(iteration, null)]);
         }
-        const tasks = promiseTasks(n);
-        if (tasks && ts.isArrayLiteralExpression(tasks) && tasks.elements.every(e => sites.has(e))) {
-            const branches = tasks.elements.map(visit);
-            return branches.every(b => b === single) ? batch(branches.length) : combine(branches);
+        const argument = promiseTasks(n);
+        const tasks = argument && unwrap(argument);
+        if (tasks && ts.isArrayLiteralExpression(tasks)) {
+            const elements = tasks.elements.map(unwrap);
+            const branches = elements.map(visit);
+            if (branches.every((part, i) => part === empty || (part === single && sites.has(elements[i])))) {
+                return batch(branches.filter(part => part === single).length);
+            }
+            return combine(branches);
         }
         const children = [];
         n.forEachChild(child => {
@@ -258,7 +271,7 @@ function analyzeAsks(root, sites) {
             const local = { ...work, exit: Exit.None };
             return fill ? local : repeat(local, null);
         }
-        if (ts.isSwitchStatement(n) || ts.isTryStatement(n))
+        if (ts.isSwitchStatement(n) || ts.isTryStatement(n) || ts.isOptionalChain(n))
             return combine([empty, work], true);
         return work;
     }
@@ -507,26 +520,28 @@ export function compileWorkflow(scriptPath, source, mode) {
         if (askSites.size && main && ts.isFunctionDeclaration(main) && main.body)
             work = analyzeAsks(main.body, askSites);
         function collectRuntimeMetadata(node) {
-            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "hole" &&
-                node.arguments.length === 2 &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+            if (!ts.isCallExpression(node))
+                return node.forEachChild(collectRuntimeMetadata);
+            const declaration = checker.getResolvedSignature(node)?.declaration;
+            if (declaration?.getSourceFile().fileName !== "/__wf_facade__.d.ts")
+                return node.forEachChild(collectRuntimeMetadata);
+            if (ts.isIdentifier(node.expression) && node.expression.text === "hole" && node.arguments.length === 2) {
                 const bindings = checker.getSymbolsInScope(node, ts.SymbolFlags.Value)
                     .filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration) => declaration.getSourceFile() === checkedSource && declaration.getStart(checkedSource) >= WRAP_PREFIX.length))
                     .map((symbol) => symbol.getName());
                 holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
             }
-            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "agent" &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+            if (ts.isIdentifier(node.expression) && node.expression.text === "agent") {
                 const persona = node.arguments[1];
                 if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
                     diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
                 }
             }
-            if (ts.isCallExpression(node) &&
-                ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+            if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
                 askSites.add(node);
-                if (!canBuildContracts || node.typeArguments?.length !== 1)
+                // Only direct .ask calls carry a result contract in the runtime transform.
+                if (!canBuildContracts || node.typeArguments?.length !== 1 || !ts.isPropertyAccessExpression(node.expression) ||
+                    node.expression.name.text !== "ask")
                     return node.forEachChild(collectRuntimeMetadata);
                 const argument = node.typeArguments[0];
                 const name = argument.getText(checkedSource);

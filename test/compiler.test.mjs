@@ -5,6 +5,28 @@ import { workflowFixture } from "./helpers.mjs";
 
 const compile = (source) => compileWorkflow("wf.ts", source, "run");
 
+test("the estimate counts subagent aliases and ignores unrelated ask methods", () => {
+  const compiled = compile(`
+    const { ask: send } = agent();
+    const other = { ask() {} };
+    for (let i=0;i<5;i++) { other.ask(); await send("a"); }
+  `);
+  assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+  assert.equal(compiled.askSites, 1);
+  assert.deepEqual(compiled.askRange, { min: 5, max: 5 });
+  assert.deepEqual(compile('while(args.more) await agent()["ask"]("a");').askRange, { min: 0, max: null });
+});
+
+test("the minimum excludes asks skipped by short-circuit assignments or optional calls", () => {
+  for (const expression of ['result ||= await agent().ask("a")', 'result &&= await agent().ask("a")',
+    'result ??= await agent().ask("a")', 'await maybe?.ask("a")', 'await maybe?.ask?.("a")']) {
+    const compiled = compile(`let result = "existing"; const maybe = args.run ? agent() : undefined;
+      for (let i=0;i<5;i++) ${expression};`);
+    assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+    assert.deepEqual(compiled.askRange, { min: 0, max: 5 }, expression);
+  }
+});
+
 test("ask ranges count bounded iterations, alternatives and optional exits", () => {
   const ask = 'await agent().ask("inspect");';
   for (const [source, min, max] of [

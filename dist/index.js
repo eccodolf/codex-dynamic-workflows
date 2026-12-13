@@ -228717,6 +228717,11 @@ function iterations(loop) {
   return writes(loop.statement) ? null : count2;
 }
 function analyzeAsks(root, sites) {
+  function unwrap(expression) {
+    while (import_typescript3.default.isParenthesizedExpression(expression) || import_typescript3.default.isAssertionExpression(expression) || import_typescript3.default.isSatisfiesExpression(expression) || import_typescript3.default.isNonNullExpression(expression))
+      expression = expression.expression;
+    return expression;
+  }
   function visit(n) {
     if (!n)
       return empty;
@@ -228732,7 +228737,10 @@ function analyzeAsks(root, sites) {
     if (import_typescript3.default.isBinaryExpression(n) && [
       import_typescript3.default.SyntaxKind.AmpersandAmpersandToken,
       import_typescript3.default.SyntaxKind.BarBarToken,
-      import_typescript3.default.SyntaxKind.QuestionQuestionToken
+      import_typescript3.default.SyntaxKind.QuestionQuestionToken,
+      import_typescript3.default.SyntaxKind.AmpersandAmpersandEqualsToken,
+      import_typescript3.default.SyntaxKind.BarBarEqualsToken,
+      import_typescript3.default.SyntaxKind.QuestionQuestionEqualsToken
     ].includes(n.operatorToken.kind)) {
       return combine([visit(n.left), combine([empty, visit(n.right)], true)]);
     }
@@ -228750,10 +228758,15 @@ function analyzeAsks(root, sites) {
       const iteration = combine([visit(n.statement), test]);
       return combine([import_typescript3.default.isWhileStatement(n) ? test : repeat(iteration, 1), repeat(iteration, null)]);
     }
-    const tasks = promiseTasks(n);
-    if (tasks && import_typescript3.default.isArrayLiteralExpression(tasks) && tasks.elements.every((e) => sites.has(e))) {
-      const branches = tasks.elements.map(visit);
-      return branches.every((b) => b === single) ? batch(branches.length) : combine(branches);
+    const argument = promiseTasks(n);
+    const tasks = argument && unwrap(argument);
+    if (tasks && import_typescript3.default.isArrayLiteralExpression(tasks)) {
+      const elements = tasks.elements.map(unwrap);
+      const branches = elements.map(visit);
+      if (branches.every((part, i) => part === empty || part === single && sites.has(elements[i]))) {
+        return batch(branches.filter((part) => part === single).length);
+      }
+      return combine(branches);
     }
     const children = [];
     n.forEachChild((child) => {
@@ -228772,7 +228785,7 @@ function analyzeAsks(root, sites) {
       const local = { ...work, exit: Exit.None };
       return fill ? local : repeat(local, null);
     }
-    if (import_typescript3.default.isSwitchStatement(n) || import_typescript3.default.isTryStatement(n))
+    if (import_typescript3.default.isSwitchStatement(n) || import_typescript3.default.isTryStatement(n) || import_typescript3.default.isOptionalChain(n))
       return combine([empty, work], true);
     return work;
   }
@@ -228977,19 +228990,24 @@ function compileWorkflow(scriptPath, source, mode) {
   const canBuildContracts = !diagnostics.some((diagnostic) => diagnostic.category === "error");
   if (mode === "run") {
     let collectRuntimeMetadata2 = function(node2) {
-      if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "hole" && node2.arguments.length === 2 && checker.getResolvedSignature(node2)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
-        const bindings = checker.getSymbolsInScope(node2, import_typescript3.default.SymbolFlags.Value).filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration) => declaration.getSourceFile() === checkedSource && declaration.getStart(checkedSource) >= WRAP_PREFIX.length)).map((symbol) => symbol.getName());
+      if (!import_typescript3.default.isCallExpression(node2))
+        return node2.forEachChild(collectRuntimeMetadata2);
+      const declaration = checker.getResolvedSignature(node2)?.declaration;
+      if (declaration?.getSourceFile().fileName !== "/__wf_facade__.d.ts")
+        return node2.forEachChild(collectRuntimeMetadata2);
+      if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "hole" && node2.arguments.length === 2) {
+        const bindings = checker.getSymbolsInScope(node2, import_typescript3.default.SymbolFlags.Value).filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration2) => declaration2.getSourceFile() === checkedSource && declaration2.getStart(checkedSource) >= WRAP_PREFIX.length)).map((symbol) => symbol.getName());
         holeBindings[node2.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
-      if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "agent" && checker.getResolvedSignature(node2)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+      if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
         const persona = node2.arguments[1];
         if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
       }
-      if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && checker.getResolvedSignature(node2)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+      if (import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask") {
         askSites.add(node2);
-        if (!canBuildContracts || node2.typeArguments?.length !== 1)
+        if (!canBuildContracts || node2.typeArguments?.length !== 1 || !import_typescript3.default.isPropertyAccessExpression(node2.expression) || node2.expression.name.text !== "ask")
           return node2.forEachChild(collectRuntimeMetadata2);
         const argument = node2.typeArguments[0];
         const name = argument.getText(checkedSource);
