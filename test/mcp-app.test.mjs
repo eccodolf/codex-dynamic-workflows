@@ -147,6 +147,33 @@ test("the desktop diagram carries recorded pass numbers and excludes raw branch 
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHOICE/);
 });
 
+test("attempt metrics use opaque identifiers and keep full totals in a bounded inspection", async t => {
+  const { engine, workspace, connect } = await fixture(t);
+  const run = engine.createRun({ workspace, name: "Metrics", script: workflowFixture('phase("Review"); return 1;') });
+  const attempts = [];
+  for (let i = 0; i < 130; i++) {
+    const identity = {
+      executionId: "PRIVATE_EXEC", askId: "PRIVATE_ASK" + i, attempt: 1, visitId: "PRIVATE_VISIT" + i,
+      phase: "Review", model: i === 129 ? "C:\\PRIVATE_MODEL" : "fixture-model", tokens: 10, cachedTokens: 2,
+    };
+    run.journal.append({ k: "usage", ...identity });
+    attempts.push({ ...identity, state: "completed", queuedMs: 1, startMs: 2, endMs: 3, prompt: "PRIVATE_PROMPT" });
+  }
+  run.journal.close();
+  fs.writeFileSync(path.join(run.dir, "activity.json"), JSON.stringify({ version: 1, agents: [], attempts }));
+  const client = await connect({ enabled: true, supported: true });
+  const result = await client.callTool({ name: "workflow_inspect", arguments: { run_id: run.id } });
+  const summary = result.structuredContent;
+  assert.equal(summary.timelineTruncated, true);
+  assert.ok(summary.attempts.length > 0 && summary.attempts.length < attempts.length);
+  assert.equal(summary.usageBreakdown.tokens, 1300);
+  assert.equal(summary.usageBreakdown.cachedTokens, 260);
+  assert.equal(summary.usageBreakdown.byPhase[0].phase, "0");
+  assert.equal(summary.usageBreakdown.byVisit.at(-1).visitId, summary.attempts.at(-1).visitId);
+  assert.equal(summary.attempts.at(-1).endMs, 3);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
+});
+
 test("the widget can open without an existing run", async (t) => {
   const { other, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: true, explicitWorkspace: false });

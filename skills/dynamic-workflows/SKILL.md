@@ -277,6 +277,12 @@ Use `workflow_amend` when the script itself needs a correction.
   `phaseInstances[].visitId`. Read `loopPath` from outermost to innermost.
   Check `historical`, `branchId` and `exitReason` before describing a retry.
   Leave missing branch and visit information unknown on older runs.
+  Match `monitor.attempts` by `executionId`, `askId` and `attempt`. The optional
+  `queuedMs`, `startMs` and `endMs` are offsets from the original run start.
+  Read totals from `usageBreakdown` and its `byPhase`, `byVisit` and `byModel`
+  groups. Cached input is included. Replaying a saved answer adds no attempt
+  or cost. Check `timelineTruncated` before using the compact `workflow_inspect`
+  rows to explain individual attempts.
   The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
   (with its token cost) and status lands there, timestamped. Tell the user they can
   `tail -f` it to watch the run with their own eyes.

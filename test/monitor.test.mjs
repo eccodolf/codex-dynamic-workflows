@@ -181,6 +181,61 @@ test("monitor persistence errors do not fail work, and a failed CLI exit is visi
   const bad=prepared(engine,'return await agent("broken").ask("FAIL_EXIT");');
   await bad.startExecution();assert.equal(bad.meta.status,"errored");assert.equal(entries(bad)[0].state,"errored");
   assert.match(entries(bad)[0].error,/exit|code|failed/i);
+  assert.equal(bad.snapshot().monitor.attempts[0].state, "errored");
+  assert.equal(bad.snapshot().usageBreakdown.tokens, 42);
+  assert.equal(bad.progress().usage, 42);
+});
+
+test("journal usage survives a stale activity file and an older ask without timing", t => {
+  const { engine, ws } = fixture(t), run = prepared(engine, "return 1;");
+  const identity = { askId: "active", executionId: "exec", attempt: 1 };
+  run.journal.append({ k: "usage", ...identity, tokens: 10, cachedTokens: 2 });
+  run.journal.append({ k: "usage", askId: askActivityId("old"), attempt: 1, tokens: 4 });
+  run.journal.append({ k: "ask", key: "old", phase: "Old", model: "fixture-model", agent: "old",
+    seq: 1, prompt: "?", result: "!", tokens: 4 });
+  fs.writeFileSync(path.join(run.dir, "activity.json"), JSON.stringify({
+    version: 1, agents: [], attempts: [{ ...identity, state: "running", tokens: 3 }],
+  }));
+  run.journal.close();
+  engine.runs.delete(run.id);
+  const { monitor, usageBreakdown } = new Engine(ws).getRun(run.id).snapshot();
+  assert.equal(usageBreakdown.tokens, 14);
+  assert.equal(usageBreakdown.byPhase.find(r => r.phase === "Old")?.tokens, 4);
+  assert.equal(usageBreakdown.byModel.find(r => r.model === "fixture-model")?.tokens, 4);
+  assert.equal(monitor.attempts.length, 1);
+  assert.equal(monitor.attempts[0].tokens, 10);
+  assert.equal(monitor.attempts[0].cachedTokens, 2);
+  assert.equal(monitor.attempts[0].endMs, undefined);
+});
+
+test("usage groups include discarded cards and merge partial cumulative events per execution", t => {
+  const { engine, ws } = fixture(t), run = prepared(engine, "return 1;");
+  const usage = { k: "usage", executionId: "one", askId: "discarded", attempt: 1, phase: "Edit", visitId: "a", model: "first" };
+  run.journal.append({ ...usage, tokens: 10, cachedTokens: 5 });
+  run.journal.append({ ...usage, tokens: 10 });
+  run.journal.append({ ...usage, cachedTokens: 4 });
+  run.journal.append({ ...usage, executionId: "two", visitId: "b", model: "second", tokens: 12, cachedTokens: 3 });
+  run.journal.append({ k: "ask", key: "old", agent: "legacy", seq: 1, prompt: "?", result: "!", tokens: 2 });
+  fs.writeFileSync(path.join(run.dir, "activity.json"), JSON.stringify({ version: 1, agents: [], agentsDiscarded: 1 }));
+  run.journal.close();
+  engine.runs.delete(run.id);
+  const restored = new Engine(ws).getRun(run.id);
+  const { monitor, usageBreakdown, tokens, cachedTokens } = restored.snapshot();
+  assert.equal(monitor.truncated, true);
+  assert.deepEqual(monitor.attempts, []);
+  assert.equal(restored.progress().usage, 24);
+  assert.equal(tokens, 24);
+  assert.equal(cachedTokens, 8);
+  assert.equal(usageBreakdown.tokens, tokens);
+  assert.equal(usageBreakdown.cachedTokens, cachedTokens);
+  for (const rows of [usageBreakdown.byPhase, usageBreakdown.byModel, usageBreakdown.byVisit]) {
+    assert.equal(rows.reduce((sum, row) => sum + row.tokens, 0), tokens);
+    assert.equal(rows.reduce((sum, row) => sum + (row.cachedTokens ?? 0), 0), cachedTokens);
+  }
+  assert.equal(usageBreakdown.byPhase.find(r => r.phase === "Edit").tokens, 22);
+  assert.equal(usageBreakdown.byModel.find(r => r.model === "second").tokens, 12);
+  assert.equal(usageBreakdown.byVisit.find(r => r.visitId === "a").cachedTokens, 5);
+  assert.equal(usageBreakdown.byVisit.find(r => !r.visitId).cachedTokens, undefined);
 });
 
 test("reloading a bounded modern monitor does not replace retained live history with legacy saved answers",(t)=>{

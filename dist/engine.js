@@ -12,7 +12,7 @@ import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
 import { Journal } from "./journal.js";
 import { analyzePhases } from "./graph.js";
 import { Dashboards, renderChart } from "./dashboards.js";
-import { ActivityStore, askActivityId } from "./activity.js";
+import { ActivityStore, askActivityId, mergeUsage } from "./activity.js";
 import { prepareCodexRuntime, resolveCodexLaunch } from "./launcher.js";
 import { codexHome } from "./storage.js";
 import * as world from "./world.js";
@@ -272,6 +272,21 @@ export function acquireWorkflowOwner(dir, resource) {
     }
 }
 process.on("unhandledRejection", (reason) => onUnhandledWorkflowRejection.getStore()?.(reason));
+function attemptKey({ executionId, askId, attempt }) {
+    return `${executionId ?? ""}:${askId}:${attempt}`;
+}
+function usageBy(rows, key) {
+    const groups = new Map();
+    for (const row of rows) {
+        const group = groups.get(row[key]) ?? { [key]: row[key] };
+        if (row.tokens !== undefined)
+            group.tokens = (group.tokens ?? 0) + row.tokens;
+        if (row.cachedTokens !== undefined)
+            group.cachedTokens = (group.cachedTokens ?? 0) + row.cachedTokens;
+        groups.set(row[key], group);
+    }
+    return [...groups.values()];
+}
 export class WfRun {
     events = new EventEmitter();
     id;
@@ -419,7 +434,8 @@ export class WfRun {
         this.executionId = newId("exec");
         let context;
         try {
-            this.activity.beginExecution();
+            this.meta.startedAt ??= new Date().toISOString();
+            this.activity.beginExecution(this.executionId, this.meta.startedAt);
             this.runtimePromise = undefined;
             this.quotaCheck = undefined;
             this.result = undefined;
@@ -444,7 +460,6 @@ export class WfRun {
             this.reportCounts.clear();
             this.replayedAsks = 0;
             this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
-            this.meta.startedAt ??= new Date().toISOString();
             this.meta.finishedAt = undefined;
             this.meta.progress = undefined;
             this.meta.modelFailure = undefined;
@@ -984,7 +999,7 @@ export class WfRun {
                                 const context = !sessionId && history.length
                                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                                     : "";
-                                return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId);
+                                return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
                             });
                             let escalated;
                             let result;
@@ -1005,6 +1020,7 @@ export class WfRun {
                                         break;
                                     }
                                     task = "Finish the original task using the owner's clarification. " + JSON.stringify({ prompt, question, answer });
+                                    this.activity.transition(activityId, "retrying", "continuing with clarification");
                                     pending = undefined;
                                 }
                                 const reply = await send(task);
@@ -1066,7 +1082,7 @@ export class WfRun {
             },
         };
     }
-    async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId) {
+    async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
         const generation = this.execGeneration;
         const launch = () => this.sharedAskPool.run(async () => {
             const current = () => this.executing && !this.stopped && generation === this.execGeneration;
@@ -1093,10 +1109,9 @@ export class WfRun {
                         throw new Error(reason);
                     }
                 }
-                // The bounded activity history can evict a queued ask before it starts.
-                const attemptId = this.activity.beginAttempt(activityId, runtime.version) ||
-                    this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
-                const write = sandbox === "read-only" ? undefined : { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
+                const attemptId = this.activity.beginAttempt(activityId, runtime.version);
+                const identity = { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
+                const write = sandbox === "read-only" ? undefined : identity;
                 if (write)
                     this.journal.append({ k: "ask_started", key, ...write });
                 let launched = false;
@@ -1115,7 +1130,7 @@ export class WfRun {
                         if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool")
                             observedEffects = true;
                         if (event.kind === "usage") {
-                            this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, visitId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                            this.journal.append({ k: "usage", ...identity, phase: phase || undefined, model: opts?.model || undefined, tokens: event.tokens, cachedTokens: event.cachedTokens });
                         }
                         this.activity.observe(activityId, attemptId, event);
                         if (event.kind === "warning")
@@ -1234,26 +1249,38 @@ export class WfRun {
     }
     observedUsage() {
         const attempts = new Map();
+        const answers = new Map();
         const trackedAsks = new Set();
         const journal = this.journal.all();
+        for (const entry of journal)
+            if (entry.k === "ask")
+                answers.set(askActivityId(entry.key), entry);
         for (const entry of journal) {
             if (entry.k !== "usage")
                 continue;
             trackedAsks.add(entry.askId);
-            attempts.set(`${entry.executionId ?? ""}:${entry.askId}:${entry.attempt}`, entry);
+            const key = attemptKey(entry);
+            const answer = answers.get(entry.askId);
+            const row = attempts.get(key) ?? {
+                phase: entry.phase ?? answer?.phase, model: entry.model ?? answer?.model, visitId: entry.visitId,
+            };
+            mergeUsage(row, entry);
+            attempts.set(key, row);
+        }
+        // Older runs may have only the settled answer's usage.
+        for (const [id, entry] of answers) {
+            if (trackedAsks.has(id))
+                continue;
+            const row = { phase: entry.phase, visitId: entry.visitId, model: entry.model };
+            mergeUsage(row, entry);
+            attempts.set(id, row);
         }
         const total = { tokens: 0, cachedTokens: 0 };
         for (const entry of attempts.values()) {
             total.tokens += entry.tokens ?? 0;
             total.cachedTokens += entry.cachedTokens ?? 0;
         }
-        for (const entry of journal) {
-            if (entry.k !== "ask" || trackedAsks.has(askActivityId(entry.key)))
-                continue;
-            total.tokens += entry.tokens ?? 0;
-            total.cachedTokens += entry.cachedTokens ?? 0;
-        }
-        return total;
+        return { ...total, attempts };
     }
     /** Stop the run when the declared token budget is exhausted; an amend that raises the cap resumes it. */
     enforceBudget() {
@@ -1822,8 +1849,20 @@ export class WfRun {
                 traces.set(e.visitId, trace);
             }
         const askEntries = entries.filter((e) => e.k === "ask");
-        const { tokens, cachedTokens } = this.observedUsage();
+        const { tokens, cachedTokens, attempts } = this.observedUsage();
+        const usageBreakdown = {
+            tokens, cachedTokens, byPhase: usageBy(attempts.values(), "phase"),
+            byVisit: usageBy(attempts.values(), "visitId"), byModel: usageBy(attempts.values(), "model"),
+        };
         const monitor = this.activity.snapshot(this.executing && !this.settled);
+        // A crash can leave activity.json behind the last usage record.
+        for (const row of monitor.attempts) {
+            const usage = attempts.get(attemptKey(row));
+            if (usage) {
+                row.tokens = usage.tokens;
+                row.cachedTokens = usage.cachedTokens;
+            }
+        }
         // per-subagent cost breakdown, in dispatch order
         const agents = new Map();
         for (const e of askEntries) {
@@ -1874,6 +1913,7 @@ export class WfRun {
             }),
             agents: [...agents.values()],
             monitor,
+            usageBreakdown,
             estimatedUSD: this.meta.estimatedUSD,
             progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
             replayedAsks: this.replayedAsks,

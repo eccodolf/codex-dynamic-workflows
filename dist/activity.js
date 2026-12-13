@@ -1,9 +1,16 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { shortHash, truncate } from "./util.js";
+import { newId, shortHash, truncate } from "./util.js";
+export function mergeUsage(target, event) {
+    for (const key of ["tokens", "cachedTokens"]) {
+        const value = event[key];
+        if (value !== undefined && Number.isSafeInteger(value) && value >= 0)
+            target[key] = Math.max(target[key] ?? 0, value);
+    }
+}
 const ACTIVE = new Set(["queued", "starting", "running", "waiting_question", "retrying", "unknown"]);
 const KINDS = new Set(["session", "turn", "message", "command", "stdout", "stderr", "file_change", "tool", "plan", "warning", "error", "usage", "lifecycle", "result"]);
-const LIMITS = { agents: 500, events: 2000, bytes: 2 * 1024 * 1024, eventChars: 16_384, diskBytes: 4 * 1024 * 1024 };
+const LIMITS = { agents: 500, attempts: 1000, events: 2000, bytes: 2 * 1024 * 1024, eventChars: 16_384, diskBytes: 4 * 1024 * 1024 };
 export function askActivityId(key) {
     return `ask-${shortHash(key, 24)}`;
 }
@@ -12,14 +19,18 @@ export class ActivityStore {
     dir;
     readOnly;
     agents = new Map();
-    ownedAsks = new Set();
+    // A queued request can outlive its card in a large fan-out.
+    ownedAsks = new Map();
+    attempts = [];
+    attemptsDiscarded = 0;
+    executionId = newId("exec");
+    started = Date.now();
     records = [];
     sizes = [];
     bytes = 0;
     diskBytes = 0;
     cursor = 0;
     lastSaved = 0;
-    usage = new Map();
     agentsDiscarded = 0;
     storageError;
     constructor(dir, readOnly = false) {
@@ -27,85 +38,112 @@ export class ActivityStore {
         this.readOnly = readOnly;
         this.load();
     }
-    beginExecution() {
+    beginExecution(executionId = newId("exec"), startedAt) {
+        this.executionId = executionId;
+        if (startedAt)
+            this.started = Date.parse(startedAt);
         this.ownedAsks.clear();
+    }
+    elapsed() {
+        const ms = Date.now() - this.started;
+        return ms >= 0 ? ms : undefined;
     }
     queue(input) {
         const previous = this.agents.get(input.id);
-        this.ownedAsks.add(input.id);
-        this.agents.set(input.id, { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: new Date().toISOString(), history: "live" });
+        const item = { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: new Date().toISOString(), history: "live" };
+        this.ownedAsks.set(input.id, { item, queuedMs: this.elapsed() });
+        this.agents.set(input.id, item);
         if (this.agents.size > LIMITS.agents) {
             const oldest = this.agents.keys().next().value;
             this.agents.delete(oldest);
-            this.ownedAsks.delete(oldest);
             this.agentsDiscarded++;
         }
         this.transition(input.id, "queued", "queued");
     }
     transition(id, state, text, extra = {}) {
-        const item = this.agents.get(id);
-        if (!item)
+        const active = this.ownedAsks.get(id);
+        if (!active)
             return;
+        const { item, current } = active;
         const now = new Date().toISOString();
         Object.assign(item, extra, { state });
+        if (current) {
+            current.state = state;
+            if (state === "running")
+                current.startMs ??= this.elapsed();
+        }
+        if (state === "retrying") {
+            active.current = undefined;
+            active.queuedMs = this.elapsed();
+        }
         if (state === "running")
             item.startedAt ??= now;
         if (!ACTIVE.has(state)) {
             item.endedAt = now;
             item.pid = undefined;
+            this.ownedAsks.delete(id);
         }
         this.writeOutput(item, { kind: "lifecycle", text });
         this.flush();
     }
     beginAttempt(id, cliVersion) {
-        const item = this.agents.get(id);
-        if (!item)
+        const active = this.ownedAsks.get(id);
+        if (!active)
             return 0;
+        const { item, queuedMs } = active;
         item.attempt++;
+        active.current = {
+            askId: id, executionId: this.executionId, attempt: item.attempt, state: "starting",
+            phase: item.phase, visitId: item.visitId, model: item.model, queuedMs,
+        };
+        this.attempts.push(active.current);
+        if (this.attempts.length > LIMITS.attempts) {
+            this.attempts.shift();
+            this.attemptsDiscarded++;
+        }
         this.transition(id, "starting", `starting attempt ${item.attempt}`, { pid: undefined, cliVersion });
         return item.attempt;
     }
     observe(id, attempt, event) {
-        const item = this.agents.get(id);
-        if (!item || !this.ownedAsks.has(id) || item.attempt !== attempt || !ACTIVE.has(item.state))
+        const active = this.ownedAsks.get(id);
+        if (!active?.current || active.current.attempt !== attempt)
             return;
+        const { item, current } = active;
         item.lastEventAt = new Date().toISOString();
         item.lastEvent = event.event ?? event.kind;
         if (event.sessionId)
             item.sessionId = event.sessionId;
         if (event.tokens !== undefined || event.cachedTokens !== undefined) {
-            const key = `${id}:${attempt}`;
-            const previous = this.usage.get(key) ?? { tokens: 0, cached: 0 };
-            if (event.tokens !== undefined)
-                item.tokens = (item.tokens ?? 0) + Math.max(0, event.tokens - previous.tokens);
-            if (event.cachedTokens !== undefined)
-                item.cachedTokens = (item.cachedTokens ?? 0) + Math.max(0, event.cachedTokens - previous.cached);
-            this.usage.set(key, { tokens: Math.max(previous.tokens, event.tokens ?? 0), cached: Math.max(previous.cached, event.cachedTokens ?? 0) });
-            if (this.usage.size > LIMITS.agents)
-                this.usage.delete(this.usage.keys().next().value);
+            const { tokens = 0, cachedTokens = 0 } = current;
+            mergeUsage(current, event);
+            if (current.tokens !== undefined)
+                item.tokens = (item.tokens ?? 0) + current.tokens - tokens;
+            if (current.cachedTokens !== undefined)
+                item.cachedTokens = (item.cachedTokens ?? 0) + current.cachedTokens - cachedTokens;
         }
         this.writeOutput(item, event);
         if (Date.now() - this.lastSaved > 250)
             this.flush();
     }
     processExited(id, attempt) {
-        const item = this.agents.get(id);
-        if (this.ownedAsks.has(id) && item?.attempt === attempt) {
-            item.pid = undefined;
-            this.flush();
-        }
+        const active = this.ownedAsks.get(id);
+        if (!active?.current || active.current.attempt !== attempt)
+            return;
+        active.item.pid = undefined;
+        if (active.current.startMs !== undefined)
+            active.current.endMs ??= this.elapsed();
+        this.flush();
     }
     complete(id, value) {
-        const item = this.agents.get(id);
+        const item = this.ownedAsks.get(id)?.item;
         if (!item)
             return;
         this.writeOutput(item, { kind: "result", text: display(value) });
         this.transition(id, "completed", "completed");
     }
     finishPending(state, reason) {
-        for (const item of this.agents.values())
-            if (this.ownedAsks.has(item.id) && ACTIVE.has(item.state))
-                this.transition(item.id, state, reason, { pid: undefined });
+        for (const id of this.ownedAsks.keys())
+            this.transition(id, state, reason, { pid: undefined });
     }
     /** Seed legacy answers without writes; reconcile interrupted modern completions on replay. */
     savedResult(input, value) {
@@ -130,7 +168,6 @@ export class ActivityStore {
         if (this.agents.size > LIMITS.agents) {
             const oldest = this.agents.keys().next().value;
             this.agents.delete(oldest);
-            this.ownedAsks.delete(oldest);
             this.agentsDiscarded++;
         }
         this.retain({ id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
@@ -138,12 +175,15 @@ export class ActivityStore {
     snapshot(owned) {
         return {
             owned,
+            attempts: this.attempts.map(row => (row.state === "running" || row.state === "starting") &&
+                (!owned || this.ownedAsks.get(row.askId)?.current !== row) ? { ...row, state: "unknown" } : { ...row }),
+            attemptsDiscarded: this.attemptsDiscarded,
             agents: [...this.agents.values()].map((item) => (!owned || !this.ownedAsks.has(item.id)) && ACTIVE.has(item.state)
                 ? { ...item, state: "unknown", lastKnownState: item.state }
                 : { ...item }),
             outputCursor: this.cursor,
             retainedFrom: this.records[0]?.id ?? this.cursor + 1,
-            truncated: this.agentsDiscarded > 0 || (this.records[0]?.id ?? this.cursor + 1) > 1,
+            truncated: this.agentsDiscarded > 0 || this.attemptsDiscarded > 0 || (this.records[0]?.id ?? this.cursor + 1) > 1,
             agentsDiscarded: this.agentsDiscarded,
             storageError: this.storageError,
             limits: { ...LIMITS },
@@ -206,7 +246,10 @@ export class ActivityStore {
         if (this.readOnly)
             return;
         try {
-            fs.writeFileSync(path.join(this.dir, "activity.json"), JSON.stringify({ version: 1, cursor: this.cursor, agents: [...this.agents.values()], agentsDiscarded: this.agentsDiscarded }), { mode: 0o600 });
+            fs.writeFileSync(path.join(this.dir, "activity.json"), JSON.stringify({
+                version: 1, cursor: this.cursor, agents: [...this.agents.values()], agentsDiscarded: this.agentsDiscarded,
+                attempts: this.attempts, attemptsDiscarded: this.attemptsDiscarded,
+            }), { mode: 0o600 });
             this.lastSaved = Date.now();
         }
         catch (error) {
@@ -227,6 +270,11 @@ export class ActivityStore {
                 for (const item of data.agents.slice(-LIMITS.agents)) {
                     if (typeof item.id === "string" && typeof item.agent === "string" && typeof item.state === "string")
                         this.agents.set(item.id, item);
+                }
+                if (Array.isArray(data.attempts)) {
+                    this.attemptsDiscarded = (data.attemptsDiscarded ?? 0) + Math.max(0, data.attempts.length - LIMITS.attempts);
+                    this.attempts = data.attempts.slice(-LIMITS.attempts).filter(row => typeof row?.askId === "string" && typeof row.executionId === "string" && Number.isSafeInteger(row.attempt) && row.attempt > 0 &&
+                        (ACTIVE.has(row.state) || ["completed", "stopped", "errored"].includes(row.state)));
                 }
             }
             catch (error) {
