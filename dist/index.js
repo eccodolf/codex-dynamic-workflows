@@ -228076,7 +228076,7 @@ function analyzePhases(source) {
       graph.edges.push({ from, to, kind });
     }
   }
-  function stamp(n, phase, marker) {
+  function stamp(n, phase, marker, nameLookup = marker === void 0) {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
       if (previous.phase !== phase) {
@@ -228085,12 +228085,13 @@ function analyzePhases(source) {
       }
       if (previous.marker !== marker)
         previous.marker = void 0;
+      previous.nameLookup &&= nameLookup;
       return;
     }
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
-    sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
+    sites.set(n.getStart(sf), { phase, marker, nameLookup, id: `site-${shortHash(key, 16)}-${occurrence}` });
   }
   function unwrap(n) {
     while (import_typescript.default.isAsExpression(n) || import_typescript.default.isSatisfiesExpression(n) || import_typescript.default.isParenthesizedExpression(n))
@@ -228170,8 +228171,11 @@ function analyzePhases(source) {
     else
       expression(n, f);
   }
-  function closure(n, f, args = []) {
+  const frame = (n) => import_typescript.default.findAncestor(n.parent, (p) => import_typescript.default.isFunctionLike(p) || import_typescript.default.isIterationStatement(p, false));
+  function closure(n, f, args = [], call) {
     const child = fork(f);
+    if (f.marker !== void 0)
+      child.nameLookup = f.nameLookup === void 0 && !!call && frame(call) === frame(n);
     for (let i = 0; i < n.parameters.length; i++)
       bind(n.parameters[i].name, args[i] ?? /* @__PURE__ */ new Set(), child);
     if (n.body && !import_typescript.default.isBlock(n.body))
@@ -228291,6 +228295,7 @@ function analyzePhases(source) {
           edge(from, id2, "control");
         f.phase = id2;
         f.marker = n.getStart(sf);
+        f.nameLookup = void 0;
         f.frontier = /* @__PURE__ */ new Set();
         stamp(n, id2, f.marker);
         return /* @__PURE__ */ new Set();
@@ -228312,6 +228317,7 @@ function analyzePhases(source) {
           const child = fork(f);
           child.phase = id2;
           child.marker = void 0;
+          child.nameLookup = void 0;
           child.frontier = /* @__PURE__ */ new Set([id2]);
           return closure(fill, child);
         }
@@ -228328,7 +228334,7 @@ function analyzePhases(source) {
           hint(f, "Promise." + prop.name.text);
         }
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
-          stamp(n, f.phase, f.marker);
+          stamp(n, f.phase, f.marker, f.nameLookup);
           for (const from of inputs)
             edge(from, f.phase, "data");
           return new Set(f.phase ? [f.phase] : []);
@@ -228346,7 +228352,7 @@ function analyzePhases(source) {
         return union2(inputs, expression(prop.expression, f));
       }
       if (named(n.expression, "report"))
-        stamp(n, f.phase, f.marker);
+        stamp(n, f.phase, f.marker, f.nameLookup);
       const helper = import_typescript.default.isIdentifier(n.expression) && helpers.get(n.expression.text);
       if (helper) {
         const key = n.expression.getText(sf);
@@ -228355,7 +228361,7 @@ function analyzePhases(source) {
           return inputs;
         }
         visiting.add(key);
-        const result2 = closure(helper, f, args);
+        const result2 = closure(helper, f, args, n);
         visiting.delete(key);
         return result2;
       }
@@ -229494,7 +229500,7 @@ function buildExecSource(source, holeBindings = {}) {
         const site = sites.get(node2.getStart(sf));
         const args = node2.arguments.map((a) => import_typescript4.default.visitNode(a, visit));
         const phase = import_typescript4.default.factory.createStringLiteral(site?.phase ?? "");
-        const visitId = site?.phase ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
+        const visitId = site?.phase && (site.marker !== void 0 || site.nameLookup) ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
         if (isAsk && import_typescript4.default.isPropertyAccessExpression(node2.expression)) {
           const t = node2.typeArguments?.[0];
           const typeName = t?.getText(sf);
