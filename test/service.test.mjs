@@ -32,7 +32,8 @@ test("the installed bridge survives disconnect, keeps live questions and isolate
     }
     for (const c of clients) await c.close();
     await waitFor(() => !active());
-    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // The worker removes its key before Windows releases its working directory.
+    await fs.promises.rm(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   const a = await connect();
   const draft = rpcBody(await a.call("workflow_plan", { task: "summarize", model: "fixture" }));
