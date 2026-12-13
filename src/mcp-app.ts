@@ -132,11 +132,15 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
   const metrics = inspectionMetrics(monitor, snapshot.usageBreakdown as UsageBreakdown, ids);
   const timelineTruncated = metrics.truncated || visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
   const counts = (value: unknown) => Array.isArray(value) ? value.length : 0;
+  const patch = snapshot.integration;
   const summary = {
     run_id: run.id,
     name: truncate(run.meta.name, 160),
     status: run.meta.status,
     pauseState: pauseState(run.meta),
+    integration: patch && ["approved", "rejected", "blocked", "conflict", "empty", "applied", "unknown"].includes(patch.status)
+      ? { status: patch.status, fileCount: counts(patch.files), digest: patch.digest?.match(/^[a-f0-9]{64}$/)?.[0].slice(0, 12) }
+      : undefined,
     execution: snapshot.execution,
     phases: counts(snapshot.phases),
     questions: counts(snapshot.questions),
@@ -372,6 +376,7 @@ const bridge = `(() => {
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");
     }
+    ui.integration(summary.integration);
     ui.forecast(summary.forecast, summary.durationMs, summary.runs.find(run => run.run_id === selected)?.progress?.usage);
     drawGraph(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
@@ -500,6 +505,7 @@ button:hover{background:var(--tint)}
 <dl><div><dt>Фазы</dt><dd id="phases"></dd></div><div><dt>Запросы агентам</dt><dd id="agents"></dd></div>
 <div><dt>Вопросы</dt><dd id="questions"></dd></div><div><dt>Продолжения</dt><dd id="continuations"></dd></div>
 <div><dt>Материалы</dt><dd id="artifacts"></dd></div></dl>
+<p id="integration" role="status" hidden></p>
 <table id="forecast" aria-label="Прогноз и факт" hidden></table>
 <section id="diagram" hidden><h2>Граф фаз</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
 <section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>

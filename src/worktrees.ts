@@ -62,12 +62,12 @@ function privateDir(dir: string, name: string): void {
   if (!fs.lstatSync(target).isDirectory()) throw new Error("Expected a private run directory.");
 }
 
-export function patchPath(dir: string, patch: WriterPatch): string {
+export function patchPath(dir: string, patch: Pick<WriterPatch, "digest">): string {
   if (!/^[a-f0-9]{64}$/.test(patch.digest)) throw new Error("Invalid patch digest.");
   return path.join(dir, "patches", patch.digest + ".patch");
 }
 
-export function readPatch(dir: string, patch: WriterPatch): Buffer {
+export function readPatch(dir: string, patch: Pick<WriterPatch, "digest">): Buffer {
   const file = patchPath(dir, patch);
   if (!fs.lstatSync(path.dirname(file)).isDirectory() || !fs.lstatSync(file).isFile()) throw new Error("Expected a regular patch file.");
   const data = fs.readFileSync(file);

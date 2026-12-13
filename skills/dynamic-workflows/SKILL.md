@@ -115,9 +115,20 @@ Rules the compiler enforces:
   `writes`. Show the exact script, `settings.baseHead` and `summary.writes`
   before requesting approval and passing the draft confirmation to
   `workflow_start`. Each writer gets a detached checkout. `world.run` is
-  disabled. Read-only agents and workflow reads see the original project.
+  disabled. Script readers see the original project. Explain before starting
+  that a nonempty combined patch gets an extra independent read-only review
+  charged to the workflow budget in a separate integration worktree.
   Inspect `workflow_status.patches` for local paths, digests and violations.
   Keep patches private and preserve any failed writer's checkout for review.
+- Check `workflow_status.integration` before proposing application. Report
+  blocked paths, conflicts or rejection to the owner. For an approved result,
+  call `workflow_apply({ run_id })` and show the project, base, files, summary,
+  digest and feedback. Only after separate owner approval repeat the call
+  with that preview's `confirmation` in the same session. When the caller
+  root is unknown, pass the same absolute `workspace` on both calls. Consent to
+  start workflows never covers application. Leave changes unstaged. If the
+  outcome is `unknown`, compare local edits and new files with the retained
+  patch and report what you found. Never retry automatically.
 - **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.
 - Phases and holes have literal names, unique among themselves.
 - Caps **reject rather than truncate**: narrow the glob instead of fanning out over a

@@ -41,7 +41,8 @@ export function buildPrompt(req) {
     const parts = [];
     if (req.system)
         parts.push(`${req.system}\n`);
-    parts.push(CONTRACT);
+    if (!req.integrationReview)
+        parts.push(CONTRACT);
     if (req.isolatedWrites) {
         parts.push("Work only in this detached checkout. Leave changes uncommitted. Do not switch branches or push. Allowed paths: " + JSON.stringify(req.isolatedWrites));
     }
@@ -145,7 +146,7 @@ export async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS
         let child;
         try {
             child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], {
-                cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites ? worktreeEnv() : undefined,
+                cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites || req.integrationReview ? worktreeEnv() : undefined,
             });
         }
         catch (err) {

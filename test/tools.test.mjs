@@ -51,6 +51,7 @@ test("the tool surface is complete", () => {
     "workflow_stop",
     "workflow_resume",
     "workflow_rerun",
+    "workflow_apply",
     "workflow_retune",
     "workflow_amend",
     "workflow_fill_hole",
@@ -69,6 +70,17 @@ test("the tool surface is complete", () => {
     "workflow_list_models",
     "workflow_list_runs",
   ]);
+});
+
+test("workflow_apply requires a run, with a separate confirmation for that run", async () => {
+  const { properties, required, additionalProperties } = TOOLS.find(t => t.name === "workflow_apply").inputSchema;
+  assert.deepEqual(required, ["run_id"]);
+  assert.equal(properties.confirmation.type, "string");
+  assert.equal(additionalProperties, false);
+  const draft = parse(await call("workflow_create", { script: workflowFixture("return 1;") }));
+  const result = await call("workflow_apply", { run_id: draft.run_id, confirmation: draft.confirmation });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /worktree|completed/i);
 });
 
 test("workflow_plan exposes an optional one- or two-round verification limit", () => {

@@ -13,6 +13,7 @@ export const PANEL_HTML = `<!doctype html>
 <nav id="run-lineage" aria-label="Версии запуска" class="artifact-actions" hidden><a id="run-predecessor" hidden></a><a id="run-successor" hidden></a></nav>
 <section id="run-execution" class="panel" aria-labelledby="execution-title" hidden>
   <h2 id="execution-title">Исполнение</h2><p id="execution-label" role="status"></p><p id="run-action" class="subtle" hidden></p>
+  <p id="integration" role="status" hidden></p>
   <button id="run-action-copy" type="button" hidden>Скопировать для Codex</button><p id="run-action-feedback" role="status"></p>
 </section>
 <section id="run-overview" aria-label="Сводка запуска" hidden>

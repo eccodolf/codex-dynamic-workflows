@@ -1,6 +1,7 @@
 import type { CodexRuntime } from "./launcher.js";
 import type { ChartSpec, ChartOptions } from "./dashboards.js";
 import type { WriterPatch } from "./worktrees.js";
+import type { Integration } from "./integration.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -22,7 +23,10 @@ export type ExitReason = "continue" | "break" | "condition" | "return" | "error"
 export type JournalEntry =
   | ({ k: "ask_started"; key: string } & WriteAttempt)
   | ({ k: "ask_finished"; key: string; needsCorrection?: true } & WriteAttempt)
-  | ({ k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; patch?: WriterPatch; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } } & Partial<WriteAttempt>)
+  | ({ k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; patch?: WriterPatch; reviewDigest?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } } & Partial<WriteAttempt>)
+  | ({ k: "integration" } & Integration)
+  | { k: "apply_started"; digest: string }
+  | { k: "apply_finished"; digest: string; outcome: "applied" | "unknown" }
   | { k: "usage"; askId: string; attempt: number; executionId?: string; visitId?: string; phase?: string; model?: string; tokens?: number; cachedTokens?: number }
   | { k: "run_started"; key: string; inputHash: string; visitId?: string; cmd: string; args: string[] }
   | { k: "run"; key: string; inputHash?: string; phase?: string; visitId?: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
@@ -130,7 +134,8 @@ export class Journal {
         offset += written;
         this.diskBytes += written;
       }
-      if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started") fs.fsyncSync(this.fd);
+      if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started" ||
+          entry.k === "apply_started" || entry.k === "apply_finished") fs.fsyncSync(this.fd);
       this.needsSeparator = false;
       this.appendRaw(entry);
     } catch (error) {

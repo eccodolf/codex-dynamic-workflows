@@ -580,8 +580,8 @@ root with workflow history outside the project. Review `settings.baseHead`,
 `summary.writes` and the script, then pass the current confirmation to
 `workflow_start`. Isolation disables `world.run` and ignores `auto_confirm`.
 Each writer keeps its own detached worktree at the approved commit. Writers
-can run concurrently even on the same path. Read-only agents, `files` and
-`git` still inspect the original project.
+can run concurrently even on the same path. Read-only agents in the script,
+`files` and `git` still inspect the original project.
 
 `workflow_status` lists private local `patches` with the agent, base commit,
 SHA-256 digest, files, declared paths and any scope violations. Undeclared
@@ -592,6 +592,28 @@ Check the retained worktrees beside the run's `script.ts` after a failure.
 Only clean writer checkouts with verified exports are removed on completion.
 An amendment keeps the base and can restore compatible edits. A rerun prepares
 a fresh draft against the current clean HEAD.
+
+At completion the engine combines the patches in dispatch order in another
+detached worktree. A scope violation blocks the set. A conflict lists affected
+files and preserves the original patches. For nonempty compatible changes, an
+independent read-only Codex turn reviews the combined tree. This extra turn
+counts toward the run's token budget. Check `workflow_status.integration` for
+the verdict and files. Both dashboards show the outcome and cannot apply edits.
+If the host does not identify the caller project, include its absolute
+`workspace` path on both calls.
+
+1. Call `workflow_apply({ run_id })` on a completed, approved run to preview the
+   project, base commit, files, change summary, SHA-256 digest and feedback.
+   The exact diff is in `patches/<digest>.patch` beside the run's `script.ts`.
+2. Show the preview to the owner. After separate approval, repeat
+   `workflow_apply({ run_id, confirmation })` in the same MCP session. The
+   confirmation applies only to those reviewed changes. Draft and start
+   approvals do not authorize this step.
+3. The engine rechecks the verdict, original and combined patch bytes, clean
+   checkout, base commit and `git apply --check` under lock. A successful apply
+   leaves unstaged changes without a commit or push. If the journal reports
+   `unknown`, compare the working tree, including new files, with the saved
+   patch. Do not retry. The run blocks another application even after restart.
 
 Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
 quota recovery for approved runs with `sandbox: "read-only"` and
@@ -611,7 +633,7 @@ time leave the run stopped for manual recovery.
 ## The tool surface
 
 `workflow_plan` · `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_apply` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

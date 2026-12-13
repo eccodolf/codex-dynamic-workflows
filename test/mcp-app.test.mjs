@@ -261,6 +261,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
     historical:{ count:9, p50Ms:5000, p50Tokens:52, extra:"PRIVATE_FORECAST" } };
   meta.progress = { total:2, usage:20 };
   snapshot.durationMs = 7000;
+  snapshot.integration = { status:"approved", digest:"f".repeat(64), files:["PRIVATE_FILE"], feedback:"PRIVATE_VERDICT" };
   snapshot.phaseGraph.nodes[0].writeWaits = ["PRIVATE_VISIT2"];
   const { diagram, timeline, attempts: projected, usageBreakdown } = show();
   assert.match(document.getElementById("graph").textContent, /путь занят/i);
@@ -269,6 +270,10 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   show();
   assert.doesNotMatch(document.getElementById("graph").textContent, /путь занят/i);
   const forecast = document.getElementById("forecast");
+  const patch = document.getElementById("integration");
+  assert.match(patch.textContent, /одобрен.*подтвержден.*1.*ffffffffffff/i);
+  assert.equal(patch.querySelector("button"), null);
+  delete snapshot.integration;
   assert.match(forecast.textContent, /9.*5 с.*52.*Факт.*7 с.*20/);
   assert.doesNotMatch(forecast.textContent, /p90/);
   const right = timeline[0].agents[1];
@@ -291,6 +296,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   assert.ok(document.querySelector('[data-phase="0"].selected'));
   snapshot.monitor.agents.reverse();
   show();
+  assert.equal(patch.hidden, true);
   assert.deepEqual(rows(), [right.askId]);
   assert.equal(document.querySelector("#timeline [data-ask]").getAttribute("aria-pressed"), "true");
   document.getElementById("graph-reset").click();

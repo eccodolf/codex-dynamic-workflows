@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vm from "node:vm";
 import { createHmac, randomBytes } from "node:crypto";
-import { Engine, WfRun, realmContext, WORKFLOW_SYNC_TIMEOUT_MS } from "./engine.js";
+import { acquireWorkflowOwner, Engine, WfRun, realmContext, WORKFLOW_SYNC_TIMEOUT_MS } from "./engine.js";
 import { Store, type SavedArgDecl, type SavedWorkflow, type SavedWorkflowScope } from "./store.js";
 import { compileWorkflow, formatDiagnostics } from "./compiler.js";
 import { buildExecSource, spliceHoleFills } from "./transform.js";
@@ -15,7 +15,8 @@ import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate, type Plan } from "./planner.js";
 import { clamp, sha256, truncate } from "./util.js";
-import { assertCleanBase, assertExternalStorage, isolationMode } from "./worktrees.js";
+import { assertCleanBase, assertExternalStorage, git, isolationMode } from "./worktrees.js";
+import { applyCheckedPatch, approvedPatch } from "./integration.js";
 
 export interface ToolDef {
   name: string;
@@ -95,7 +96,7 @@ export const TOOLS: ToolDef[] = [
         max_tokens: int("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
         model: str("Model for the subagents, the name the user used. Only when the user asks."),
         sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
-        isolation: { type: "string", enum: ["worktree"], description: "Give each writer a detached Git checkout and export private patches. Requires a clean Git root and workspace-write. Disables world.run." },
+        isolation: { type: "string", enum: ["worktree"], description: "Use detached Git checkouts and a separate read-only verification turn for combined changes. Requires a clean Git root and workspace-write. Disables world.run. Applying requires separate owner approval." },
         world_commands: { type: "string", enum: ["allow", "deny"], description: "Whether the workflow may run the external commands shown in the plan." },
         invocation: { type: "string", enum: ["explicit", "auto"], description: "Mark an automatic draft proposal as auto. Omit for an explicit request." },
         use_session_consent: { type: "boolean", description: "Use a matching exact-draft session grant if the user requested it." },
@@ -182,6 +183,19 @@ export const TOOLS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: { run_id: str("Source run id."), workspace: str("Absolute path to the caller project.") },
+      required: ["run_id"], additionalProperties: false,
+    },
+  },
+  {
+    name: "workflow_apply",
+    description: "Preview a verified worktree patch. Show the project, base commit, files, digest and summary. Only after separate owner approval, repeat with this confirmation to apply once without committing or pushing. Never retry an unknown outcome.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run_id: str("Completed isolated run id."),
+        workspace: str("Absolute path to the project if the caller root is unknown."),
+        confirmation: str("Current patch confirmation after separate owner approval."),
+      },
       required: ["run_id"], additionalProperties: false,
     },
   },
@@ -502,6 +516,8 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
       }
       case "workflow_rerun":
         return await workflowRerun(ctx, args);
+      case "workflow_apply":
+        return await workflowApply(ctx, args);
       case "workflow_retune": {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number") throw new Error("max_concurrency must be an integer from 1 to 64");
@@ -701,9 +717,12 @@ function preparedScript(run: WfRun): string {
   return script;
 }
 
+const verification = "A combined patch triggers an extra read-only verification turn charged to this run. Applying it requires separate approval.";
+
 function draftSettings(run: WfRun) {
   return {
     isolation: run.meta.isolation,
+    verification: run.meta.isolation && verification,
     baseHead: run.meta.baseHead,
     model: run.meta.model ?? readConfigDefaultModel() ?? null,
     maxConcurrency: run.meta.maxConcurrency,
@@ -813,6 +832,28 @@ function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = comp
       },
     },
   };
+}
+
+async function workflowApply(ctx: ToolContext, args: Record<string, unknown>) {
+  requireWorkflowsEnabled();
+  const { run, workspace } = await projectRun(ctx, args);
+  return run.withOwnership(() => {
+    if (run.meta.status !== "completed" || run.meta.isolation !== "worktree") throw new Error("Select a completed worktree run.");
+    if (path.relative(workspace, run.meta.workspace)) throw new Error("Checkout path changed since the run.");
+    const release = args.confirmation === undefined ? undefined
+      : acquireWorkflowOwner(git(workspace, ["rev-parse", "--absolute-git-dir"]).toString().trimEnd(), "Git checkout");
+    try {
+      const { data, preview } = approvedPatch(run);
+      const confirmation = createHmac("sha256", draftSession(ctx).secret).update("apply:" + JSON.stringify(preview)).digest("hex");
+      if (args.confirmation === undefined) return { text: json({ ...preview, prepared: true, confirmation }) };
+      if (args.confirmation !== confirmation) throw new Error("Patch confirmation does not match. Preview the current changes and get owner approval.");
+      const { digest } = preview;
+      applyCheckedPatch(run, digest, data);
+      return { text: json({ run_id: run.id, applied: true, digest }) };
+    } finally {
+      release?.();
+    }
+  });
 }
 
 async function workflowRerun(ctx: ToolContext, args: Record<string, unknown>): Promise<{ text: string }> {
@@ -1057,6 +1098,7 @@ function revisionPlan(
     scriptPath: run.meta.scriptPath,
     phases: compiled.phases,
     isolation: run.meta.isolation,
+    verification: run.meta.isolation && verification,
     baseHead: run.meta.baseHead,
     writes,
     estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),

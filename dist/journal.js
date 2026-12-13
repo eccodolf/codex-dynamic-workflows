@@ -89,7 +89,8 @@ export class Journal {
                 offset += written;
                 this.diskBytes += written;
             }
-            if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started")
+            if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started" ||
+                entry.k === "apply_started" || entry.k === "apply_finished")
                 fs.fsyncSync(this.fd);
             this.needsSeparator = false;
             this.appendRaw(entry);

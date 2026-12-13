@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { Engine } from "../dist/engine.js";
+import { acquireWorkflowOwner, Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool, TOOLS } from "../dist/tools.js";
 import { assertCleanBase, collectPatch, patchPath, readPatch, savePatch, writerCheckout } from "../dist/worktrees.js";
@@ -77,6 +77,11 @@ test("isolated writers use separate detached worktrees at one commit and resume 
   assert.equal(draft.settings.baseHead, baseHead);
   assert.equal(draft.settings.worldCommands, "deny");
   const { patches } = await invoke("workflow_status", { run_id });
+  assert.equal(run.snapshot().integration.status, "conflict");
+  assert.deepEqual(run.snapshot().integration.files, ["writes.txt"]);
+  assert.equal((await callTool(ctx, "workflow_apply", { run_id })).isError, true);
+  assert.equal(calls.length, 3);
+  for (const patch of patches) assert.ok(readPatch(run.dir, patch).length);
   assert.deepEqual(patches.map(p => p.agent), ["left", "../right"]);
   assert.deepEqual(patches[0].files, ["writes.txt"]);
   assert.match(fs.readFileSync(patches[0].path, "utf8"), /\+edit\n\+edit/);
@@ -197,6 +202,10 @@ test("scope violations are visible locally and readers stay read-only", async t 
   assert.deepEqual(patch.files, ["new file.txt", "release-reply"]);
   assert.deepEqual(patch.violations, ["release-reply"]);
   assert.deepEqual(patch.writes, ["new file.txt"]);
+  assert.equal(run.snapshot().integration.status, "blocked");
+  assert.deepEqual(run.snapshot().integration.files, ["release-reply"]);
+  assert.equal((await callTool(ctx, "workflow_apply", { run_id })).isError, true);
+  assert.equal(readStubCalls(root).length, 2);
   assert.equal(git(workspace, "status", "--porcelain"), "");
 });
 
@@ -275,4 +284,144 @@ test("amendment restores a compatible patch in a fresh checkout and rerun approv
   assert.equal(rerun.settings.baseHead, git(workspace, "rev-parse", "HEAD"));
   assert.equal(rerun.settings.isolation, "worktree");
   assert.equal(rerun.status, "awaiting_confirmation");
+});
+
+async function isolatedRun(t, name = "change", script = 'return agent("editor").ask("WORKTREE_CHANGE");') {
+  const fixture = repo(t);
+  const draft = await fixture.invoke("workflow_create", { ...isolation, name, script: workflowFixture(script) });
+  const { run_id, confirmation } = draft;
+  await fixture.invoke("workflow_start", { run_id, confirmation });
+  const run = fixture.ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run, undefined, 28000), "completed", JSON.stringify(run.error));
+  const apply = confirmation => callTool(fixture.ctx, "workflow_apply", { run_id, confirmation });
+  return { ...fixture, draft, run, apply };
+}
+
+test("only the exact approved integration can apply, once, to a clean unchanged checkout", async t => {
+  const { root, workspace, baseHead, draft, run, apply } = await isolatedRun(t, "two writers",
+    'return Promise.all([agent("one").ask("WORKTREE_CHANGE"), agent("two").ask("WRITE_THEN_WAIT")]);');
+  assert.match(JSON.stringify(draft.settings), /verif/i);
+  const calls = readStubCalls(root);
+  assert.equal(calls.length, 3);
+  const review = calls.at(-1);
+  assert.ok(review.args.includes("read-only"));
+  assert.equal(review.resumed, false);
+  assert.notEqual(review.cwd, workspace);
+  assert.ok(calls.slice(0, -1).every(c => c.cwd !== review.cwd));
+  assert.deepEqual(git(review.cwd, "diff", "--cached", "--name-only", "HEAD").split(/\r?\n/), ["new file.txt", "release-reply", "writes.txt"]);
+  const snapshot = run.snapshot();
+  assert.equal(snapshot.tokens, 3 * 1234);
+  assert.equal(snapshot.integration.status, "approved");
+  const previewResult = await apply();
+  assert.equal(previewResult.isError, undefined, previewResult.text);
+  const preview = JSON.parse(previewResult.text);
+  const { confirmation, digest } = preview;
+  assert.equal(digest, snapshot.integration.digest);
+  assert.equal(preview.baseHead, baseHead);
+  assert.equal(preview.workspace, fs.realpathSync(workspace));
+  assert.deepEqual(preview.files, ["new file.txt", "release-reply", "writes.txt"]);
+  assert.ok(preview.summary);
+  assert.match(confirmation, /^[0-9a-f]{64}$/);
+  assert.ok(!previewResult.text.includes("new content"));
+  const file = patchPath(run.dir, { digest });
+  const bytes = fs.readFileSync(file);
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+
+  for (const patch of [file, patchPath(run.dir, run.meta.patches[0])]) {
+    const data = fs.readFileSync(patch);
+    fs.appendFileSync(patch, "changed");
+    const result = await apply(confirmation);
+    assert.equal(result.isError, true);
+    assert.match(result.text, /digest/i);
+    assert.equal(git(workspace, "status", "--porcelain"), "");
+    fs.writeFileSync(patch, data);
+  }
+  const edited = path.join(workspace, "release-reply");
+  fs.writeFileSync(edited, "user edits");
+  const diff = git(workspace, "diff");
+  assert.equal((await apply(confirmation)).isError, true);
+  assert.equal(git(workspace, "diff"), diff);
+  fs.writeFileSync(edited, "ready");
+  git(workspace, "commit", "--allow-empty", "-qm", "changed head");
+  assert.equal((await apply(confirmation)).isError, true);
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+  git(workspace, "switch", "--detach", "-q", baseHead);
+  const results = await Promise.all([apply(confirmation), apply(confirmation)]);
+  assert.equal(results.filter(r => r.isError).length, 1, JSON.stringify(results));
+  assert.equal(run.snapshot().integration.status, "applied");
+  assert.deepEqual(run.journal.all().filter(e => e.k.startsWith("apply_")).map(e => e.k), ["apply_started", "apply_finished"]);
+  assert.equal(fs.existsSync(edited), false);
+  assert.equal(fs.readFileSync(path.join(workspace, "new file.txt"), "utf8").trim(), "new content");
+  assert.equal(fs.readFileSync(path.join(workspace, "writes.txt"), "utf8").trim(), "edit");
+  assert.equal(git(workspace, "rev-parse", "HEAD"), baseHead);
+  assert.equal(git(workspace, "diff", "--cached"), "");
+  assert.deepEqual(fs.readFileSync(file), bytes);
+  assert.equal(readStubCalls(root).length, 3);
+});
+
+test("rejection blocks a preview and preserves the patch", async t => {
+  const { run, workspace, apply } = await isolatedRun(t, "REJECT_ALWAYS");
+  const { integration } = run.snapshot();
+  assert.equal(integration.status, "rejected");
+  assert.match(integration.feedback, /missing tests/);
+  assert.equal((await apply()).isError, true);
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+  assert.ok(fs.existsSync(patchPath(run.dir, integration)));
+});
+
+test("an interrupted apply remains unknown even after restart and manual restoration", async t => {
+  const { run, workspace, runsRoot, ctx, apply } = await isolatedRun(t);
+  const { confirmation } = JSON.parse((await apply()).text);
+  const append = run.journal.append.bind(run.journal);
+  run.journal.append = entry => {
+    if (entry.k === "apply_finished") throw new Error("storage interrupted");
+    append(entry);
+  };
+  const failed = await apply(confirmation);
+  assert.equal(failed.isError, true);
+  assert.match(failed.text, /unknown.*check/i);
+  assert.equal(fs.existsSync(path.join(workspace, "release-reply")), false);
+  assert.equal(run.snapshot().integration.status, "unknown");
+  fs.unlinkSync(path.join(workspace, "new file.txt"));
+  git(workspace, "restore", "release-reply");
+  ctx.engine = new Engine(workspace, { runsRoot });
+  const loaded = ctx.engine.getRun(run.id);
+  t.after(() => loaded.journal.close());
+  assert.equal(loaded.snapshot().integration.status, "unknown");
+  for (const token of [confirmation, undefined]) {
+    const retry = await apply(token);
+    assert.equal(retry.isError, true);
+    assert.match(retry.text, /unknown.*check/i);
+  }
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+});
+
+test("confirmation rechecks checkout ownership, original verdict and ignored additions", async t => {
+  const { root, workspace, ctx, draft, run, apply } = await isolatedRun(t);
+  const { confirmation } = JSON.parse((await apply()).text);
+  assert.equal((await apply(draft.confirmation)).isError, true);
+  assert.equal((await callTool({ ...ctx }, "workflow_apply", { run_id: run.id, confirmation })).isError, true);
+  assert.equal((await callTool(ctx, "workflow_apply", { run_id: run.id, workspace: root, confirmation })).isError, true);
+  const release = acquireWorkflowOwner(path.join(workspace, ".git"), "test checkout");
+  try { assert.match((await apply(confirmation)).text, /owned by another/i); }
+  finally { release(); }
+
+  const file = path.join(run.dir, "journal.jsonl");
+  const journal = fs.readFileSync(file, "utf8");
+  const edited = journal.replace(String.raw`"approved\":true`, String.raw`"approved\":null`);
+  assert.notEqual(journal, edited);
+  fs.writeFileSync(file, edited);
+  const refused = await apply(confirmation);
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /approval/);
+  fs.writeFileSync(file, journal);
+
+  fs.appendFileSync(path.join(workspace, ".git", "info", "exclude"), "\nnew file.txt\n");
+  fs.writeFileSync(path.join(workspace, "new file.txt"), "my ignored notes");
+  const blocked = await apply(confirmation);
+  assert.equal(blocked.isError, true);
+  assert.match(blocked.text, /git apply --check/);
+  assert.equal(fs.readFileSync(path.join(workspace, "new file.txt"), "utf8"), "my ignored notes");
+  assert.equal(git(workspace, "status", "--porcelain"), "");
+  assert.equal(run.snapshot().integration.status, "approved");
 });
