@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as path from "node:path";
 import { syncBuiltinESMExports } from "node:module";
+import { Script } from "node:vm";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
@@ -49,7 +50,7 @@ test("snippets require an explicit choice to execute external commands", async (
   assert.equal(JSON.parse(allowed.text).result, 0);
 });
 
-test("snippet commands wait for declared writes and a queued timeout cannot launch later", async () => {
+test("snippet commands wait for declared writes and a queued timeout cannot launch later", async t => {
   let release;
   const owner = {};
   const blocker = engine.writeQueue.run({ owner, workspace, paths: ["src"] }, () => {}, (_, start) => {
@@ -60,6 +61,17 @@ test("snippet commands wait for declared writes and a queued timeout cannot laun
   const execute = timeout_ms => callTool(ctx, "workflow_eval_snippet", { code, timeout_ms, allow_commands: true });
   const log = path.join(workspace, "snippet-log");
   try {
+    const run = Script.prototype.runInContext;
+    const injection = t.mock.method(Script.prototype, "runInContext", function(context, options) {
+      const result = run.call(this, context, options);
+      if (!options?.timeout) return result;
+      result.catch(() => undefined);
+      throw new Error("Injected synchronous VM timeout");
+    });
+    const sync = await execute(10000);
+    injection.mock.restore();
+    assert.match(sync.text, /synchronous VM timeout/);
+    assert.equal(engine.writeQueue.tickets.size, 1);
     const timedOut = await execute(1000);
     assert.equal(timedOut.isError, true, timedOut.text);
     assert.match(timedOut.text, /timeout/);

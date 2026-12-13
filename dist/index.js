@@ -229033,13 +229033,18 @@ function compileWorkflow(scriptPath, source, mode) {
         holeBindings[node2.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
       if (import_typescript3.default.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
-        const persona = node2.arguments[1];
-        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+        const [name, options] = node2.arguments;
+        const persona = options ?? (name && import_typescript3.default.isSpreadElement(name) ? name : void 0);
+        let type = persona && checker.getTypeAtLocation(persona);
+        if (persona && import_typescript3.default.isSpreadElement(persona)) {
+          const element = checker.getPropertyOfType(checker.getTypeAtLocation(persona.expression), options ? "0" : "1");
+          type = element && checker.getTypeOfSymbolAtLocation(element, persona);
+        }
+        if (persona && type && checker.getPropertyOfType(type, "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
-        const prop = persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "writes");
+        const prop = type && checker.getPropertyOfType(type, "writes");
         if (prop) {
-          const name = node2.arguments[0];
           const decl = prop.valueDeclaration;
           const init = decl && decl.parent === persona && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
           const elements = init && import_typescript3.default.isArrayLiteralExpression(init) ? [...init.elements] : void 0;
@@ -241820,14 +241825,14 @@ async function evalSnippet(ctx, args) {
   };
   const context = realmContext(bridge2);
   const execJs = buildExecSource(code);
-  const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
-  main2.catch(() => void 0);
   let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-  });
   let result;
   try {
+    const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
+    main2.catch(() => void 0);
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+    });
     result = await Promise.race([main2, timeout]);
   } finally {
     clearTimeout(timer);

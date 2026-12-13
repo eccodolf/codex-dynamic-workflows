@@ -562,13 +562,18 @@ export function compileWorkflow(
         holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
       if (ts.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
-        const persona = node.arguments[1];
-        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+        const [name, options] = node.arguments;
+        const persona = options ?? (name && ts.isSpreadElement(name) ? name : undefined);
+        let type: ts.Type | undefined = persona && checker.getTypeAtLocation(persona);
+        if (persona && ts.isSpreadElement(persona)) {
+          const element = checker.getPropertyOfType(checker.getTypeAtLocation(persona.expression), options ? "0" : "1");
+          type = element && checker.getTypeOfSymbolAtLocation(element, persona);
+        }
+        if (persona && type && checker.getPropertyOfType(type, "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
-        const prop = persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "writes");
+        const prop = type && checker.getPropertyOfType(type, "writes");
         if (prop) {
-          const name = node.arguments[0];
           const decl = prop.valueDeclaration;
           const init = decl && decl.parent === persona && ts.isPropertyAssignment(decl) && decl.initializer;
           const elements = init && ts.isArrayLiteralExpression(init) ? [...init.elements] : undefined;
