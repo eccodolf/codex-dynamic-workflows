@@ -8,7 +8,7 @@ import { acquireWorkflowOwner, Engine } from "../dist/engine.js";
 import { integrate } from "../dist/integration.js";
 import { Store } from "../dist/store.js";
 import { callTool, TOOLS } from "../dist/tools.js";
-import { assertCleanBase, collectPatch, patchPath, readPatch, savePatch, writerCheckout } from "../dist/worktrees.js";
+import { assertCleanBase, collectPatch, patchPath, readPatch, savePatch, writerCheckout, worktreeDiff } from "../dist/worktrees.js";
 import { releaseCleanWriter } from "../dist/maintenance.js";
 import { exportRun } from "../dist/run-export.js";
 import { readStubCalls, setupStub, stubLogPath, waitFor, waitRun, workflowFixture } from "./helpers.mjs";
@@ -460,6 +460,42 @@ test("confirmation rechecks checkout ownership, original verdict and ignored add
   assert.equal(fs.readFileSync(path.join(workspace, "new file.txt"), "utf8"), "my ignored notes");
   assert.equal(git(workspace, "status", "--porcelain"), "");
   assert.equal(run.snapshot().integration.status, "approved");
+
+  fs.unlinkSync(path.join(workspace, "new file.txt"));
+  const result = await apply(confirmation);
+  assert.equal(result.isError, undefined, result.text);
+  assert.equal(run.snapshot().integration.status, "applied");
+  assert.equal(git(workspace, "diff", "--cached"), "");
+});
+
+test("confirmed additions remain verifiable under another writer's ignore rules", async t => {
+  const { run, workspace, baseHead, apply } = await isolatedRun(t, "ignore rules",
+    'return Promise.all([agent("one").ask("WORKTREE_CHANGE"), agent("two").ask("WORKTREE_IGNORE")]);');
+  const { confirmation, digest } = JSON.parse((await apply()).text);
+  const data = readPatch(run.dir, { digest });
+  const index = path.join(workspace, ".git", "index");
+  const original = fs.readFileSync(index);
+  const notes = path.join(workspace, "private.log");
+  fs.appendFileSync(path.join(workspace, ".git", "info", "exclude"), "\nprivate.log\nrelease-reply\n");
+  fs.writeFileSync(notes, "unrelated");
+  const result = await apply(confirmation);
+  assert.equal(result.isError, undefined, result.text);
+  assert.equal(run.snapshot().integration.status, "applied");
+  const added = path.join(workspace, "new file.txt");
+  assert.equal(fs.readFileSync(added, "utf8").trim(), "new content");
+  assert.equal(git(workspace, "check-ignore", "new file.txt"), "new file.txt");
+  const removed = path.join(workspace, "release-reply");
+  const check = () => worktreeDiff(run.dir, workspace, baseHead, data);
+  assert.equal(fs.existsSync(removed), false);
+  fs.writeFileSync(removed, "still here");
+  assert.throws(check, /--reverse --check/);
+  fs.unlinkSync(removed);
+  fs.writeFileSync(added, "wrong");
+  assert.throws(check, /--reverse --check/);
+  fs.unlinkSync(added);
+  assert.throws(check, /--reverse --check/);
+  assert.equal(fs.readFileSync(notes, "utf8"), "unrelated");
+  assert.deepEqual(fs.readFileSync(index), original);
 });
 
 test("ignored paths above and below additions block all edits and a late collision cannot report success", async t => {

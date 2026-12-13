@@ -96,13 +96,19 @@ export function stagedDiff(cwd: string, baseHead: string, index?: string): Buffe
   return git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
 }
 
-export function worktreeDiff(dir: string, cwd: string, baseHead: string) {
-  // Stage a copy of the author's index so new files are included without disturbing staged changes.
+export function worktreeDiff(dir: string, cwd: string, baseHead: string, confirmed?: Buffer) {
+  // Stage a copy so new files are included without disturbing the real index.
   const index = path.join(dir, randomUUID() + ".index");
   const source = git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs.copyFileSync(source, index, fs.constants.COPYFILE_EXCL);
   try {
     assertVisibleIndex(cwd, index);
+    if (confirmed) {
+      // Check the disk first. Seeding a deletion could hide a surviving file under new ignore rules.
+      git(cwd, ["apply", "--reverse", "--check", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+      // Keep only confirmed additions visible to git add despite those rules.
+      git(cwd, ["apply", "--cached", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+    }
     git(cwd, ["add", "-A", "--", "."], index);
     const data = stagedDiff(cwd, baseHead, index);
     const names = git(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);

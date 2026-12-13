@@ -140,7 +140,7 @@ export function applyCheckedPatch(run, digest, data) {
     try {
         git(run.meta.workspace, ["apply", "--binary", "--whitespace=nowarn", "-"], undefined, data);
         // Git can exit successfully after failing to create a path.
-        if (worktreeDiff(run.dir, run.meta.workspace, run.meta.baseHead).data.equals(data))
+        if (worktreeDiff(run.dir, run.meta.workspace, run.meta.baseHead, data).data.equals(data))
             outcome = "applied";
     }
     catch { /* A failed process may have written part of the checkout. */ }

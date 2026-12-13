@@ -646,7 +646,9 @@ If the host does not identify the caller project, include its absolute
    checkout, base commit and `git apply --check` under lock. Ignored files
    blocking a target path also prevent application. The engine compares the
    resulting diff with the approved bytes before reporting success. Changes
-   stay unstaged without a commit or push. If the journal reports
+   stay unstaged without a commit or push. Check the previewed file list
+   because new ignore rules can hide added files from `git status`.
+   If the journal reports
    `unknown`, compare the working tree, including new files, with the saved
    patch. Do not retry. The run blocks another application even after restart.
 

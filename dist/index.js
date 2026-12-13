@@ -234522,12 +234522,16 @@ function savePatch(dir, patch, data) {
 function stagedDiff(cwd, baseHead, index) {
   return git2(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
 }
-function worktreeDiff(dir, cwd, baseHead) {
+function worktreeDiff(dir, cwd, baseHead, confirmed) {
   const index = path8.join(dir, randomUUID() + ".index");
   const source = git2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs7.copyFileSync(source, index, fs7.constants.COPYFILE_EXCL);
   try {
     assertVisibleIndex(cwd, index);
+    if (confirmed) {
+      git2(cwd, ["apply", "--reverse", "--check", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+      git2(cwd, ["apply", "--cached", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+    }
     git2(cwd, ["add", "-A", "--", "."], index);
     const data = stagedDiff(cwd, baseHead, index);
     const names = git2(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);
@@ -235397,7 +235401,7 @@ function applyCheckedPatch(run, digest2, data) {
   let outcome = "unknown";
   try {
     git2(run.meta.workspace, ["apply", "--binary", "--whitespace=nowarn", "-"], void 0, data);
-    if (worktreeDiff(run.dir, run.meta.workspace, run.meta.baseHead).data.equals(data))
+    if (worktreeDiff(run.dir, run.meta.workspace, run.meta.baseHead, data).data.equals(data))
       outcome = "applied";
   } catch {
   }
