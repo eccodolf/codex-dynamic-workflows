@@ -39,7 +39,7 @@ export const TOOLS = [
                 task: str("The goal and acceptance criteria in the user's own language."),
                 workspace: workspaceField,
                 name: str("Optional short run label."),
-                strategy: { type: "string", enum: strategies, description: "Omit for automatic selection." },
+                strategy: { type: "string", enum: strategies, description: "Override automatic selection. See summary.plan.reason for the rationale." },
                 items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
                 sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
                 model: str("Optional Codex model."),
@@ -737,7 +737,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
         summary: {
             plan: run.meta.plan,
-            estimate: estimate(compiled.askSites, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.plan, run.meta.maxTokens),
+            estimate: estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
             permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
             phases: compiled.phases,
             commands: compiled.commands,
@@ -836,7 +836,7 @@ async function workflowCreate(ctx, args, plan) {
     }
     const run = engine.createRun({
         plan,
-        estimatedUSD: estimate(compiled.askSites, script.length, engine.maxActiveAsks, plan).costUSD,
+        estimatedUSD: estimate(compiled, script.length, engine.maxActiveAsks).costUSD,
         worldCommands,
         name: name ?? "workflow",
         script,
@@ -979,7 +979,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
         workspace: run.meta.workspace,
         scriptPath: run.meta.scriptPath,
         phases: compiled.phases,
-        estimate: estimate(compiled.askSites, after.length, concurrency, before === after ? run.meta.plan : undefined, typeof cap === "number" ? cap : undefined),
+        estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
         changes: {
             diff: revisionDiff(before, after),
             commands: {

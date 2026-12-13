@@ -10,8 +10,13 @@ export const RUN_TABLE = `<div class="run-table" tabindex="0" role="region" aria
 <th scope="col">Создан</th></tr></thead><tbody id="history-runs"></tbody></table></div>
 <p class="table-note">План в USD рассчитан по тарифу API GPT-5.4. Списание в Codex может отличаться.</p>`;
 export const GRAPH = `<div class="graph-board">
+<div class="graph-toolbar">
+<div role="group" aria-label="Режим графа"><button id="graph-plan" type="button">План</button><button id="graph-actual" type="button">Факт</button></div>
+<span id="graph-note" role="status"></span><button id="graph-reset" type="button" hidden>Сбросить фильтр</button>
+</div>
 <div id="passes" role="group" aria-label="Проходы цикла" hidden></div>
 <div id="graph" class="graph-wrap" aria-label="Граф фаз"></div>
+<div id="visit-choices" class="graph-toolbar" role="group" aria-label="Вызовы выбранной фазы" hidden></div>
 <div class="pass-footer" hidden><div id="route" aria-live="polite"></div><button id="next-pass" type="button"></button></div>
 </div>`;
 export const UI_CSS = `
@@ -57,6 +62,12 @@ export const UI_CSS = `
 .run-table progress::-webkit-progress-value{background:var(--success)}
 .table-note{margin:8px 0 12px}
 .graph-board{margin-block:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.graph-toolbar,.graph-toolbar [role=group]{display:flex;align-items:center;gap:6px}
+.graph-toolbar{padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
+.graph-toolbar button{min-height:36px;font-size:13px;padding:6px 12px}
+.graph-toolbar [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
+#graph-note{flex:1 1 150px;color:var(--muted);font-size:12px;margin-inline:6px}
+#visit-choices{flex-wrap:nowrap;overflow:auto;white-space:nowrap;border:0;border-top:1px solid var(--border)}
 .graph-wrap{overflow:auto;max-height:65vh;background:radial-gradient(var(--dots) .85px,transparent 1px) 0 0/15px 15px var(--bg)}
 .phase-svg{display:block;margin-inline:auto;max-width:none}
 .phase-svg .edge{stroke:var(--edge);stroke-width:1.7;fill:none;stroke-dasharray:4 4}
@@ -79,7 +90,7 @@ export const UI_CSS = `
 #passes button:first-child{flex:0 0 auto}
 #passes button{display:flex;align-items:center;justify-content:space-between;gap:14px;flex:1}
 #passes span{font-size:12px;color:var(--warn)}
-#passes span.last{color:var(--success)}
+#passes span.last{color:var(--muted)}
 #passes [aria-pressed=true],#passes button:hover{border-color:var(--accent);background:var(--tint)}
 #passes [aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
 .pass-footer{justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--border);font-size:13px}
@@ -200,70 +211,126 @@ export function mountWorkflowUI(document, window) {
     };
     const target = $("graph"), tabs = $("passes"), next = $("next-pass");
     const states = { pending: "Ожидает", active: "В работе", settled: "Пройдена", waiting: "Нужен ответ", stopped: "Остановлено" };
-    const kinds = { data: "данные", control: "ожидание", stream: "поток", loop: "повтор", visit: "порядок вызовов" };
-    let runId, chosen, redraw, width;
+    const kinds = { data: "данные", control: "ожидание", stream: "поток", loop: "повтор", visit: "переход" };
+    const reasons = { continue: "следующий проход", break: "выход из цикла", condition: "условие цикла", return: "возврат результата", error: "ошибка" };
+    let runId, chosen, actual, redraw, width, onSelect, scope;
+    let selection = { phaseId: "" };
+    function matches(phaseId, visitId) {
+        return (!selection.phaseId || selection.phaseId === phaseId) && (!scope || scope.has(visitId));
+    }
+    function select(value = { phaseId: "" }, focusGraph = false) {
+        selection = value;
+        chosen = "all";
+        if (!redraw)
+            return;
+        redraw();
+        onSelect();
+        if (focusGraph) {
+            const current = target.querySelector(".selected");
+            current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+            current?.focus({ preventScroll: true });
+        }
+    }
     if (window.ResizeObserver)
         new window.ResizeObserver(() => {
             if (redraw && width !== target.clientWidth)
                 redraw();
         }).observe(target);
     function graph(data, options) {
-        const { nodes, visits = [] } = data;
+        const { nodes } = data;
+        const visits = (data.visits || []).filter(v => !v.historical);
         if (runId !== options.runId) {
             runId = options.runId;
-            chosen = undefined;
+            selection = options.initial || { phaseId: "" };
+            chosen = options.initial ? "all" : undefined;
+            actual = undefined;
         }
+        onSelect = options.select;
         const byId = new Map(nodes.map(n => [n.id, n]));
-        const passes = new Map(), loops = new Set();
+        const byVisit = new Map(), passes = new Map(), passOf = new Map(), loops = new Map();
         for (const v of visits) {
-            if (v.historical || !Number.isInteger(v.iteration) || !byId.has(v.name))
+            if (!byId.has(v.name))
                 continue;
-            const key = v.loop + "-" + v.iteration;
+            if (v.visitId)
+                byVisit.set(v.visitId, v);
+            const path = v.loopPath?.length ? v.loopPath : Number.isInteger(v.iteration) ? [v] : [];
+            if (!path.length)
+                continue;
+            const loop = path.map(p => p.loop).join(".");
+            const index = path.map(p => p.iteration).join(".");
+            const key = loop + "/" + index;
+            if (!loops.has(loop))
+                loops.set(loop, loops.size + 1);
             if (!passes.has(key))
-                passes.set(key, { key, loop: v.loop, index: v.iteration, phases: [] });
-            passes.get(key).phases.push(v.name);
-            loops.add(v.loop);
+                passes.set(key, { key, loop, index, path, visits: [] });
+            const round = passes.get(key);
+            round.visits.push(v);
+            if (v.visitId)
+                passOf.set(v.visitId, round);
         }
         const rounds = [...passes.values()];
-        const latest = rounds.at(-1);
-        rounds.sort((a, b) => a.loop - b.loop || a.index - b.index);
-        const edges = data.edges.filter(e => byId.has(e.from) && byId.has(e.to));
-        // Phase markers can run without any awaited operation. Distinguish their order from dependencies.
-        const addEdge = (from, to, kind) => {
-            if (!edges.some(e => e.from === from && e.to === to && (e.kind === "loop") === (kind === "loop")))
-                edges.push({ from, to, kind });
-        };
-        const connected = new Set(edges.filter(e => e.kind !== "loop").flatMap(e => [e.from, e.to]));
-        const previous = new Map();
-        for (const round of rounds) {
-            const prev = previous.get(round.loop);
-            if (prev) {
-                prev.next = round;
-                addEdge(prev.phases.at(-1), round.phases[0], "loop");
-            }
-            round.phases.forEach((phase, i) => {
-                const from = round.phases[i - 1];
-                if (i && phase !== from && (!connected.has(phase) || !connected.has(from)))
-                    addEdge(from, phase, "visit");
-            });
-            previous.set(round.loop, round);
+        const latest = rounds.findLast(r => r.visits[0].visitId);
+        const planned = data.edges.filter(e => byId.has(e.from) && byId.has(e.to));
+        const transitions = [], roots = new Map();
+        for (const v of byVisit.values()) {
+            const from = byVisit.get(v.previousVisitId);
+            const a = passOf.get(v.previousVisitId), b = passOf.get(v.visitId);
+            // Parallel activations can share the entire loop path. Only predecessors join their markers.
+            roots.set(v.visitId, (a === b && roots.get(v.previousVisitId)) || v.visitId);
+            if (!from)
+                continue;
+            const repeat = a && b && a.path.some((step, i) => step.loop === b.path[i]?.loop && step.iteration < b.path[i].iteration);
+            if (repeat)
+                a.turn = from.name;
+            transitions.push({ from: from.name, to: v.name, kind: repeat ? "loop" : "visit", a, b, root: roots.get(from.visitId) });
         }
-        const loopNumbers = new Map([...loops].map((id, i) => [id, i + 1]));
-        const passName = (round) => (loops.size > 1 ? "Цикл " + loopNumbers.get(round.loop) + " · " : "") + "Попытка " + round.index;
+        const passName = r => (loops.size > 1 ? "Цикл " + loops.get(r.loop) + " · " : "") + "Попытка " + r.index;
+        const legacy = visits.some(v => !v.visitId);
+        const plan = $("graph-plan"), fact = $("graph-actual"), reset = $("graph-reset");
+        plan.onclick = () => { actual = false; render(); };
+        fact.onclick = () => { actual = true; render(); };
+        reset.onclick = () => { select(); (fact.getAttribute("aria-pressed") === "true" ? fact : plan).focus(); };
         function selectPass(key) {
             chosen = key;
+            selection = { phaseId: "", visitId: passes.get(key)?.visits[0].visitId };
             render();
+            onSelect();
             const button = tabs.querySelector('[aria-pressed="true"]');
             button?.focus({ preventScroll: true });
             button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         }
         function render() {
-            const round = chosen === "all" ? undefined : passes.get(chosen) ?? latest;
-            const active = round && new Set(round.phases);
-            const turn = round?.next && round.phases.at(-1);
+            const round = chosen === undefined ? latest : selection.visitId ? passOf.get(selection.visitId) : passes.get(chosen);
+            if (chosen === undefined)
+                selection = { phaseId: "", visitId: round?.visits[0].visitId };
+            // An empty set keeps unlinked legacy calls out of an explicitly selected pass.
+            scope = round ? new Set(round.visits.map(v => v.visitId).filter(Boolean)) : undefined;
+            if (selection.visitId && (selection.phaseId || !round))
+                scope = new Set([selection.visitId]);
+            const focus = byVisit.get(selection.visitId);
+            const root = selection.visitId && (selection.phaseId || selection.askId || !round)
+                ? roots.get(selection.visitId) ?? selection.visitId : undefined;
+            const route = (round?.visits || (focus ? [focus] : [])).filter(v => !root || roots.get(v.visitId) === root);
+            const active = round && new Set(route.map(v => v.name));
+            const observed = actual ?? !!byVisit.size;
+            const recorded = transitions.filter(e => (!root || e.root === root) &&
+                (!round || (e.a === round && (e.b === round || e.kind === "loop"))));
+            const repeat = round && recorded.find(e => e.kind === "loop");
+            const turn = repeat?.from;
+            const edges = observed ? [...new Map(recorded.map(e => [JSON.stringify([e.from, e.to, e.kind]), e])).values()] : planned;
+            plan.setAttribute("aria-pressed", String(!observed));
+            fact.setAttribute("aria-pressed", String(observed));
+            reset.hidden = !round && !selection.phaseId && !selection.askId && !selection.visitId;
+            $("graph-note").textContent = [
+                observed ? "Переходы по журналу." : "Зависимости по коду.",
+                options.truncated ? "Снимок неполный." : "",
+                legacy ? "В старом журнале связи запросов с проходами не записаны." : "",
+                selection.visitId && !byVisit.has(selection.visitId) ? "Выбранного прохода нет в снимке." : "",
+            ].filter(Boolean).join(" ");
             const tab = (label, key, end, last) => {
                 const button = el("button", label);
                 button.type = "button";
+                button.dataset.pass = key;
                 button.setAttribute("aria-pressed", String(key === (round?.key ?? "all")));
                 button.addEventListener("click", () => selectPass(key));
                 if (end)
@@ -272,16 +339,43 @@ export function mountWorkflowUI(document, window) {
             };
             tabs.hidden = !rounds.length;
             const scroll = tabs.scrollLeft;
-            const focusedTab = tabs.contains(document.activeElement);
-            tabs.replaceChildren(tab("Все фазы", "all"), ...rounds.map(r => tab(passName(r), r.key, byId.get(r.phases.at(-1)).label.slice(0, 22) + (r.next ? " ↩" : ""), !r.next)));
+            const focusedTab = tabs.contains(document.activeElement) && document.activeElement.dataset.pass;
+            tabs.replaceChildren(tab("Все фазы", "all"), ...rounds.map(r => {
+                const returning = r === round ? turn : r.turn;
+                const last = r === round ? route.at(-1) : r.visits.at(-1);
+                return tab(passName(r), r.key, byId.get(returning ?? last.name).label.slice(0, 22) + (returning ? " ↩" : ""), !returning);
+            }));
             tabs.scrollLeft = chosen ? scroll : tabs.scrollWidth;
             if (focusedTab)
-                tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-            next.parentElement.hidden = !round;
-            if (round) {
-                $("route").replaceChildren(el("strong", passName(round) + (round.next ? " · повтор после «" + byId.get(turn).label + "»" : "")), el("span", round.phases.map(id => byId.get(id).label).join(" → ")));
-                next.textContent = round.next ? "К попытке " + round.next.index + " →" : "Все фазы";
-                next.onclick = () => selectPass(round.next?.key ?? "all");
+                Array.from(tabs.children).find(button => button.dataset.pass === focusedTab)?.focus({ preventScroll: true });
+            const choices = $("visit-choices");
+            const siblings = (round?.visits ?? visits).filter(v => v.visitId && v.name === selection.phaseId);
+            const focusedVisit = choices.contains(document.activeElement) && document.activeElement.dataset.visit;
+            choices.hidden = siblings.length < 2;
+            choices.replaceChildren(...(choices.hidden ? [] : siblings.map((v, index) => {
+                const button = el("button", "Вызов " + (index + 1));
+                button.type = "button";
+                button.dataset.visit = v.visitId;
+                button.setAttribute("aria-pressed", String(focus === v));
+                button.addEventListener("click", () => select({ phaseId: v.name, visitId: v.visitId }));
+                return button;
+            })));
+            if (focusedVisit)
+                Array.from(choices.children).find(b => b.dataset.visit === focusedVisit)?.focus({ preventScroll: true });
+            next.parentElement.hidden = !round && !focus;
+            if (next.parentElement.hidden)
+                $("route").replaceChildren();
+            if (round || focus) {
+                const path = route.map((v, i, items) => {
+                    const branch = v.branchId?.replace(/^(if|switch)-\d+-/, "");
+                    const parent = byVisit.get(v.parentVisitId);
+                    const label = [(parent ? byId.get(parent.name).label + " › " : "") + byId.get(v.name).label, branch && "ветвь " + branch,
+                        v.exitReason && reasons[v.exitReason] + " (" + v.exitReason + ")"].filter(Boolean).join(" · ");
+                    return (i === 0 ? "" : v.previousVisitId && items[i - 1].visitId === v.previousVisitId ? " → " : " · ") + label;
+                });
+                $("route").replaceChildren(el("strong", round ? passName(round) + (turn ? " · повтор после «" + byId.get(turn).label + "»" : "") : "Вызов фазы"), el("span", path.join("")));
+                next.textContent = repeat ? "К попытке " + repeat.b.index + " →" : "Все фазы";
+                next.onclick = () => selectPass(repeat?.b.key ?? "all");
             }
             width = target.clientWidth;
             if (!nodes.length) {
@@ -290,7 +384,9 @@ export function mountWorkflowUI(document, window) {
             }
             const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
             const rank = new Map(nodes.map(n => [n.id, 0])), degree = new Map(rank);
-            const forward = edges.filter(e => e.kind !== "loop" && e.from !== e.to);
+            // Keep the plan's lanes even when a pass shows only part of its path.
+            const layout = planned.some(e => e.kind !== "loop") ? planned : edges;
+            const forward = layout.filter(e => e.kind !== "loop" && e.from !== e.to);
             for (const e of forward)
                 degree.set(e.to, degree.get(e.to) + 1);
             const queue = nodes.filter(n => !degree.get(n.id)).map(n => n.id);
@@ -317,7 +413,8 @@ export function mountWorkflowUI(document, window) {
             const lanes = Math.max(...rows.values());
             const vertical = narrow && levels > 1;
             const w = vertical ? Math.max(150, Math.min(200, width - 98)) : Math.max(158, Math.min(210, Math.floor((width || 960) / levels) - 66));
-            const h = 74, dx = w + (vertical ? 28 : 64), dy = vertical ? 119 : 108;
+            const gap = Math.floor(((width || 960) - 72 - levels * w) / Math.max(1, levels - 1));
+            const h = 74, dx = w + (vertical ? 28 : Math.max(34, Math.min(64, gap))), dy = vertical ? 119 : 108;
             const count = new Map();
             for (const n of nodes) {
                 const level = rank.get(n.id), i = count.get(level) || 0;
@@ -328,7 +425,7 @@ export function mountWorkflowUI(document, window) {
             const right = (vertical ? lanes : levels) * dx - dx + w + 24;
             const bottom = (vertical ? levels : lanes) * dy - dy + h + 34;
             const drawing = svg("svg", { width: right + (vertical && feedback ? 70 : 24), height: bottom + (feedback && !vertical ? 78 : 32),
-                class: "phase-svg", role: "group", "aria-label": "Граф зависимостей фаз" });
+                class: "phase-svg", role: "group", "aria-label": observed ? "Переходы между фазами" : "Граф зависимостей фаз" });
             const defs = svg("defs", {});
             for (const color of ["edge", "success", "accent"]) {
                 const marker = svg("marker", { id: "arrow-" + color, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 5, markerHeight: 5, orient: "auto" });
@@ -339,11 +436,7 @@ export function mountWorkflowUI(document, window) {
             for (const e of edges) {
                 const a = pos.get(e.from), b = pos.get(e.to);
                 const loop = e.kind === "loop";
-                const traced = round ? (loop ? round.next?.phases[0] === e.to && round.phases.at(-1) === e.from :
-                    round.phases.some((id, i) => id === e.to && round.phases[i - 1] === e.from)) :
-                    (byId.get(e.from).state !== "pending" && byId.get(e.to).state !== "pending");
-                if (loop && turn && !traced)
-                    continue;
+                const traced = observed;
                 const color = !traced ? "edge" : loop ? "accent" : "success";
                 // Use the same coordinates for horizontal and vertical routing, swapping axes at narrow widths.
                 const point = (x, y) => (vertical ? y + " " + x : x + " " + y);
@@ -373,16 +466,19 @@ export function mountWorkflowUI(document, window) {
             }
             let restore;
             for (const n of nodes) {
-                const p = pos.get(n.id), count = n.agentCount || 0;
-                const skipped = active && !active.has(n.id);
-                const state = skipped ? "pending" : round?.next ? "settled" : n.state;
-                const tone = n.id === turn ? " returning" : round && n.id === round.phases[0] ? " entry" : "";
-                const status = skipped ? "Вне попытки" : n.id === turn ? "Повтор" :
+                const p = pos.get(n.id);
+                const count = scope ? new Set((options.calls || []).filter(a => a.phaseId === n.id && scope.has(a.visitId)).map(a => a.name)).size : n.agentCount || 0;
+                const outside = active && !active.has(n.id);
+                const skipped = outside && !options.truncated && !legacy && !round.visits.some(v => v.name === n.id) && (turn || route.some(v => v.exitReason)) &&
+                    rounds.some(r => r.loop === round.loop && r.visits.some(v => v.name === n.id));
+                const state = outside ? "pending" : repeat ? "settled" : n.state;
+                const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
+                const status = skipped ? "Пропуск" : outside ? (options.truncated ? "Нет данных" : "Вне попытки") : n.id === turn ? "Повтор" :
                     active && state === "settled" ? "Пройдено" : states[state] || states.pending;
                 const hint = n.hint, batch = count > 1 ? options.agentCount(count) : "";
                 const title = [n.label, batch, hint].filter(Boolean).join("\n");
-                const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + tone + (options.selected === n.id ? " selected" : ""),
-                    tabindex: 0, role: "button", "aria-label": title + " · " + status, "data-phase": n.id });
+                const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + tone + (selection.phaseId === n.id ? " selected" : ""),
+                    tabindex: 0, role: "button", "aria-pressed": selection.phaseId === n.id, "aria-label": title + " · " + status, "data-phase": n.id });
                 if (n.id === focused)
                     restore = group;
                 group.append(svg("title", {}, title));
@@ -399,17 +495,18 @@ export function mountWorkflowUI(document, window) {
                 }
                 if (batch)
                     group.append(svg("text", { x: w - 13, y: 54, "text-anchor": "end", class: "node-status" }, w < 185 ? "×" + count : batch));
-                const select = () => {
-                    options.selected = n.id;
-                    for (const g of drawing.querySelectorAll("[data-phase]"))
-                        g.classList.toggle("selected", g.dataset.phase === n.id);
-                    options.select(n);
+                const choose = () => {
+                    const hits = (round?.visits ?? visits).filter(v => v.name === n.id);
+                    selection = { phaseId: n.id, visitId: hits.length === 1 ? hits[0].visitId : undefined };
+                    chosen = round?.key ?? "all";
+                    render();
+                    onSelect();
                 };
-                group.addEventListener("click", select);
+                group.addEventListener("click", choose);
                 group.addEventListener("keydown", e => {
                     if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        select();
+                        choose();
                     }
                 });
                 drawing.append(group);
@@ -423,5 +520,5 @@ export function mountWorkflowUI(document, window) {
         redraw = render;
         render();
     }
-    return { row, graph };
+    return { row, graph, select, matches, get selection() { return selection; } };
 }

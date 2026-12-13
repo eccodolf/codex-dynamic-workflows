@@ -66,22 +66,157 @@ function mount(t,options={}){
   };
 }
 
+test("nested passes match individual visits across parallel branches, output and refresh", async t => {
+  const state = snapshot();
+  state.phaseGraph.nodes[0].id = state.phaseGraph.nodes[0].label = "Test";
+  state.phaseGraph.edges = [{ from:"Test", to:"Next", kind:"control" }];
+  const visit = (outer, visitId) => ({
+    name:"Test", visitId, loop:20, iteration:1, loopPath:[{ loop:10, iteration:outer }, { loop:20, iteration:1 }],
+  });
+  state.phaseInstances = [
+    visit(1, "left"), { ...visit(2, "right"), branchId:"if-23-then", exitReason:"continue" },
+    { ...visit(3, "next"), previousVisitId:"right", exitReason:"break" },
+  ];
+  const [left, right, unknown] = state.monitor.agents;
+  Object.assign(left, { phase:"Test", visitId:"left", state:"running" });
+  Object.assign(right, { phase:"Test", visitId:"right", state:"completed" });
+  unknown.phase = "Test";
+  const output = records().map(event => ({ ...event, visitId:event.askId === A ? "left" : "right" }));
+  const app = mount(t, { snapshot:state, output, asset:true });
+  await app.flush();
+  await waitFor(() => app.streams.length > 0);
+  const doc = app.document;
+  const rows = () => Array.from(doc.querySelectorAll("#agents button[data-ask]"), row => row.dataset.ask);
+  const attempt = [...doc.querySelectorAll("#passes button")].find(button => button.textContent.includes("2.1"));
+  assert.ok(attempt, "nested pass 2.1");
+  attempt.click();
+  await app.flush();
+  assert.deepEqual(rows(), [B]);
+  assert.match(doc.getElementById("output").textContent, /checker final answer/);
+  assert.doesNotMatch(doc.getElementById("output").textContent, /Public progress/);
+  assert.match(doc.getElementById("route").textContent, /continue/);
+  assert.match(doc.getElementById("route").textContent, /then/);
+  app.click("#graph-plan");
+  assert.ok(doc.querySelector(".edge.control"));
+  app.click("#graph-actual");
+  assert.equal(doc.querySelector(".edge.control"), null);
+  assert.ok(doc.querySelector(".edge.loop"));
+  app.click('#agents button[data-ask="' + B + '"]');
+  assert.ok(doc.querySelector('[data-phase="Test"].selected'));
+  assert.match(doc.getElementById("phase-detail").textContent, /1 агент · 1 запрос/);
+  state.monitor.agents.reverse();
+  left.state = "completed";
+  state.phaseGraph.nodes[0].state = "settled";
+  app.emit(state);
+  assert.deepEqual(rows(), [B]);
+  assert.equal(doc.querySelector("#agents button").getAttribute("aria-pressed"), "true");
+  app.click("#agent-phase-clear");
+  assert.deepEqual(rows(), [C, B, A]);
+  assert.equal(doc.querySelectorAll(".edge").length, 1, "only the right-to-next transition was recorded");
+  app.click("#theme-toggle");
+  assert.equal(doc.documentElement.dataset.theme, "light");
+  app.click('#agents button[data-ask="' + A + '"]');
+  assert.match(doc.querySelector('#passes [aria-pressed=true]').textContent, /1\.1/);
+  assert.deepEqual(rows(), [A]);
+});
+
+test("reusing an ask id on resume does not merge output from separate visits", async t => {
+  const state = snapshot();
+  state.phaseInstances = [
+    { name:"Work", visitId:"before", loop:1, iteration:1, historical:true },
+    { name:"Work", visitId:"now", loop:1, iteration:1 },
+  ];
+  state.monitor.agents[0].visitId = "now";
+  const output = [
+    { ...records()[0], visitId:"before", kind:"error", text:"old failure" },
+    { ...records()[1], text:"unknown visit" },
+    { ...records()[2], visitId:"now", kind:"result", text:"current result" },
+  ];
+  const app = mount(t, { snapshot:state, output });
+  await waitFor(() => app.streams.length > 0);
+  const consoleText = () => app.document.getElementById("output").textContent;
+  for (const button of ["#passes button:nth-child(2)", "#agents [data-ask]"]) {
+    app.click(button);
+    await app.flush();
+    assert.match(consoleText(), /current result/);
+    assert.doesNotMatch(consoleText(), /old failure|unknown visit/);
+  }
+  app.click("#graph-reset");
+  await app.flush();
+  assert.match(consoleText(), /old failure.*unknown visit.*current result/s);
+});
+
+test("a pass keeps the plan layout without drawing planned edges through other nodes", async t => {
+  const state = snapshot();
+  const labels = ["План", "Реализация", "Тесты", "Ревью", "Результат"];
+  state.phaseGraph.nodes = labels.map(id => ({ id, label:id, state:"settled" }));
+  state.phaseGraph.edges = labels.slice(1).map((to, i) => ({ from:labels[i], to, kind:"control" }));
+  state.phaseGraph.edges.push({ from:"Ревью", to:"Реализация", kind:"loop" });
+  state.phaseInstances = [
+    ...labels.slice(1, 4).map((name, i) => ({ name, visitId:"v" + i, previousVisitId:"v" + (i-1), loop:5, iteration:2 })),
+    { name:"Реализация", visitId:"v3", previousVisitId:"v2", loop:5, iteration:3 },
+  ];
+  const app = mount(t, { snapshot:state });
+  Object.defineProperty(app.document.getElementById("graph"), "clientWidth", { value:1080 });
+  await waitFor(() => app.streams.length > 0);
+  app.click("#passes button:nth-child(2)");
+  const positions = () => Array.from(app.document.querySelectorAll(".phase-node"), n => n.getAttribute("transform"));
+  const observed = positions();
+  assert.ok(Number(app.document.querySelector(".phase-svg").getAttribute("width")) <= 1080);
+  assert.equal(app.document.querySelectorAll(".edge").length, 3);
+  assert.ok(app.document.querySelector('.edge.loop[data-from="Ревью"][data-to="Реализация"]'));
+  app.click("#graph-plan");
+  assert.deepEqual(observed, positions());
+  const x = observed.map(point => Number(point.match(/\d+/)[0]));
+  assert.ok(x.every((value, i) => !i || value > x[i-1]));
+});
+
+test("focus survives list narrowing and a refresh while browsing other passes", async t => {
+  const state = snapshot();
+  state.phaseInstances = ["a", "b"].map((visitId, i) => ({ name:"Work", visitId, loop:1, iteration:i+1 }));
+  state.monitor.agents[0].visitId = "a";
+  state.monitor.agents[1].visitId = "b";
+  const app = mount(t, { snapshot:state });
+  await waitFor(() => app.streams.length > 0);
+  const doc = app.document, list = doc.getElementById("agents");
+  let focused;
+  t.mock.method(app.window.Element.prototype, "focus", function() { focused = this; });
+  Object.defineProperty(doc, "activeElement", { get:() => focused?.isConnected ? focused : doc.body });
+  const replace = list.replaceChildren;
+  t.mock.method(list, "replaceChildren", function(...buttons) {
+    if (this.contains(focused)) focused = undefined;
+    return replace.apply(this, buttons);
+  });
+  app.click("#graph-reset");
+  const row = list.querySelector('[data-ask="' + B + '"]');
+  row.focus();
+  row.click();
+  assert.ok(doc.activeElement === row);
+  doc.querySelector("#passes button:nth-child(2)").focus();
+  state.phaseGraph.nodes[0].state = "settled";
+  app.emit(state);
+  assert.ok(doc.activeElement === doc.querySelector("#passes button:nth-child(2)"));
+  assert.equal(doc.querySelector("#passes button:nth-child(3)").getAttribute("aria-pressed"), "true");
+});
+
 test("the shared graph traces one pass, keeps the selection on refresh and excludes earlier executions", async t => {
   const state = snapshot();
   state.phaseInstances = [
     { name:"Next", loop:0, iteration:9, historical:true },
-    { name:"Work", loop:0, iteration:1 }, { name:"Work", loop:0, iteration:2 }, { name:"Next", loop:0, iteration:2 },
+    { name:"Work", loop:0, iteration:1, visitId:"one", exitReason:"continue" },
+    { name:"Work", loop:0, iteration:2, visitId:"two", previousVisitId:"one" },
+    { name:"Next", loop:0, iteration:2, visitId:"three", previousVisitId:"two" },
   ];
   state.phaseGraph.nodes[1].state = "settled";
   const app = mount(t, { snapshot:state, asset:true });
-  await app.ready();
+  await waitFor(() => app.streams.length > 0);
   const doc = app.document;
   assert.equal(doc.querySelectorAll("#passes button").length, 3);
   assert.match(doc.getElementById("route").textContent, /Work → Next/);
   app.click("#passes button:nth-child(2)");
   assert.match(doc.getElementById("route").textContent, /повтор после «Work»/);
   assert.ok(doc.querySelector(".edge.loop.traced"));
-  assert.match(doc.querySelector('[data-phase="Next"]').textContent, /Вне попытки/);
+  assert.match(doc.querySelector('[data-phase="Next"]').textContent, /Пропуск/);
   state.phaseGraph.nodes[0].state = "settled";
   app.emit(state);
   assert.match(doc.querySelector('#passes [aria-pressed=true]').textContent, /Попытка 1/);
@@ -89,6 +224,56 @@ test("the shared graph traces one pass, keeps the selection on refresh and exclu
   assert.match(doc.getElementById("route").textContent, /Попытка 2/);
   app.click("#passes button");
   assert.equal(doc.getElementById("next-pass").parentElement.hidden, true);
+});
+
+test("legacy loop visits retain labels without claiming transitions or matching unrelated calls", async t => {
+  const state = snapshot();
+  state.phaseInstances = [{ name:"Work", loop:0, iteration:1 }, { name:"Next", loop:0, iteration:1 }];
+  const app = mount(t, { snapshot:state });
+  await app.ready();
+  app.click("#graph-actual");
+  assert.equal(app.document.querySelector(".edge"), null);
+  assert.match(app.document.getElementById("graph-note").textContent, /не записан/);
+  assert.equal(app.document.querySelectorAll("#agents button").length, 3);
+  app.click("#passes button:nth-child(2)");
+  await app.flush();
+  assert.equal(app.document.querySelectorAll("#agents button").length, 0);
+  assert.doesNotMatch(app.document.getElementById("output").textContent, /Public progress/);
+  app.click("#graph-reset");
+  assert.equal(app.document.querySelectorAll("#agents button").length, 3);
+});
+
+test("parallel visits of the same marker in one pass can be inspected separately", async t => {
+  const state = snapshot();
+  const [left, right] = state.monitor.agents;
+  left.visitId = "left";
+  right.visitId = "right";
+  state.phaseInstances = [
+    { name:"Work", visitId:"left", loop:1, iteration:1, branchId:"if-1-then" },
+    { name:"Work", visitId:"right", loop:1, iteration:1, branchId:"if-1-else", exitReason:"break" },
+    { name:"Next", visitId:"step", previousVisitId:"left", loop:1, iteration:1, exitReason:"continue" },
+    { name:"Work", visitId:"after", previousVisitId:"step", loop:1, iteration:2 },
+  ];
+  const app = mount(t, { snapshot:state });
+  await waitFor(() => app.streams.length > 0);
+  app.click("#passes button:nth-child(2)");
+  app.click('[data-phase="Work"]');
+  app.click('#visit-choices [data-visit="right"]');
+  assert.deepEqual(Array.from(app.document.querySelectorAll("#agents button"), row => row.dataset.ask), [B]);
+  assert.equal(app.document.querySelectorAll(".edge").length, 0);
+  const route = () => app.document.getElementById("route").textContent;
+  assert.match(route(), /else.*break/);
+  assert.doesNotMatch(route(), /then|continue|Next|повтор/);
+  assert.equal(app.document.getElementById("next-pass").textContent, "Все фазы");
+  app.click('#agents button[data-ask="' + B + '"]');
+  const focus = t.mock.method(app.window.Element.prototype, "focus");
+  app.click("#agent-phase-link");
+  assert.ok(focus.mock.calls.some(call => call.this === app.document.querySelector(".phase-node.selected")));
+  app.click('#visit-choices [data-visit="left"]');
+  assert.deepEqual(Array.from(app.document.querySelectorAll("#agents button"), row => row.dataset.ask), [A]);
+  assert.match(route(), /then.*→ Next.*continue/);
+  assert.doesNotMatch(route(), /else|break/);
+  assert.equal(app.document.querySelectorAll(".edge").length, 2);
 });
 
 test("theme reveal starts at the button, covers the far corner and respects reduced motion", async t => {

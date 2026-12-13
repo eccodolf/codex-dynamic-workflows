@@ -5,6 +5,61 @@ import { workflowFixture } from "./helpers.mjs";
 
 const compile = (source) => compileWorkflow("wf.ts", source, "run");
 
+test("the estimate counts subagent aliases and ignores unrelated ask methods", () => {
+  const compiled = compile(`
+    const { ask: send } = agent();
+    const other = { ask() {} };
+    for (let i=0;i<5;i++) { other.ask(); await send("a"); }
+  `);
+  assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+  assert.equal(compiled.askSites, 1);
+  assert.deepEqual(compiled.askRange, { min: 5, max: 5 });
+  assert.deepEqual(compile('while(args.more) await agent()["ask"]("a");').askRange, { min: 0, max: null });
+});
+
+test("the minimum excludes asks skipped by short-circuit assignments or optional calls", () => {
+  for (const expression of ['result ||= await agent().ask("a")', 'result &&= await agent().ask("a")',
+    'result ??= await agent().ask("a")', 'await maybe?.ask("a")', 'await maybe?.ask?.("a")']) {
+    const compiled = compile(`let result = "existing"; const maybe = args.run ? agent() : undefined;
+      for (let i=0;i<5;i++) ${expression};`);
+    assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+    assert.deepEqual(compiled.askRange, { min: 0, max: 5 }, expression);
+  }
+});
+
+test("ask ranges count bounded iterations, alternatives and optional exits", () => {
+  const ask = 'await agent().ask("inspect");';
+  for (const [source, min, max] of [
+    [`for(let i=0;i<2;i++) for(let j=2;j>0;--j) ${ask}`, 4, 4],
+    [`for(let i=-1;i<=5;i+=2) ${ask}`, 4, 4],
+    [`for(let i=5;i>=0;i-=2) ${ask}`, 3, 3],
+    [`for(let i=3;i<3;i++) ${ask}`, 0, 0],
+    [`const results:string[]=[]; for(let i=0;i<5;i++) results[i]=${ask}`, 5, 5],
+    [`for(const x of [1,2]) ${ask}`, 2, 2],
+    [`for(let i=0;i<5;i++){ ${ask} if(args.done) break; }`, 1, 5],
+    [`for(let i=0;i<5;i++){ if(args.skip) continue; ${ask} }`, 0, 5],
+    [`for(let i=0;i<5;i++){ if(args.done) break; ${ask} }`, 0, 5],
+    [`if(args.done){ ${ask} }else{ ${ask} ${ask} }`, 1, 2],
+    [`return args.fast ? agent().ask("one") : Promise.all([agent().ask("a"), agent().ask("b")]);`, 1, 2],
+    [`await Promise.all([agent().ask(await agent().ask("seed")), agent().ask("b")]);`, 3, 3],
+    [`do { ${ask} } while(await agent().ask<boolean>("next?"));`, 2, null],
+    [`while(await agent().ask<boolean>("next?")) { ${ask} }`, 1, null],
+    [`for(let i=0;i<Number(args.n);i++) ${ask}`, 0, null],
+    [`for(let i=0;i<5;i++){ if(args.retry) i--; ${ask} }`, 0, null],
+    [`for(let i=0;i<5;i++){ [i]=[-1]; ${ask} }`, 0, null],
+    [`for(let i=0;i<5;i++){ const retry = () => { i = 0; }; retry(); ${ask} }`, 0, null],
+    [`for(let i=0;i<5;i-=1) ${ask}`, 0, null],
+    [`for(let i=0;i<5;i*=2) ${ask}`, 0, null],
+    [`for(let i=0;i<=9007199254740991;i++) ${ask}`, 0, null],
+    [`for(let i=0;i<100000000;i++) for(let j=0;j<100000000;j++) ${ask}`, Number.MAX_SAFE_INTEGER, null],
+    [`for(const item of await files.glob("*")) ${ask}`, 0, null],
+  ]) {
+    const compiled = compile(source);
+    assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+    assert.deepEqual(compiled.askRange, { min, max }, source);
+  }
+});
+
 const GOOD = `
 interface Inner { /** x */ x: number }
 interface Finding { /** path */ path: string; inner: Inner }
@@ -25,6 +80,8 @@ test("a valid script compiles and the analysis is collected", () => {
   assert.deepEqual(r.phases, ["Review each file", "Check the gate"]);
   assert.deepEqual(r.commands, ["npm"]);
   assert.deepEqual(r.agentNames, []);
+  assert.equal(r.askSites, 1);
+  assert.deepEqual(r.askRange, { min: 0, max: null });
   assert.equal(r.holes.length, 0);
   assert.ok(r.typeText.Finding.includes("path: string"));
   // transitive type reference is rendered alongside

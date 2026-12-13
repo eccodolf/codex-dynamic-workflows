@@ -4,7 +4,7 @@ import { shortHash, truncate } from "./util.js";
 export const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_RESOURCE = {
-    uri: "ui://codex-dynamic-workflows/run/v6.html",
+    uri: "ui://codex-dynamic-workflows/run/v7.html",
     name: "Project workflows",
     mimeType: MCP_APP_MIME_TYPE,
 };
@@ -66,10 +66,17 @@ export function inspectionResult(run, recent) {
     const monitor = snapshot.monitor;
     const graph = snapshot.phaseGraph;
     const labels = new Map(graph.nodes.map((node) => [node.id, truncate(node.label, 120)]));
-    const agents = monitor.agents.slice(0, 48);
-    const agentSummary = (agent) => ({ name: truncate(agent.agent, 96), state: agent.state });
     const phases = graph.nodes.slice(0, 16);
+    const ids = new Map(phases.map((phase, index) => [phase.id, String(index)]));
+    const instances = snapshot.phaseInstances;
+    const visits = instances.filter(item => !item.historical && (item.visitId || item.iteration !== undefined) && ids.has(item.name));
+    const agents = monitor.agents.slice(-48);
+    const agentSummary = (agent) => ({
+        name: truncate(agent.agent, 96), state: agent.state, attempt: agent.attempt,
+        askId: inspectionId(agent.id), visitId: agent.visitId && inspectionId(agent.visitId),
+    });
     const timeline = phases.map((phase) => ({
+        phaseId: ids.get(phase.id),
         label: labels.get(phase.id),
         state: phase.state,
         dependencies: graph.edges.filter((edge) => edge.to === phase.id && labels.has(edge.from))
@@ -78,10 +85,7 @@ export function inspectionResult(run, recent) {
     }));
     const ungrouped = agents.filter((agent) => !agent.phase || !labels.has(agent.phase));
     if (ungrouped.length)
-        timeline.push({ label: "Запросы вне этапов", state: "", dependencies: [], agents: ungrouped.map(agentSummary) });
-    const ids = new Map(phases.map((phase, index) => [phase.id, String(index)]));
-    const instances = snapshot.phaseInstances;
-    const visits = instances.filter(item => !item.historical && item.iteration !== undefined && ids.has(item.name));
+        timeline.push({ phaseId: undefined, label: "Запросы вне этапов", state: "", dependencies: [], agents: ungrouped.map(agentSummary) });
     const diagram = {
         nodes: phases.map((phase, index) => ({
             id: String(index), label: timeline[index].label, state: phase.state,
@@ -90,8 +94,14 @@ export function inspectionResult(run, recent) {
         })),
         edges: graph.edges.filter(edge => ids.has(edge.from) && ids.has(edge.to))
             .map(edge => ({ from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind })),
-        visits: visits.slice(-128).map(({ name, loop, iteration }) => ({
-            name: ids.get(name), loop: Number(loop), iteration: Number(iteration),
+        visits: visits.slice(-128).map(({ name, loop, iteration, loopPath, visitId, previousVisitId, parentVisitId, branchId, exitReason }) => ({
+            name: ids.get(name), loop: loop === undefined ? undefined : Number(loop), iteration: iteration === undefined ? undefined : Number(iteration),
+            loopPath: loopPath?.map(step => ({ loop: Number(step.loop), iteration: Number(step.iteration) })),
+            visitId: visitId && inspectionId(visitId),
+            previousVisitId: previousVisitId && inspectionId(previousVisitId),
+            parentVisitId: parentVisitId && inspectionId(parentVisitId),
+            branchId: branchId?.match(/^(?:if-\d+-(?:then|else)|switch-\d+-(?:case-\d+|default))$/)?.[0],
+            exitReason: exitReason?.match(/^(?:break|continue|condition|return|error)$/)?.[0],
         })),
     };
     const metrics = inspectionMetrics(monitor, snapshot.usageBreakdown, ids);
@@ -163,26 +173,28 @@ const bridge = `(() => {
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let tableKey, diagramKey, phaseId;
+  let tableKey, diagramKey;
   function drawGraph(summary) {
-    const diagram = summary.diagram;
-    element("diagram").hidden = !diagram?.nodes?.length;
-    const key = JSON.stringify([selected, diagram, summary.timeline]);
+    const diagram = summary.diagram || { nodes:[], edges:[] };
+    element("diagram").hidden = !diagram.nodes.length;
+    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated]);
     if (diagramKey === key) return;
     diagramKey = key;
-    if (!diagram?.nodes?.length) return;
     function detail() {
-      const node = diagram.nodes.find(n => n.id === phaseId);
-      const stage = node && summary.timeline[Number(node.id)];
-      set("phase-detail", stage ? [stage.label, phaseStates[stage.state], node.hint, ...stage.agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
+      const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
+      const stage = node && summary.timeline.find(p => p.phaseId === node.id);
+      const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
         : "Выберите фазу для просмотра запросов.");
     }
     ui.graph(diagram, {
-      runId: selected, selected: phaseId, detail,
+      runId: selected, truncated:summary.timelineTruncated, detail,
+      calls:(summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId }))),
       agentCount: count => "Агенты " + count,
-      select: node => { phaseId = node.id; detail(); },
+      select: () => { detail(); drawTimeline(summary); },
     });
     detail();
+    drawTimeline(summary);
   }
   let displayMode = "inline";
   let availableModes = [];
@@ -231,11 +243,15 @@ const bridge = `(() => {
     const stages = summary.timeline || [];
     element("progress").hidden = !stages.length;
     element("timeline-limit").hidden = !summary.timelineTruncated;
-    element("timeline").replaceChildren(...stages.map((phase) => {
+    const timeline = element("timeline");
+    const focused = timeline.contains(document.activeElement) && document.activeElement.dataset.ask;
+    const rows = stages.flatMap(phase => {
+      const agents = phase.agents.filter(agent => ui.matches(phase.phaseId, agent.visitId));
+      if (!agents.length && !ui.matches(phase.phaseId)) return [];
       const row = item("li", "", "phase");
       const heading = item("h3", "", "phase-heading");
       heading.append(item("span", phase.label));
-      if (Object.hasOwn(phaseStates, phase.state)) {
+      if (ui.matches(phase.phaseId) && Object.hasOwn(phaseStates, phase.state)) {
         const status = item("span", phaseStates[phase.state], "phase-state");
         status.dataset.state = phase.state;
         heading.append(status);
@@ -246,18 +262,30 @@ const bridge = `(() => {
           (edge.kind === "loop" ? "повтор из «" : "из «") + edge.label + "»"));
         row.append(item("p", "Связи: " + [...links].join(", "), "meta dependencies"));
       }
-      if (phase.agents.length) {
+      if (agents.length) {
         const requests = item("ul", "", "phase-agents");
-        for (const agent of phase.agents) {
+        for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
-          const request = item("li", agent.name + " · " + agentStates[state], "agent");
+          const entry = item("li", "");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " · " + agentStates[state], "agent");
           request.dataset.state = state;
-          requests.append(request);
+          if (agent.askId && phase.phaseId) {
+            request.type = "button";
+            request.dataset.ask = agent.askId;
+            request.setAttribute("aria-pressed", String(agent.askId === ui.selection.askId));
+            request.addEventListener("click", () => ui.select({
+              phaseId:phase.phaseId, visitId:agent.visitId, askId:agent.askId,
+            }, true));
+          }
+          entry.append(request);
+          requests.append(entry);
         }
         row.append(requests);
       }
       return row;
-    }));
+    });
+    timeline.replaceChildren(...(rows.length ? rows : [item("li", "В снимке нет запросов по выбранному фильтру.", "meta")]));
+    if (focused) Array.from(timeline.querySelectorAll("button")).find(b => b.dataset.ask === focused)?.focus({ preventScroll:true });
   }
   function finish(result) {
     clearTimeout(timer);
@@ -271,7 +299,6 @@ const bridge = `(() => {
       set("notice", "Не удалось обновить сведения. Попробуйте ещё раз.");
       return;
     }
-    if (selected !== summary.run_id) phaseId = undefined;
     selected = typeof summary.run_id === "string" ? summary.run_id : undefined;
     const key = JSON.stringify([selected, summary.runs]);
     if (key !== tableKey) {
@@ -293,7 +320,6 @@ const bridge = `(() => {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");
     }
     drawGraph(summary);
-    drawTimeline(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
       liveTimer = setTimeout(() => inspect(selected, true), 3000);
@@ -364,7 +390,7 @@ const bridge = `(() => {
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "6.0.0" },
+      appInfo: { name: "Project workflows", version: "7.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
@@ -402,6 +428,7 @@ body[data-display-mode=fullscreen] #progress{max-height:none}
 .dependencies{margin:.12rem 0}.phase-agents{display:flex;flex-wrap:wrap;gap:4px;list-style:none;padding:0;margin:5px 0 0}
 .agent{padding:1px 6px;border-radius:4px;border:1px solid var(--border);font-size:.8rem}
 .agent[data-state=running]{border-color:var(--accent)}.agent[data-state=errored]{border-color:var(--danger)}
+.agent[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
 ${UI_CSS}
 #run-id,.meta,dt,#phase-detail{color:var(--muted)}
 #phase-detail{font-size:13px;overflow-wrap:anywhere;white-space:pre-line}

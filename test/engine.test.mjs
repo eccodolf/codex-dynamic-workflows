@@ -95,6 +95,43 @@ for (let i = 0; i < 2; i++) {
   assert.equal(visits[2].previousVisitId, visits[1].visitId);
 });
 
+test("a branch leading into a loop belongs to its inner visit and never leaks out", async () => {
+  const run = await runScript(`
+if (true) { for (let i = 0; i < 0; i++) phase("Skipped"); }
+phase("After");
+phase("Check");
+if (true) { for (let i = 0; i < 1; i++) phase("In"); }
+phase("Out");`);
+  const [after, , inside, outside] = run.snapshot().phaseInstances;
+  assert.match(inside.branchId, /^if-\d+-then$/);
+  assert.equal(outside.branchId, undefined);
+  assert.equal(after.branchId, undefined);
+});
+
+test("a return from finally overrides the pending loop break", async () => {
+  const run = await runScript('while (true) { phase("X"); try { break; } finally { return 1; } }');
+  assert.equal(run.snapshot().result, 1);
+  assert.equal(run.snapshot().phaseInstances[0].exitReason, "return");
+});
+
+test("a break in finally cancels the pending return for enclosing loops", async () => {
+  const run = await runScript(`
+for (let i = 0; i < 2; i++) {
+  phase("Outer");
+  while (true) { phase("Inner"); try { return 1; } finally { break; } }
+}
+return 2;`);
+  assert.equal(run.snapshot().result, 2);
+  assert.deepEqual(run.snapshot().phaseInstances.map(v => v.exitReason), [undefined, "break", "condition", "break"]);
+});
+
+test("a final pass without a marker still records the loop exit", async () => {
+  const run = await runScript('for (let i = 0; i < 2; i++) { if (i === 0) phase("X"); if (i === 1) break; }');
+  const visits = run.snapshot().phaseInstances;
+  assert.equal(visits.length, 1);
+  assert.equal(visits[0].exitReason, "break");
+});
+
 test("an exception leaving the tracked loop preserves the original error", async () => {
   const run = await runScript('while (true) { phase("Fail"); throw new Error("expected error"); }');
   assert.equal(run.snapshot().phaseInstances[0].exitReason, "error");
@@ -453,6 +490,62 @@ return "done anyway";
 `);
   assert.equal(run.meta.status, "errored");
   assert.equal(run.snapshot().error.name, "UnawaitedWork");
+});
+
+test("a dropped file change event cannot cause a retry after a transient failure", async () => {
+  const run = await runScript('return await agent("writer").ask("WRITE_THEN_FAIL");');
+  const snapshot = new Engine(ws).getRun(run.id).snapshot();
+  assert.equal(snapshot.modelFailure.category, "transient");
+  assert.match(snapshot.warnings.join(" "), /oversized/);
+  assert.equal(readStubCalls(ws).filter((c) => c.prompt.includes("WRITE_THEN_FAIL")).length, 1);
+  assert.equal(fs.readFileSync(path.join(ws, "oversized.txt"), "utf8"), "edit\n");
+  assert.equal(snapshot.writeOutcome, "unknown");
+  assert.throws(() => run.resume(), /unknown/);
+  assert.throws(() => engine.amendRun(run, {}), /unknown/);
+});
+
+test("an amendment must wait for a writable clarification to settle", async () => {
+  const script = workflowFixture('return await agent("writer").ask("ESCALATE WRITE_THEN_WAIT");');
+  const run = engine.createRun({ name: "clarify edit", script });
+  fs.writeFileSync(path.join(ws, "release-reply"), "");
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => run.questionsPending.size === 1);
+    const [id] = run.questionsPending.keys();
+    const settings = { maxConcurrency: 1 };
+    assert.throws(() => engine.amendRun(run, settings), /clarification/);
+    run.stop("disconnect");
+    await execution;
+    const reopened = new Engine(ws).getRun(run.id);
+    assert.throws(() => engine.amendRun(reopened, settings), /clarification/);
+    reopened.resume();
+    await waitFor(() => reopened.questionsPending.has(id));
+    reopened.answerQuestion(id, "94");
+    await waitFor(() => reopened.meta.status === "completed");
+    const revised = engine.amendRun(reopened, settings);
+    await waitFor(() => revised.meta.status === "completed");
+    assert.equal(revised.snapshot().result, "94");
+    assert.equal(fs.readFileSync(path.join(ws, "writes.txt"), "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("test cleanup");
+    await execution;
+  }
+});
+
+test("a budget stop after answering a writable clarification explains how to continue safely", async () => {
+  const script = workflowFixture('interface Verdict { approved: boolean } return await agent("writer").ask<Verdict>("ESCALATE budget");');
+  const run = engine.createRun({ name: "clarification budget", script, maxTokens: 500 });
+  const calls = readStubCalls(ws).length;
+  const execution = run.startExecution();
+  await waitFor(() => run.questionsPending.size === 1);
+  run.answerQuestion([...run.questionsPending.keys()][0], "94");
+  await execution;
+  assert.match(run.meta.stopReason, /budget_exceeded \(1234\/500 tokens\)/);
+  const reopened = new Engine(ws).getRun(run.id);
+  assert.throws(() => engine.amendRun(reopened, { maxTokens: 3000 }),
+    /budget.*owner.*workflow_create.*higher max_tokens.*remaining work/i);
+  assert.equal(reopened.meta.supersededBy, undefined);
+  assert.equal(readStubCalls(ws).length, calls + 1);
 });
 
 test("stopping an active writer blocks replay even if a late answer reaches the journal", async () => {

@@ -66,7 +66,10 @@ and show me the plan first." The `workflow_plan` MCP tool accepts a request like
 Planning uses local rules and the TypeScript compiler. It makes no model calls.
 The planner uses explicit `items`, a list of 2–32 bullets or numbered items in
 the task, or a set of review perspectives. It can select a strategy from English
-or Russian task wording. To choose one directly, pass `strategy`.
+or Russian task wording. Requests to vote (`consensus`) or compare alternatives (`treesearch`)
+take precedence over the rule for changes across multiple scopes (`hybrid`).
+Pass `strategy` to override automatic selection. The draft explains the choice
+in `summary.plan.reason`.
 
 | Strategy | Execution before the final check |
 | --- | --- |
@@ -91,8 +94,17 @@ To edit, resubmit the edited `draftPath` via `workflow_create` with the intended
 settings. Use `workflow_configure_draft` to change concurrency or model.
 After approval, pass the current `run_id` and `confirmation` to `workflow_start`.
 
-The estimate counts concurrency-limited waves within each generated stage.
-For custom scripts it counts one turn per static ask site in serial order.
+The estimate includes `askRange` and `waveRange`, each with `min` and `max`.
+It counts simple integer `for` loops and literal arrays, allows for branches
+and early exits, and groups direct parallel asks in `Promise.all` by the
+concurrency limit. Five sequential asks take five waves. Five parallel asks
+with two slots take three. No workflow code runs during estimation.
+
+The numeric `asks` and `waves` use the upper bounds when known. A `null`
+maximum means the count is unknown, for example with an agent-controlled
+loop, a modified counter, a callback of unknown frequency or integer overflow.
+In that case the reference estimate counts the larger of the known minimum
+and the number of static ask sites, assuming serial execution.
 It assumes one minute per wave, 15 seconds of startup, 4,800 input and 1,200
 output tokens per turn plus a script-size allowance. USD is a fixed comparison
 using [GPT-5.4 API rates](https://developers.openai.com/api/docs/models/gpt-5.4)
@@ -176,11 +188,16 @@ requests, observed tokens, and the planner's GPT-5.4 API cost estimate in USD. A
 billing depends on your plan. Missing historical metrics appear as a dash.
 Use the sun/moon button to switch themes. The circular reveal respects reduced motion.
 
-For runs recorded with this version, place `phase()` markers inside loop bodies to
-browse the passes of the latest execution. Select a pass to highlight the visited phases,
-then select a node to inspect its details. The graph also shows the order of markers
-in a loop when there is no inferred dependency. The Desktop diagram includes up to
-16 phases and 128 recent loop markers. The web viewer retains the full visit list.
+Place `phase()` markers inside loop bodies to browse the latest execution in both
+viewers. **План** shows dependencies inferred from the script. **Факт** draws only
+recorded transitions and shows branch choices and loop exits when available.
+Select a pass such as **2.1** to filter requests and web output. Select a phase to
+inspect individual visits, or a request to highlight its node. **Сбросить фильтр**
+restores the full list. The project history stays visible throughout.
+
+Desktop shows up to 16 phases, 48 recent requests and 128 recent visits.
+It marks incomplete snapshots. Older journals may lack the links needed to
+attribute a request to a pass. Use the web viewer for the full visit list.
 The viewer is read-only: execution, approvals, holes and questions stay in Codex.
 It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
@@ -448,15 +465,21 @@ reconstructs shared turns from saved prompts and results in a fresh Codex
 session before new work. Live turns on the same agent continue with `exec resume`.
 For a process-bound server, run `node dist/index.js` without arguments.
 
-If a writable Codex turn was interrupted before its reply reached the journal,
+If a writable Codex process fails or stops before its reply reaches the journal,
 `workflow_status` reports `writeOutcome: "unknown"`. Resume, quota recovery
 and amendment are blocked to avoid repeating an edit. Check the workspace
 diff and any external effects, including work by a surviving child process.
 Use `workflow_stop` if the interrupted run still shows as running. After review,
 `workflow_rerun` prepares a fresh draft for explicit approval. It repeats
 the whole script, so remove any already applied work from a new draft if needed.
-Saved questions reopen under their original IDs. Runs created before writable
-attempts were recorded retain their previous replay behavior.
+Only read-only turns automatically retry transient connection failures.
+Saved questions reopen under their original IDs. Resolve a writable agent's
+question in the original run and let its ask settle before amending.
+If the token budget prevents this, review the effects with the owner. Use
+`workflow_create` with a higher `max_tokens` to prepare only the remaining
+work. Include the clarification and leave out completed edits.
+Older journals without writable attempt markers retain their previous
+replay behavior.
 
 Public progress refreshes the 30-minute idle timer. Set
 `CODEX_WF_MAX_TURN_MS` to impose a separate wall-clock deadline per turn

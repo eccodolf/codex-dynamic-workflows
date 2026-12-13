@@ -13,8 +13,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
+import { inspectionResult, MCP_APP_CONTENT } from "../dist/mcp-app.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v6.html";
+const uri = "ui://codex-dynamic-workflows/run/v7.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
@@ -103,13 +104,15 @@ test("compatible MCP hosts get the widget and the latest run scoped to the curre
   });
   const result = await inspectRun(run.id);
   assert.equal(result.isError, false);
+  const { visits } = result.structuredContent.diagram;
+  assert.ok(visits.length <= 1 && visits.every(v => v.name === "0" && v.visitId));
   assert.deepEqual(result.structuredContent, {
     run_id: run.id, name: title, status: "completed", execution: "idle",
     phases: 1, questions: 0, continuations: 0, artifacts: 1, agents: 0,
     runs: [{ run_id: run.id, name: title, status: "completed", createdAt: run.meta.createdAt,
       estimatedUSD: 0, progress: { total: 0, done: 0, failed: 0, usage: 0 } }],
-    diagram: { nodes: [{ id: "0", label: "PRIVATE_PHASE_NAME", state: "settled", agentCount: 0 }], edges: [], visits: [] },
-    timeline: [{ label: "PRIVATE_PHASE_NAME", state: "settled", dependencies: [], agents: [] }],
+    diagram: { nodes: [{ id: "0", label: "PRIVATE_PHASE_NAME", state: "settled", agentCount: 0 }], edges: [], visits },
+    timeline: [{ phaseId:"0", label: "PRIVATE_PHASE_NAME", state: "settled", dependencies: [], agents: [] }],
     timelineTruncated: false,
   });
   const project = await client.callTool({ name: "workflow_inspect", arguments: {} });
@@ -142,7 +145,7 @@ test("the desktop diagram carries recorded pass numbers and excludes raw branch 
   const client = await connect({ enabled:true, supported:true });
   const result = await client.callTool({ name:"workflow_inspect", arguments:{ run_id:run.id } });
   const { diagram } = result.structuredContent;
-  assert.deepEqual(diagram.visits.map(v => [v.name,v.iteration]), [["0",1],["0",2],["1",2],["0",3],["1",3]]);
+  assert.deepEqual(diagram.visits.filter(v => v.iteration).map(v => [v.name,v.iteration]), [["0",1],["0",2],["1",2],["0",3],["1",3]]);
   assert.equal(diagram.nodes[0].hint, "Ветвление");
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHOICE/);
 });
@@ -174,6 +177,86 @@ test("attempt metrics use opaque identifiers and keep full totals in a bounded i
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
 });
 
+test("Desktop links opaque calls to nested passes and keeps the project table independent", () => {
+  const { document } = parseHTML(MCP_APP_CONTENT.text);
+  let listen;
+  const parent = { postMessage() {} };
+  const window = { parent, addEventListener(_, handler) { listen = handler; } };
+  vm.runInNewContext(document.querySelector("script").textContent, { document, window, clearTimeout });
+  const post = data => listen({ source:parent, origin:"https://host.example", data:{ jsonrpc:"2.0", ...data } });
+  post({ id:1, result:{ protocolVersion:"2026-01-26" } });
+  const meta = { id:"wf-one", name:"One", status:"completed", createdAt:new Date().toISOString() };
+  const other = { ...meta, id:"wf-two", name:"Two" };
+  const snapshot = {
+    monitor:{ agentsDiscarded:0, agents:[1, 2].map(i => ({
+      phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
+      id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
+    })) },
+    phaseGraph:{ nodes:["Test","Review"].map(id => ({ id, label:id, state:"settled" })),
+      edges:[{ from:"Test", to:"Review", kind:"control" }] },
+    phaseInstances:[1, 2].map(i => ({
+      name:"Test", visitId:"PRIVATE_VISIT" + i, loop:20, iteration:1, exitReason:"continue", branchId:"if-1-else",
+      loopPath:[{ loop:10, iteration:i }, { loop:20, iteration:1 }],
+    })),
+  };
+  function show(current = meta) {
+    const params = inspectionResult({ id:current.id, meta:current, snapshot:() => snapshot }, [meta, other]);
+    assert.doesNotMatch(JSON.stringify(params), /PRIVATE_/);
+    post({ method:"ui/notifications/tool-result", params });
+    return params.structuredContent;
+  }
+  const { diagram, timeline } = show();
+  const right = timeline[0].agents[1];
+  assert.ok(right.askId && right.visitId);
+  assert.equal(timeline[0].phaseId, diagram.nodes[0].id);
+  assert.equal(right.visitId, diagram.visits[1].visitId);
+  assert.notEqual(right.askId, timeline[0].agents[0].askId);
+  document.getElementById("graph-actual").click();
+  assert.equal(document.querySelector(".edge"), null, "parallel completions are not a path");
+  document.querySelector("#passes button:nth-child(3)").click();
+  const rows = () => Array.from(document.querySelectorAll("#timeline [data-ask]"), button => button.dataset.ask);
+  assert.deepEqual(rows(), [right.askId]);
+  assert.match(document.getElementById("route").textContent, /2\.1.*continue/);
+  assert.equal(document.querySelectorAll("#history-runs tr").length, 2);
+  document.querySelector("#timeline [data-ask]").click();
+  assert.ok(document.querySelector('[data-phase="0"].selected'));
+  snapshot.monitor.agents.reverse();
+  show();
+  assert.deepEqual(rows(), [right.askId]);
+  assert.equal(document.querySelector("#timeline [data-ask]").getAttribute("aria-pressed"), "true");
+  document.getElementById("graph-reset").click();
+  assert.equal(rows().length, 2);
+  const enter = new document.defaultView.Event("keydown", { bubbles:true, cancelable:true });
+  enter.key = " ";
+  document.querySelector('[data-phase="0"]').dispatchEvent(enter);
+  assert.ok(document.querySelector('[data-phase="0"].selected'));
+  show(other);
+  assert.equal(document.querySelector(".phase-node.selected"), null);
+  assert.equal(document.querySelectorAll("#history-runs tr").length, 2);
+  document.getElementById("theme-toggle").click();
+  assert.equal(document.documentElement.dataset.theme, "light");
+  snapshot.phaseGraph.nodes.push(...Array.from({ length:20 }, (_, i) => ({ id:String(i), label:String(i) })));
+  snapshot.phaseInstances.push(...Array.from({ length:129 }, (_, i) => ({
+    name:"Review", visitId:"PRIVATE_" + i, loop:10, iteration:i + 3, previousVisitId:"PRIVATE_" + (i - 1),
+    branchId:"PRIVATE_BRANCH", exitReason:"PRIVATE_REASON",
+  })));
+  snapshot.monitor.agents.push(...Array.from({ length:60 }, (_, i) => ({
+    phase:"Review", agent:"review", state:"completed", id:"PRIVATE_" + i, visitId:"PRIVATE_" + i,
+  })));
+  const limited = show(other);
+  assert.equal(limited.diagram.nodes.length, 16);
+  assert.equal(limited.diagram.visits.length, 128);
+  assert.equal(limited.timeline.flatMap(stage => stage.agents).length, 48);
+  assert.ok(limited.timelineTruncated);
+  assert.match(document.getElementById("graph-note").textContent, /неполн|сокращ/i);
+  assert.doesNotMatch(document.getElementById("graph").textContent, /Пропуск/);
+  document.querySelector("#passes button:nth-child(2)").click();
+  snapshot.phaseInstances.push({ name:"Review", visitId:"PRIVATE_LAST", loop:10, iteration:160 });
+  show(other);
+  assert.match(document.getElementById("graph-note").textContent, /нет в снимке/);
+  assert.deepEqual(rows(), []);
+});
+
 test("the widget can open without an existing run", async (t) => {
   const { other, connect } = await fixture(t);
   const client = await connect({ enabled: true, supported: true, explicitWorkspace: false });
@@ -197,7 +280,9 @@ phase("Review"); return await agent("reviewer").ask(input);
   const timeline = result.structuredContent.timeline;
   assert.deepEqual(timeline.map(({ label }) => label), ["Prepare", "Review"]);
   assert.ok(timeline[1].dependencies.some(({ label }) => label === "Prepare"));
-  assert.deepEqual(timeline[1].agents, [{ name: "reviewer", state: "completed" }]);
+  const {askId} = timeline[1].agents[0];
+  assert.match(askId, /^[a-f0-9]{20}$/);
+  assert.deepEqual(timeline[1].agents, [{ name: "reviewer", state: "completed", askId, attempt:0 }]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_PROMPT|PRIVATE_RESULT/);
 });
 

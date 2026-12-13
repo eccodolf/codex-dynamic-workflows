@@ -52,37 +52,38 @@ const REALM_BOOTSTRAP = String.raw `
   // Each function activation and loop pass owns its cursor. A later sibling
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
-    path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
-    mark(name) {
-      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, this.branchId);
-      this.branchId = undefined;
+    path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
+    mark(name, branchId, marker) {
+      this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+      this.visits.set(name, this.id);
+      if (marker !== undefined) this.visits.set(marker, this.id);
     },
-    branch(id, incoming = true) {
+    branch(id) {
       if (this.id) wf.trace?.(this.id, id);
-      if (incoming) this.branchId = id;
-      return true;
+      return id;
     },
-    choose(id, value, yes, no) {
-      this.branch(id + (value ? "-then" : "-else"), value ? yes : no);
+    choose(id, value) {
+      this.branch(id + (value ? "-then" : "-else"));
       return value;
     },
     loop(loop) {
-      let iteration = 0, current, control;
-      const finish = (reason) => {
-        if (current?.id) wf.trace?.(current.id, undefined, reason);
-      };
+      let iteration = 0, current, control, lastVisit;
       return {
         next() {
-          if (control) finish(control);
+          if (current?.id) {
+            lastVisit = current.id;
+            if (control) wf.trace?.(lastVisit, undefined, control);
+          }
           control = undefined;
           current = frame(this.parent, [...path, { loop, iteration: ++iteration }], current?.previous);
           return current;
         },
         parent: this,
-        control(reason) { control = reason; },
+        control(reason, value) { control = reason; return value; },
         end(reason) {
           if (current) {
-            finish(reason === "error" ? reason : control ?? reason);
+            const visit = current.id ?? lastVisit;
+            if (visit) wf.trace?.(visit, undefined, reason === "error" ? reason : control ?? reason);
             if (current.previous) this.parent.previous = current.previous;
             current = undefined;
           }
@@ -98,7 +99,7 @@ const REALM_BOOTSTRAP = String.raw `
   checkLoop.frame = frame;
   Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, cursor = frame()) => cursor.mark(name);
+  globalThis.phase = (name, cursor = frame(), branchId, marker) => cursor.mark(name, branchId, marker);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
@@ -114,14 +115,14 @@ const REALM_BOOTSTRAP = String.raw `
     if (optionalMethod && method == null) return undefined;
     return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase, visitId] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body, bindings, parent) => {
+  globalThis.hole = (name, prompt, body, bindings, parent, branchId) => {
     const cursor = frame(parent);
     if (body !== undefined) {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return P.resolve(cursor).then(body);
     }
     return wrap(wf.hole(name, prompt, bindings), (resume) => {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return resume(cursor);
     });
   };
@@ -476,7 +477,7 @@ export class WfRun {
                 this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
                 return;
             }
-            this.meta.estimatedUSD = estimate(compiled.askSites, source.length, this.meta.maxConcurrency, this.meta.plan).costUSD;
+            this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
             if (this.meta.worldCommands === "deny" && compiled.commands.length) {
                 this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
                 return;
@@ -1095,7 +1096,6 @@ export class WfRun {
             const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
             if (!current())
                 throw new Error("Run stopped before Codex launch.");
-            let observedEffects = false;
             const attempt = async () => {
                 if (this.quotaCheck)
                     await this.quotaCheck;
@@ -1128,8 +1128,6 @@ export class WfRun {
                     onEvent: (event) => {
                         if (!current())
                             return;
-                        if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool")
-                            observedEffects = true;
                         if (event.kind === "usage") {
                             this.journal.append({ k: "usage", ...identity, phase: phase || undefined, model: opts?.model || undefined, tokens: event.tokens, cachedTokens: event.cachedTokens });
                         }
@@ -1161,7 +1159,8 @@ export class WfRun {
                         }
                     });
                 }).catch((error) => {
-                    if (write && current() && (!launched || (error instanceof ModelTurnError && !observedEffects))) {
+                    // A failed CLI can have written files even when its event stream showed no effects.
+                    if (write && current() && !launched) {
                         this.journal.append({ k: "ask_finished", key, ...write });
                     }
                     throw error;
@@ -1179,7 +1178,7 @@ export class WfRun {
                     const failure = error instanceof ModelTurnError ? error.failure : undefined;
                     const stalled = isAskTimeout(error);
                     const retryable = stalled || failure?.category === "transient";
-                    if (retries === 0 && retryable && current() && (sandbox === "read-only" || (!stalled && !observedEffects))) {
+                    if (retries === 0 && retryable && current() && sandbox === "read-only") {
                         const reason = stalled ? "Codex turn timed out" : "transient model connection";
                         this.live(`ask ${agent}: ${reason}; retrying once`);
                         this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: undefined });
@@ -1882,7 +1881,7 @@ export class WfRun {
             name: this.meta.name,
             status: this.meta.status,
             stopReason: this.meta.stopReason,
-            modelFailure: this.meta.modelFailure,
+            modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
             quotaResumeAt: this.meta.quotaResumeAt,
             quotaAutoResumes: this.meta.quotaAutoResumes,
             logsPruned: this.meta.logsPruned ?? false,
@@ -2125,6 +2124,13 @@ export class Engine {
             if (old.meta.supersededBy)
                 throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
             old.assertCanReplay();
+            // Only a same-run resume can re-park a clarification. Amendments import settled answers.
+            if (old.journal.all().some((e) => e.k === "question" && e.executionId && e.key && !old.journal.get(e.key))) {
+                if (old.meta.stopReason?.startsWith("budget_exceeded")) {
+                    throw new Error("The budget ran out before the writable clarification settled. An amendment could repeat edits. Review the diff and external effects with the owner, then use workflow_create with higher max_tokens for only the remaining work. Include the clarification and exclude completed edits. Get approval before starting.");
+                }
+                throw new Error("Resolve the writable agent's clarification in this run and let the ask finish before amending.");
+            }
             const id = newId("wf");
             const dir = path.join(this.runsDir(), id);
             fs.mkdirSync(dir, { recursive: true });
