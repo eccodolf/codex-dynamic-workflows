@@ -6,7 +6,7 @@ import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
 import { planWorkflow, strategies } from "../dist/planner.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitRun } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor, waitRun } from "./helpers.mjs";
 
 function fixture(t) {
   const ws = makeWorkspace("wf-planner");
@@ -169,15 +169,87 @@ test("plan approval starts the reviewed script, narrowing all but the author to 
 });
 
 test("a negative independent verdict blocks completion and leaves its evidence", async t => {
-  const { ws, ok, ctx } = fixture(t);
-  const file = path.join(ws, ".stub", "codex-stub.mjs");
-  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('approved: true, feedback: "looks fine"', 'approved: false, feedback: "missing tests"'));
-  const { run_id, confirmation } = await ok("workflow_plan", { task: "Evaluate", strategy: "pipeline", items: ["a", "b"] });
+  const { ok, ctx } = fixture(t);
+  const { run_id, confirmation, script } = await ok("workflow_plan", { task: "REJECT_ALWAYS" });
+  assert.equal(script, planWorkflow("REJECT_ALWAYS", undefined, undefined, false, 1).script);
   await ok("workflow_start", { run_id, confirmation });
   const run = ctx.engine.getRun(run_id);
   assert.equal(await waitRun(run), "errored");
   assert.match(run.snapshot().error.message, /Verification failed: missing tests/);
   assert.equal(run.snapshot().reports.at(-1).item.approved, false);
+});
+
+test("one optional revision reuses the author and sends the revised result to a fresh verifier", async t => {
+  const { ws, ok, ctx, call } = fixture(t);
+  const { run_id, confirmation, summary } = await ok("workflow_plan", {
+    task: "REJECT_ONCE", sandbox: "workspace-write", max_verification_rounds: 2, max_tokens: 25_000,
+  });
+  assert.equal((await call("workflow_start", { run_id })).isError, true);
+  assert.equal(readStubCalls(ws).length, 0);
+  await ok("workflow_start", { run_id, confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "completed", run.snapshot().error?.message);
+  const roles = run.journal.all().filter(e => e.k === "ask").slice(1).map(e => e.agent);
+  assert.deepEqual(roles, ["author", "verifier-1", "author", "verifier-2"]);
+  assert.deepEqual(summary.plan.stages.slice(1).flatMap(s => s.roles), roles);
+  assert.deepEqual(summary.estimate.askRange, { min: 3, max: 5 });
+  assert.deepEqual(summary.estimate.waveRange, { min: 3, max: 5 });
+  assert.equal(summary.estimate.overBudget, true);
+  const calls = readStubCalls(ws);
+  assert.deepEqual(calls.map(c => c.resumed ? "resume" : c.args[2]),
+    ["read-only", "workspace-write", "read-only", "resume", "read-only"]);
+  assert.match(calls[3].prompt, /missing tests/);
+  const { result, reports } = run.snapshot();
+  assert.equal(result.result, "revised answer");
+  assert.equal(result.verification.approved, true);
+  assert.deepEqual(reports.map(r => [r.tag, r.item.approved]), [["verification", false], ["verification", true]]);
+});
+
+test("two rounds stop on approval, repeated feedback, missing evidence or the token cap", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  for (const [task, status, count, reason, max_tokens] of [
+    ["Evaluate", "completed", 3],
+    ["REJECT_ALWAYS", "errored", 5, /repeated.*missing tests/i],
+    ["EMPTY_FEEDBACK", "errored", 3, /Verification failed/],
+    ["REJECT_ONCE EMPTY_FEEDBACK", "errored", 5, /Verification failed/],
+    ["REJECT_ONCE", "stopped", 3, /budget_exceeded/, 3 * 1234],
+  ]) {
+    const before = readStubCalls(ws).length;
+    const { run_id, confirmation } = await ok("workflow_plan", { task, max_verification_rounds: 2, max_tokens });
+    await ok("workflow_start", { run_id, confirmation });
+    const run = ctx.engine.getRun(run_id);
+    assert.equal(await waitRun(run, ["completed", "errored", "stopped"]), status, task);
+    if (reason) assert.match(run.meta.stopReason ?? run.snapshot().error.message, reason);
+    const calls = readStubCalls(ws).slice(before);
+    assert.equal(calls.length, count);
+    assert.ok(calls.every(c => c.resumed || c.args[2] === "read-only"));
+    assert.equal(run.snapshot().reports.length, count === 5 ? 2 : 1);
+  }
+});
+
+test("pause after verification holds the revision until resume without replaying the first round", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const { run_id, confirmation } = await ok("workflow_plan", { task: "REJECT_ONCE", max_verification_rounds: 2 });
+  const run = ctx.engine.getRun(run_id);
+  const pauseOnVerdict = () => {
+    if (!run.snapshot().reports.length) return;
+    run.events.off("change", pauseOnVerdict);
+    run.pause();
+  };
+  run.events.on("change", pauseOnVerdict);
+  try {
+    await ok("workflow_start", { run_id, confirmation });
+    await waitFor(() => run.dispatchGate);
+    assert.equal(run.meta.pauseState, "paused");
+    assert.equal(readStubCalls(ws).length, 3);
+    await ok("workflow_resume", { run_id });
+    assert.equal(await waitRun(run), "completed");
+    assert.equal(readStubCalls(ws).length, 5);
+    assert.equal(run.snapshot().tokens, 5 * 1234);
+    assert.equal(run.snapshot().replayedAsks, 0);
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+  }
 });
 
 test("numbered tasks become separate scopes, reviewers tally votes and rank branches", async t => {
@@ -206,4 +278,9 @@ test("invalid plans are rejected before creating a draft", async t => {
   assert.throws(() => planWorkflow("test", undefined, ["a", ""]), /items/);
   const { call } = fixture(t);
   assert.equal((await call("workflow_plan", { task: "task", sandbox: "danger-full-access" })).isError, true);
+  for (const max_verification_rounds of [0, 3, 1.5, "2", null]) {
+    const r = await call("workflow_plan", { task: "task", max_verification_rounds });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /max_verification_rounds/);
+  }
 });

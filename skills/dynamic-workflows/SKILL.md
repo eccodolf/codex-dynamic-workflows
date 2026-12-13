@@ -47,8 +47,12 @@ Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
 If `max` is null, say the upper bound is unknown. Use `basis` to explain the
 numeric estimate. Even when `overBudget` is false, actual usage may exceed
 the cap. Review the refreshed estimate after draft changes or amendments.
-Pass the approved draft's confirmation to `workflow_start`. Check the final
-verification report and surface any rejected result and remaining changes.
+Keep `max_verification_rounds` at `1` unless the user wants a revision after
+rejection. At `2`, show the two possible extra turns in the draft estimate.
+The same author receives the feedback once and a fresh read-only verifier
+checks the revision. Empty feedback or a second rejection ends the run.
+Pass the approved draft's confirmation to `workflow_start`. Check each
+`verification` report and surface any rejected result and remaining changes.
 
 Only an explicit user request starts a workflow. Use a conditional branch, a loop,
 or parallel work to model an actual dependency in the task. For a sequence of steps
