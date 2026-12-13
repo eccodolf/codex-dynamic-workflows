@@ -229245,9 +229245,9 @@ var init_transform = __esm({
 
 // dist/planner.js
 function select(task, count2) {
-  if (/\b(consensus|votes?|voting)\b|консенсус|голосова(н|ть)|голосуй/i.test(task))
+  if (/\bvote\s+(on|for|against|whether)\b|\breach consensus\b/i.test(task) || /\b(hold|run|take|conduct)\s+(a\s+)?(round of\s+)?(vote|voting)\b/i.test(task) || /голосовать|голосуй|(провед|провест|организ)\S*\s+голосован/i.test(task))
     return ["consensus", "The task calls for a vote or consensus."];
-  if (new RegExp("\\b(compare|comparing|comparisons?)\\b|alternativ|trade.off|tree search|(?<!\\p{L})(\u0441\u0440\u0430\u0432\u043D|\u0432\u0430\u0440\u0438\u0430\u043D\u0442|\u0430\u043B\u044C\u0442\u0435\u0440\u043D\u0430\u0442\u0438\u0432)", "iu").test(task))
+  if (/(^|[.!?:,]|\b(please|you|to|then|and)\b)\s*compare\b/i.test(task) || new RegExp("(?<!\\p{L})\u0441\u0440\u0430\u0432\u043D\u0438(\u0442\u0435|\u0442\u044C)?(?!\\p{L})", "iu").test(task))
     return ["treesearch", "The task calls for comparing alternatives."];
   if (/hybrid|гибрид/i.test(task))
     return ["hybrid", "The task specifies a hybrid approach."];
@@ -229255,6 +229255,10 @@ function select(task, count2) {
   const changes = /\b(implement|refactor|fix|migrate|rewrite)\b|измен|исправ|доработ|реализ|мигр|рефактор/i.test(task);
   if (multiple && changes)
     return ["hybrid", "Changes span multiple scopes and need a combined review."];
+  if (/\b(consensus|votes?|voting)\b|консенсус|голосован/i.test(task))
+    return ["consensus", "The task mentions voting or consensus."];
+  if (new RegExp("\\b(compare|comparing|comparisons?)\\b|alternativ|trade.off|tree search|(?<!\\p{L})(\u0441\u0440\u0430\u0432\u043D|\u0432\u0430\u0440\u0438\u0430\u043D\u0442|\u0430\u043B\u044C\u0442\u0435\u0440\u043D\u0430\u0442\u0438\u0432)", "iu").test(task))
+    return ["treesearch", "The task mentions a comparison or alternatives."];
   if (multiple)
     return ["mapreduce", "Multiple scopes can be investigated in parallel."];
   if (changes || /challenge|critic|adversarial|оспор|критик/i.test(task))

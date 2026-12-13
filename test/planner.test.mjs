@@ -37,7 +37,10 @@ test("comparison takes precedence over changes across scopes", () => {
   assert.equal(planWorkflow("Compare ways to refactor", undefined, items).plan.strategy, "treesearch");
   assert.equal(planWorkflow("Сравни подходы к миграции", undefined, items).plan.strategy, "treesearch");
   assert.equal(planWorkflow("Исправь каждый модуль", undefined, items).plan.strategy, "hybrid");
+  assert.equal(planWorkflow("Исправь каждый вариант реализации", undefined, items).plan.strategy, "hybrid");
   assert.equal(planWorkflow("Исправь инварианты в каждом модуле", undefined, items).plan.strategy, "hybrid");
+  assert.equal(planWorkflow("Fix the Compare button in every module", undefined, items).plan.strategy, "hybrid");
+  assert.equal(planWorkflow("Варианты архитектуры", undefined, items).plan.strategy, "treesearch");
 });
 
 test("voting takes precedence over changes across scopes and mentions of alternatives", () => {
@@ -46,6 +49,8 @@ test("voting takes precedence over changes across scopes and mentions of alterna
   assert.equal(planWorkflow("Проголосовать за изменения", undefined, items).plan.strategy, "consensus");
   assert.equal(planWorkflow("Vote on which alternative to implement", undefined, items).plan.strategy, "consensus");
   assert.equal(planWorkflow("Hold a round of voting on the fix", undefined, items).plan.strategy, "consensus");
+  assert.equal(planWorkflow("Fix voting in every module", undefined, items).plan.strategy, "hybrid");
+  assert.equal(planWorkflow("Voting on the proposal", undefined, items).plan.strategy, "consensus");
 });
 
 test("an explicit strategy overrides the task and the draft explains that choice", async t => {
