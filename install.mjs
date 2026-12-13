@@ -160,7 +160,7 @@ function planConfig(before, state, remove, autoApprove, changes) {
     markerBegin,
     "[mcp_servers.dynamic-workflows]",
     "command = " + JSON.stringify(process.execPath),
-    "args = [" + JSON.stringify(serverEntry) + "]",
+    "args = [" + JSON.stringify(serverEntry) + ', "--service"]',
     ...(autoApprove || previous?.includes(approval) ? [approval] : []),
     markerEnd,
     "",

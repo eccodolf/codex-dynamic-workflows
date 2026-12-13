@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-export async function rpcClient(entry, { cwd, env, roots } = {}) {
-  const child = spawn(process.execPath, [entry], { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+export async function rpcClient(entry, { cwd, env, roots, args = [] } = {}) {
+  const child = spawn(process.execPath, [entry, ...args], { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
   const pending = new Map();
   let buffer = "", sequence = 0, stderr = "";
   child.stdout.setEncoding("utf8");

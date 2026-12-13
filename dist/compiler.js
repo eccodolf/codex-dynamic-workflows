@@ -85,6 +85,7 @@ export function compileWorkflow(scriptPath, source, mode) {
     const diagnostics = [];
     const phases = [];
     const agentNames = [];
+    let askSites = 0;
     const commands = [];
     const holes = [];
     const typeDecls = new Map();
@@ -334,9 +335,12 @@ export function compileWorkflow(scriptPath, source, mode) {
                     diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
                 }
             }
-            if (canBuildContracts && ts.isCallExpression(node) && node.typeArguments?.length === 1 &&
+            if (ts.isCallExpression(node) &&
                 ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
                 checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+                askSites++;
+                if (!canBuildContracts || node.typeArguments?.length !== 1)
+                    return node.forEachChild(collectRuntimeMetadata);
                 const argument = node.typeArguments[0];
                 const name = argument.getText(checkedSource);
                 try {
@@ -381,6 +385,7 @@ export function compileWorkflow(scriptPath, source, mode) {
         phases: [...new Set(phases)],
         phaseGraph,
         agentNames: [...new Set(agentNames)],
+        askSites,
         commands: [...new Set(commands)],
         holes,
         holeBindings,

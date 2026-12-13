@@ -12,8 +12,8 @@ import { WorkflowViewer } from "./viewer.js";
 import { listRunPage, projectKey } from "./history.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
+import { planWorkflow, strategies, estimate } from "./planner.js";
 import { clamp, sha256, truncate } from "./util.js";
-const confirmationKey = randomBytes(32);
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
@@ -30,6 +30,27 @@ const savedSelectionFields = {
     ...savedExpectedFields,
 };
 export const TOOLS = [
+    {
+        name: "workflow_plan",
+        description: "Design a Codex workflow from a task without launching any agents. Returns an editable draft with roles, independent verification, token, USD reference and time estimates. Show it and obtain approval before workflow_start.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                task: str("The goal and acceptance criteria in the user's own language."),
+                workspace: workspaceField,
+                name: str("Optional short run label."),
+                strategy: { type: "string", enum: strategies, description: "Omit for automatic selection." },
+                items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
+                sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
+                model: str("Optional Codex model."),
+                max_concurrency: int("Maximum parallel agents."),
+                max_tokens: int("Workflow token budget."),
+                invocation: { type: "string", enum: ["explicit", "auto"] },
+            },
+            required: ["task"],
+            additionalProperties: false,
+        },
+    },
     {
         name: "workflow_create",
         description: "Compile a dynamic-workflow script and prepare a run (the user must confirm before workflow_start). " +
@@ -194,7 +215,7 @@ export const TOOLS = [
     },
     {
         name: "workflow_answer_question",
-        description: "Answer a blocking question a subagent escalated (id looks like dwfq-…, from workflow_status). The answer becomes the result of that ask, verbatim; only the asking subagent was parked, the rest of the run kept going.",
+        description: "Answer a blocking question a subagent escalated (id looks like dwfq-…, from workflow_status). Structured asks resume with the clarification and validate the final result. Text asks return the answer verbatim. Other agents continue while the question is open.",
         inputSchema: {
             type: "object",
             properties: { question_id: str("Question id from workflow_status."), answer: str("The answer text, delivered verbatim.") },
@@ -336,6 +357,15 @@ export async function callTool(ctx, name, args) {
         if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
             await callerWorkspace(ctx, args);
         switch (name) {
+            case "workflow_plan": {
+                const { task, strategy, items, name, workspace, model, max_concurrency, max_tokens, sandbox = "read-only", invocation } = args;
+                if (sandbox !== "read-only" && sandbox !== "workspace-write")
+                    throw new Error("Unsupported plan sandbox.");
+                const { plan, script } = planWorkflow(task, strategy, items, sandbox === "workspace-write");
+                return await workflowCreate(ctx, {
+                    script, name: name ?? plan.strategy, workspace, model, max_concurrency, max_tokens, sandbox, invocation, world_commands: "deny",
+                }, plan);
+            }
             case "workflow_create":
                 return await workflowCreate(ctx, args);
             case "workflow_preferences": {
@@ -382,6 +412,8 @@ export async function callTool(ctx, name, args) {
                     const script = preparedScript(run);
                     const settings = draftSettings(run);
                     const fingerprint = draftFingerprint(run, script, settings);
+                    if (run.meta.plan && args.confirmation === undefined)
+                        throw new Error("Pass the current plan confirmation after user approval.");
                     if (run.meta.rerunOf && args.confirmation === undefined) {
                         throw new Error("Pass the current rerun confirmation after user approval.");
                     }
@@ -533,7 +565,7 @@ async function scheduleSavedWorkflow(ctx, args) {
         args: catalog.validateArgs(workflow, args.args ?? {}),
         startAt: args.start_at, everyMinutes: args.every_minutes, model: args.model, maxTokens: args.max_tokens,
     });
-    const confirmation = createHmac("sha256", confirmationKey).update("schedule:" + schedule.id).digest("hex");
+    const confirmation = createHmac("sha256", draftSession(ctx).secret).update("schedule:" + schedule.id).digest("hex");
     if (args.confirmation === undefined) {
         return { text: json({ prepared: true, schedule: schedulePreview(schedule), confirmation }) };
     }
@@ -704,7 +736,9 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         ...(run.meta.rerunOf ? { rerunOf: run.meta.rerunOf, args: run.meta.args, savedWorkflow: run.meta.savedWorkflow } : {}),
         confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
         summary: {
-            permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands },
+            plan: run.meta.plan,
+            estimate: estimate(compiled.askSites, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.plan, run.meta.maxTokens),
+            permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
             phases: compiled.phases,
             commands: compiled.commands,
             namedSubagents: compiled.agentNames.length,
@@ -740,7 +774,7 @@ async function workflowRerun(ctx, args) {
     }
     const draft = ctx.engine.createRun({
         name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
-        args: structuredClone(source.meta.args), rerunOf: source.id,
+        args: structuredClone(source.meta.args), rerunOf: source.id, plan: source.meta.plan,
     });
     return {
         text: json({
@@ -749,7 +783,7 @@ async function workflowRerun(ctx, args) {
         }),
     };
 }
-async function workflowCreate(ctx, args) {
+async function workflowCreate(ctx, args, plan) {
     const mode = requireWorkflowsEnabled();
     const invocation = args.invocation ?? "explicit";
     if (invocation !== "explicit" && invocation !== "auto")
@@ -801,6 +835,7 @@ async function workflowCreate(ctx, args) {
         return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
     }
     const run = engine.createRun({
+        plan,
         worldCommands,
         name: name ?? "workflow",
         script,
@@ -842,6 +877,8 @@ function workflowAmend(ctx, args) {
     const old = engine.getRun(reqRunId(args));
     const prepare = () => {
         old.assertWritable();
+        if (old.meta.plan && !old.meta.startedAt)
+            throw new Error("An unstarted plan requires an approved draft.");
         if (old.meta.rerunOf && !old.meta.startedAt)
             throw new Error("An unstarted rerun requires an approved draft.");
         if (old.meta.supersededBy)
@@ -867,7 +904,7 @@ function workflowAmend(ctx, args) {
         if (settings.worldCommands === "deny" && compiled.commands.length) {
             return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow." }) };
         }
-        const plan = revisionPlan(old, "amend", before, after, settings, compiled);
+        const plan = revisionPlan(ctx, old, "amend", before, after, settings, compiled);
         if (!approveRevision(args, plan.confirmation))
             return { text: json(plan) };
         const run = engine.amendRun(old, { script: after, ...settings });
@@ -898,7 +935,7 @@ function workflowFillHole(ctx, args) {
         if (run.meta.worldCommands === "deny" && compiled.commands.length) {
             return { text: json({ spliced: false, diagnostics: "External command execution is denied for this workflow." }) };
         }
-        const plan = revisionPlan(run, `hole:${hole.id}`, before, after, {}, compiled);
+        const plan = revisionPlan(ctx, run, `hole:${hole.id}`, before, after, {}, compiled);
         if (!approveRevision(args, plan.confirmation))
             return { text: json(plan) };
         const result = run.fillHole(hole.name, fill, { beforeDigest: sha256(before), source: after });
@@ -916,7 +953,7 @@ function workflowFillHole(ctx, args) {
     };
     return run.withOwnership(prepare);
 }
-function revisionPlan(run, operation, before, after, settings, compiled) {
+function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
     const original = compileWorkflow(run.meta.scriptPath, before, "run");
     const baseline = {
         name: run.meta.name,
@@ -927,7 +964,9 @@ function revisionPlan(run, operation, before, after, settings, compiled) {
         sandbox: run.meta.sandbox,
         worldCommands: run.meta.worldCommands ?? "allow",
     };
-    const confirmation = createHmac("sha256", confirmationKey)
+    const concurrency = Math.min(Number(settings.maxConcurrency ?? run.meta.maxConcurrency), ctx.engine.maxActiveAsks);
+    const cap = "maxTokens" in settings ? settings.maxTokens : run.meta.maxTokens;
+    const confirmation = createHmac("sha256", draftSession(ctx).secret)
         .update(JSON.stringify([run.id, operation, run.meta.workspace, before, after, baseline, settings]))
         .digest("hex");
     return {
@@ -937,6 +976,7 @@ function revisionPlan(run, operation, before, after, settings, compiled) {
         workspace: run.meta.workspace,
         scriptPath: run.meta.scriptPath,
         phases: compiled.phases,
+        estimate: estimate(compiled.askSites, after.length, concurrency, before === after ? run.meta.plan : undefined, typeof cap === "number" ? cap : undefined),
         changes: {
             diff: revisionDiff(before, after),
             commands: {

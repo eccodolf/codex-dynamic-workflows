@@ -49,6 +49,12 @@ return { done: true, feedback: v.feedback };
   assert.equal(snap.tokens, 1234);
 });
 
+test("status distinguishes history access from the CLI sandbox", async () => {
+  const run = await runScript('return await agent().ask("permissions");', { sandbox: "read-only", worldCommands: "deny" });
+  assert.deepEqual(run.snapshot().permissions, { historyReadOnly: false, subagentSandbox: "read-only", worldCommands: "deny" });
+  assert.ok(readStubCalls(ws).at(-1).args.includes("read-only"));
+});
+
 test("untyped asks return the raw text", async () => {
   const run = await runScript(`const t = await agent().ask("just prose"); return t;`);
   assert.equal(run.snapshot().status, "completed");

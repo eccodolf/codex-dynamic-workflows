@@ -40,6 +40,8 @@ declare function agent(name?: string, opts?: {
   system?: string;
   /** Model for this subagent only: a literal id or model(key, table). */
   model?: string | ModelRef;
+  /** Narrow this agent to a read-only Codex sandbox. */
+  readOnly?: boolean;
 }): Subagent;
 interface Subagent {
   ask<T = string>(prompt: string): Promise<T>;

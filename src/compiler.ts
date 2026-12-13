@@ -27,6 +27,7 @@ export interface CompileResult {
   phaseGraph: PhaseGraph;
   /** Literal agent names (runtime-computed names are checked by the engine instead). */
   agentNames: string[];
+  askSites: number;
   /** Literal world.run command names — the allowlist the user confirms. */
   commands: string[];
   holes: HoleSite[];
@@ -121,6 +122,7 @@ export function compileWorkflow(
   const diagnostics: Diagnostic[] = [];
   const phases: string[] = [];
   const agentNames: string[] = [];
+  let askSites = 0;
   const commands: string[] = [];
   const holes: HoleSite[] = [];
   const typeDecls = new Map<string, string>();
@@ -374,9 +376,11 @@ export function compileWorkflow(
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
       }
-      if (canBuildContracts && ts.isCallExpression(node) && node.typeArguments?.length === 1 &&
+      if (ts.isCallExpression(node) &&
           ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
           checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+        askSites++;
+        if (!canBuildContracts || node.typeArguments?.length !== 1) return node.forEachChild(collectRuntimeMetadata);
         const argument = node.typeArguments[0]!;
         const name = argument.getText(checkedSource);
         try {
@@ -417,6 +421,7 @@ export function compileWorkflow(
     phases: [...new Set(phases)],
     phaseGraph,
     agentNames: [...new Set(agentNames)],
+    askSites,
     commands: [...new Set(commands)],
     holes,
     holeBindings,

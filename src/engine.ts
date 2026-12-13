@@ -8,6 +8,7 @@ import type { ChildProcess } from "node:child_process";
 import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compiler.js";
 import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform.js";
 import { validateResult } from "./result-schema.js";
+import type { Plan } from "./planner.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
 import { Journal, type CacheEntry, type JournalEntry } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
@@ -39,6 +40,7 @@ export interface RunMeta {
   startedAt?: string;
   finishedAt?: string;
   scriptDigest?: string;
+  plan?: Plan;
   savedWorkflow?: { id: string; revision: number; name: string; scope: "project" | "global" };
   worldCommands?: "allow" | "deny";
   workspaceFingerprint?: string | null;
@@ -636,6 +638,7 @@ export class WfRun {
 
   resume(): void {
     this.withOwnership(() => {
+      if (this.meta.plan && !this.meta.startedAt) throw new Error("An unstarted plan requires an approved draft.");
       if (this.meta.rerunOf && !this.meta.startedAt) throw new Error("An unstarted rerun requires an approved draft.");
       if (this.executing) throw new Error(`run ${this.id} is executing in this process`);
       if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
@@ -843,7 +846,7 @@ export class WfRun {
         this.live(line);
       },
       report: (item: unknown, tag?: string, site?: string) => this.recordReport(item, tag, site),
-      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown } | undefined),
+      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown; readOnly?: boolean } | undefined),
       hole: (name: string, prompt: string, bindings?: object) => this.makeHole(name, prompt, bindings),
       channel: (name: string) => this.makeChannel(name),
       artifactFile: (id: string, p: string, o?: { title?: string; description?: string; primary?: boolean }) =>
@@ -902,7 +905,7 @@ export class WfRun {
 
   private makeAgent(
     name: string | undefined,
-    opts: { system?: string; model?: unknown } | undefined,
+    opts: { system?: string; model?: unknown; readOnly?: boolean } | undefined,
   ): { ask: (prompt: string, typeName?: string, phaseName?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
@@ -915,11 +918,12 @@ export class WfRun {
       agentName = `@${++this.anonCounter}`;
     }
     let seq = 0;
-    let prefix = "";
-    let reuseLegacyPrefix = true;
+    let prefix = opts?.readOnly ? "read-only" : "";
+    let reuseLegacyPrefix = !opts?.readOnly;
     let reuseImportedPrefix = true;
     const turns = new Pool(1);
     let sessionId: string | undefined;
+    const history: { prompt: string; result: unknown; clarification?: string }[] = [];
     // a literal id or a ModelRef from model(key, table); undefined means the run default
     const rawModel = opts?.model;
     const modelId =
@@ -951,10 +955,10 @@ export class WfRun {
         const legacyKey = legacyKeyForModel(askModel());
         const importedModel = modelId ?? this.meta.resumeCompletedModel ?? askModel();
         const recorded = this.journal.get(key);
-        const legacy = this.journal.get(legacyKey);
+        const legacy = opts?.readOnly ? undefined : this.journal.get(legacyKey);
         const imported = this.meta.recomputeDefaultModel && modelId === undefined ? undefined
           : this.lookup(key) ?? this.lookup(keyForModel(importedModel)) ??
-            (askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : undefined);
+            (!opts?.readOnly && askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : undefined);
         const mightReplay = recorded?.k === "ask" || legacy?.k === "ask" || imported?.k === "ask";
         const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
         this.attributeToPhase("asks", phase);
@@ -970,11 +974,12 @@ export class WfRun {
                 if (generation !== this.execGeneration || this.stopped) throw new Error("Run stopped before queued ask started.");
                 const cached = recorded ?? (reuseLegacyPrefix ? legacy : undefined) ?? (reuseImportedPrefix ? imported : undefined);
                 if (cached?.k === "ask") {
-                  const mismatch = contract && !cached.escalated ? validateResult(cached.result, contract.schema) : undefined;
+                  const mismatch = contract ? validateResult(cached.result, contract.schema) : undefined;
                   if (mismatch) throw new Error(`recorded result for ask<${typeName}> does not match the contract: ${mismatch}`);
                   this.replayedAsks++;
                   reuseLegacyPrefix = reuseLegacyPrefix && cached.key === legacyKey;
-                  if (cached.sessionId) sessionId = cached.sessionId;
+                  // Codex resumes the latest turn, which can include a discarded branch.
+                  history.push({ prompt: cached.prompt, result: cached.result, clarification: cached.escalated?.answer });
                   this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached.model, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
                   resolve(await this.replayValue(cached, () => cached.result));
                   this.notify();
@@ -983,7 +988,7 @@ export class WfRun {
                 if (legacy?.k === "ask") {
                   throw new Error(`recorded reply for ${agentName}#${askSeq} predates transcript fingerprints and its prefix no longer matches.`);
                 }
-                const reopened = this.unansweredQuestionFor(key) ?? (reuseLegacyPrefix ? this.unansweredQuestionFor(legacyKey) : undefined);
+                const reopened = this.previousQuestion(key) ?? (reuseLegacyPrefix ? this.previousQuestion(legacyKey) : undefined);
                 reuseLegacyPrefix = false;
                 reuseImportedPrefix = false;
                 if (mightReplay) queue();
@@ -992,42 +997,49 @@ export class WfRun {
                   if (generation !== this.execGeneration || this.stopped) {
                     throw new Error("Run stopped before queued ask started.");
                   }
-                  return this.dispatchAsk(agentName, task, rawReply ? undefined : typeName, { system: opts?.system, model: askModel() }, sessionId, activityId);
+                  const context = !sessionId && history.length
+                    ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
+                    : "";
+                  return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId);
                 });
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let result: unknown;
                 let tokens: number | undefined;
                 let cachedTokens: number | undefined;
-                if (reopened) {
-                  this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
-                  const answer = await this.reparkQuestion(reopened);
-                  escalated = { question: reopened.question, evidence: reopened.evidence, answer };
-                  result = answer;
-                } else {
-                  let task = prompt;
-                  for (let attempt = 0; ; attempt++) {
-                    const reply = await send(task);
-                    const { text } = reply;
-                    if (generation !== this.execGeneration) { resolve(text); return; }
-                    sessionId = reply.sessionId ?? sessionId;
-                    if (reply.tokens !== undefined) tokens = (tokens ?? 0) + reply.tokens;
-                    if (reply.cachedTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
-                    const esc = parseEscalation(text);
-                    if (esc) {
-                      this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
-                      escalated = { ...esc, answer: await this.parkQuestion(key, agentName, esc) };
-                      result = escalated.answer;
+                let pending = reopened;
+                let task = prompt;
+                let corrections = 0;
+                for (;;) {
+                  if (pending) {
+                    const { question, evidence } = pending;
+                    this.activity.transition(activityId, "waiting_question", "waiting for an answer", { pid: undefined });
+                    const answer = pending.answer ?? await this.parkQuestion(pending, pending === reopened);
+                    escalated = { question, evidence, answer };
+                    if (!contract || rawReply) {
+                      result = answer;
                       break;
                     }
-                    result = contract && !rawReply ? extractJson(text) : text;
-                    if (!contract) break;
-                    const error = result === undefined ? "$: expected valid JSON" : validateResult(result, contract.schema);
-                    if (error === undefined) break;
-                    if (attempt > 0) throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(text, 800)}`);
-                    this.activity.transition(activityId, "retrying", "retry: invalid typed response");
-                    this.notify();
-                    task = `Task (again): ${prompt.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
+                    task = "Finish the original task using the owner's clarification. " + JSON.stringify({ prompt, question, answer });
+                    pending = undefined;
                   }
+                  const reply = await send(task);
+                  if (generation !== this.execGeneration) { resolve(reply.text); return; }
+                  sessionId = reply.sessionId ?? sessionId;
+                  if (reply.tokens !== undefined) tokens = (tokens ?? 0) + reply.tokens;
+                  if (reply.cachedTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
+                  const esc = parseEscalation(reply.text);
+                  if (esc) {
+                    pending = this.openQuestion(key, agentName, esc);
+                    continue;
+                  }
+                  result = contract && !rawReply ? extractJson(reply.text) : reply.text;
+                  if (!contract) break;
+                  const error = result === undefined ? "$: expected valid JSON" : validateResult(result, contract.schema);
+                  if (error === undefined) break;
+                  if (corrections++) throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(reply.text, 800)}`);
+                  this.activity.transition(activityId, "retrying", "retry: invalid typed response");
+                  this.notify();
+                  task = `Task (again): ${task.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                 }
                 if (generation !== this.execGeneration) { resolve(result); return; }
                 this.journal.append({
@@ -1058,7 +1070,7 @@ export class WfRun {
     agent: string,
     prompt: string,
     typeName: string | undefined,
-    opts: { system?: string; model?: string } | undefined,
+    opts: { system?: string; model?: string; readOnly?: boolean } | undefined,
     sessionId: string | undefined,
     activityId: string,
   ): Promise<{ text: string; sessionId?: string; tokens?: number; cachedTokens?: number }> {
@@ -1069,6 +1081,7 @@ export class WfRun {
       this.activity.transition(activityId, "starting", "checking Codex launcher");
       this.notify();
       const runtime = await this.prepareRuntime();
+      const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
       if (!current()) throw new Error("Run stopped before Codex launch.");
       let observedEffects = false;
       const attempt = async (): Promise<Awaited<ReturnType<typeof codexAsk>>> => {
@@ -1091,7 +1104,7 @@ export class WfRun {
             prompt,
             system: opts?.system,
             model: opts?.model ?? this.meta.model,
-            sandbox: this.meta.sandbox,
+            sandbox,
             typeText: typeName ? this.compile?.typeText[typeName] : undefined,
             resumeSessionId: sessionId,
             onEvent: (event) => {
@@ -1129,7 +1142,7 @@ export class WfRun {
           const failure = error instanceof ModelTurnError ? error.failure : undefined;
           const stalled = isAskTimeout(error);
           const retryable = stalled || failure?.category === "transient";
-          if (retries === 0 && retryable && current() && (this.meta.sandbox === "read-only" || !observedEffects)) {
+          if (retries === 0 && retryable && current() && (sandbox === "read-only" || !observedEffects)) {
             const reason = stalled ? "Codex turn timed out" : "transient model connection";
             this.live(`ask ${agent}: ${reason}; retrying once`);
             this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: undefined });
@@ -1232,33 +1245,27 @@ export class WfRun {
     this.phaseStats.set(phase, stats);
   }
 
-  private parkQuestion(key: string, agent: string, esc: { question: string; evidence?: string }): Promise<string> {
+  private openQuestion(key: string, agent: string, esc: { question: string; evidence?: string }) {
     const id = `dwfq-${newId("q")}`;
     this.questionSeq++;
-    const deferred = new Deferred<string>();
-    this.questionsPending.set(id, { id, agent, question: esc.question, evidence: esc.evidence, key, deferred });
-    this.journal.append({ k: "question", id, agent, question: esc.question, evidence: esc.evidence, key });
-    this.live(`question ${id} from ${agent}: ${truncate(esc.question, 300)}`);
-    this.notify();
-    return deferred.promise;
+    const question = { id, agent, key, ...esc };
+    this.journal.append({ k: "question", ...question });
+    return question;
   }
 
-  /** An escalation this ask parked earlier that was never answered (a process restart in between). */
-  private unansweredQuestionFor(key: string): (Question & { key?: string }) | undefined {
-    const answered = new Set<string>();
-    let found: Question & { key?: string } | undefined;
-    for (const e of this.journal.all()) {
-      if (e.k === "question_answer") answered.add(e.id);
-      else if (e.k === "question" && e.key === key) found = { id: e.id, agent: e.agent, question: e.question, evidence: e.evidence, key: e.key };
+  private previousQuestion(key: string): (Question & { key?: string; answer?: string }) | undefined {
+    let found: (Question & { key?: string; answer?: string }) | undefined;
+    for (const entry of this.journal.all()) {
+      if (entry.k === "question" && entry.key === key) found = { id: entry.id, agent: entry.agent, question: entry.question, evidence: entry.evidence, key };
+      if (entry.k === "question_answer" && found?.id === entry.id) found.answer = entry.answer;
     }
-    return found && !answered.has(found.id) ? found : undefined;
+    return found;
   }
 
-  /** Re-register an unanswered journaled question under its original id and wait again. */
-  private reparkQuestion(q: Question & { key?: string }): Promise<string> {
+  private parkQuestion(q: Question & { key?: string }, reopened: boolean): Promise<string> {
     const deferred = new Deferred<string>();
     this.questionsPending.set(q.id, { ...q, deferred });
-    this.live(`question ${q.id} re-parked after restart: ${truncate(q.question, 300)}`);
+    this.live(`question ${q.id} ${reopened ? "re-parked after restart" : `from ${q.agent}`}: ${truncate(q.question, 300)}`);
     this.notify();
     return deferred.promise;
   }
@@ -1795,6 +1802,7 @@ export class WfRun {
       scriptPath: this.meta.scriptPath,
       workspace: this.meta.workspace,
       readOnly: this.readOnly,
+      permissions: { subagentSandbox: this.meta.sandbox, worldCommands: this.meta.worldCommands ?? "allow", historyReadOnly: this.readOnly },
       execution: executionState(this.dir, this.meta.status, this.isLive(), this.readOnly),
       codexRuntime: this.meta.codexRuntime,
       savedWorkflow: this.meta.savedWorkflow,
@@ -1823,6 +1831,7 @@ export class WfRun {
       supersedes: this.meta.supersedes,
       supersededBy: this.meta.supersededBy,
       rerunOf: this.meta.rerunOf,
+      plan: this.meta.plan,
     };
   }
 
@@ -1986,6 +1995,7 @@ export class Engine {
     args?: Record<string, unknown>;
     savedWorkflow?: RunMeta["savedWorkflow"];
     rerunOf?: string;
+    plan?: Plan;
     autoStart?: boolean;
   }): WfRun {
     const id = opts.id ?? newId("wf");
@@ -2017,6 +2027,7 @@ export class Engine {
         args: opts.args ?? {},
         savedWorkflow: opts.savedWorkflow,
         rerunOf: opts.rerunOf,
+        plan: opts.plan,
       };
       run = new WfRun({
         dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,
@@ -2062,11 +2073,12 @@ export class Engine {
         worldCommands: opts.worldCommands ?? old.meta.worldCommands,
         args: old.meta.args,
         savedWorkflow: old.meta.savedWorkflow,
+        plan: old.meta.scriptDigest === sha256(script) ? old.meta.plan : undefined,
         supersedes: old.id,
         amendmentCandidate: true,
       };
       const imported = Journal.loadCache(old.dir);
-      // A resumed Codex session keeps the permissions with which it was started.
+      // Results obtained with different permissions are not interchangeable.
       const workspaceChanged = meta.workspaceFingerprint === null ||
         old.meta.workspaceFingerprint === null ||
         (old.meta.workspaceFingerprint !== undefined && meta.workspaceFingerprint !== old.meta.workspaceFingerprint);

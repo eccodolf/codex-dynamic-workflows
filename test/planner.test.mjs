@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { Engine } from "../dist/engine.js";
+import { Store } from "../dist/store.js";
+import { callTool } from "../dist/tools.js";
+import { planWorkflow, strategies } from "../dist/planner.js";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitRun } from "./helpers.mjs";
+
+function fixture(t) {
+  const ws = makeWorkspace("wf-planner");
+  const ctx = { engine: new Engine(ws), store: new Store(ws) };
+  const old = { ...process.env };
+  setupStub(path.join(ws, ".stub"));
+  process.env.WF_STUB_LOG = stubLogPath(ws);
+  t.after(async () => {
+    await ctx.viewer?.close();
+    for (const key of ["CODEX_BIN", "WF_STUB_LOG"]) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const call = (name, args) => callTool(ctx, name, args);
+  const ok = async (name, args) => {
+    const r = await call(name, args);
+    assert.ok(!r.isError, r.text);
+    return JSON.parse(r.text);
+  };
+  return { ws, call, ok, ctx };
+}
+
+test("all six plans compile to runnable drafts with verification and weighted parallel estimates", async t => {
+  const { ws, ok } = fixture(t);
+  const tasks = ["Review each module", "Summarize", "Исправь ошибку", "Reach consensus", "Compare alternatives", "Fix every module"];
+  for (const [i, task] of tasks.entries()) {
+    const draft = await ok("workflow_plan", { task, max_concurrency: 2, max_tokens: 1000, auto_confirm: true });
+    assert.equal(draft.compiled, true, JSON.stringify(draft.diagnostics));
+    assert.equal(draft.status, "awaiting_confirmation");
+    const { plan, estimate, roles } = draft.summary;
+    assert.equal(plan.strategy, strategies[i]);
+    assert.deepEqual(plan.stages.flatMap(s => s.roles), roles);
+    assert.equal(estimate.asks, roles.length);
+    assert.equal(estimate.waves, plan.stages.reduce((n, s) => n + Math.ceil(s.roles.length / 2), 0));
+    assert.ok(estimate.costUSD > 0 && estimate.minutes > 0 && estimate.overBudget);
+    assert.equal(roles.at(-1), "verifier");
+    assert.equal(draft.settings.sandbox, "read-only");
+    assert.equal(draft.settings.worldCommands, "deny");
+  }
+  assert.equal(readStubCalls(ws).length, 0);
+});
+
+test("plan approval starts the reviewed script, narrowing all but the author to read-only", async t => {
+  const { ws, ok, call, ctx } = fixture(t);
+  const task = 'Review "a"\n`); world.run("node", []); //';
+  const draft = await ok("workflow_plan", { task, items: ["first", "second"], sandbox: "workspace-write", max_concurrency: 2 });
+  const { run_id } = draft;
+  assert.equal(draft.summary.plan.strategy, "mapreduce");
+  assert.deepEqual(draft.summary.commands, []);
+  assert.equal((await call("workflow_start", { run_id })).isError, true);
+  const revised = await ok("workflow_configure_draft", { run_id, max_concurrency: 1 });
+  assert.equal(revised.summary.estimate.waves, 4);
+  assert.equal((await call("workflow_start", { run_id, confirmation: draft.confirmation })).isError, true);
+  await ok("workflow_start", { run_id, confirmation: revised.confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "completed", run.id);
+  assert.equal(run.snapshot().result.verification.approved, true);
+  assert.deepEqual(readStubCalls(ws).map(c => c.args[2]), ["read-only", "read-only", "workspace-write", "read-only"]);
+});
+
+test("a negative independent verdict blocks completion and leaves its evidence", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const file = path.join(ws, ".stub", "codex-stub.mjs");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('approved: true, feedback: "looks fine"', 'approved: false, feedback: "missing tests"'));
+  const { run_id, confirmation } = await ok("workflow_plan", { task: "Evaluate", strategy: "pipeline", items: ["a", "b"] });
+  await ok("workflow_start", { run_id, confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "errored");
+  assert.match(run.snapshot().error.message, /Verification failed: missing tests/);
+  assert.equal(run.snapshot().reports.at(-1).item.approved, false);
+});
+
+test("numbered tasks become separate scopes, reviewers tally votes and rank branches", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const file = path.join(ws, ".stub", "codex-stub.mjs");
+  const marker = 'if (outFile && !stdin.includes("NOREPLY"))';
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(marker, `
+if (task.startsWith("Stress-test this approach")) reply = JSON.stringify({ score: stdin.includes("Focus: One") ? 4 : 9, rationale: "checked" });
+` + marker));
+  for (const strategy of ["consensus", "treesearch"]) {
+    const draft = await ok("workflow_plan", { task: "Compare\n1. One\n2. Two", strategy });
+    assert.equal(draft.summary.plan.stages[0].roles.length, 2);
+    const { run_id, confirmation } = draft;
+    await ok("workflow_start", { run_id, confirmation });
+    const run = ctx.engine.getRun(run_id);
+    assert.equal(await waitRun(run), "completed", JSON.stringify(run.snapshot().error));
+    const { item } = run.snapshot().reports[0];
+    if (strategy === "consensus") assert.deepEqual({ ...item }, { for: 2, against: 0 });
+    else assert.deepEqual(Array.from(item, r => r.score), [9, 4]);
+  }
+});
+
+test("invalid plans are rejected before creating a draft", async t => {
+  assert.throws(() => planWorkflow("  "), /task/);
+  assert.throws(() => planWorkflow("test", "automatic"), /strategy/);
+  assert.throws(() => planWorkflow("test", undefined, ["a", ""]), /items/);
+  const { call } = fixture(t);
+  assert.equal((await call("workflow_plan", { task: "task", sandbox: "danger-full-access" })).isError, true);
+});

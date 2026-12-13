@@ -37,6 +37,7 @@ const apply = async (name, args) => {
 test("the tool surface is complete", () => {
   const names = TOOLS.map((t) => t.name);
   assert.deepEqual(names, [
+    "workflow_plan",
     "workflow_create",
     "workflow_preferences",
     "workflow_draft",
