@@ -436,6 +436,9 @@ the whole script, so remove any already applied work from a new draft if needed.
 Only read-only turns automatically retry transient connection failures.
 Saved questions reopen under their original IDs. Resolve a writable agent's
 question in the original run and let its ask settle before amending.
+If the token budget prevents this, review the effects with the owner. Use
+`workflow_create` with a higher `max_tokens` to prepare only the remaining
+work. Include the clarification and leave out completed edits.
 Older journals without writable attempt markers retain their previous
 replay behavior.
 

@@ -290,6 +290,9 @@ Use `workflow_amend` when the script itself needs a correction.
   Show the draft and obtain explicit approval before starting.
 - Resolve a writable agent's clarification in the original run before amending.
   If the run stopped while waiting, resume it to reopen the same question.
+  If the token budget prevents completion, verify the edits and external effects
+  with the owner. Use `workflow_create` with a higher `max_tokens` for the
+  remaining work only. Include the clarification and omit completed edits.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).

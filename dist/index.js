@@ -236257,6 +236257,9 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
           old.assertCanReplay();
           if (old.journal.all().some((e) => e.k === "question" && e.executionId && e.key && !old.journal.get(e.key))) {
+            if (old.meta.stopReason?.startsWith("budget_exceeded")) {
+              throw new Error("The budget ran out before the writable clarification settled. An amendment could repeat edits. Review the diff and external effects with the owner, then use workflow_create with higher max_tokens for only the remaining work. Include the clarification and exclude completed edits. Get approval before starting.");
+            }
             throw new Error("Resolve the writable agent's clarification in this run and let the ask finish before amending.");
           }
           const id2 = newId("wf");
