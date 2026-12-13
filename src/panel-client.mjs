@@ -23,12 +23,12 @@ export function startPanel(environment, mount) {
   const stateOptions = Array.from(stateFilter.querySelectorAll('option'), (option) => [option, option.textContent]);
   const outputKinds = { message:'Сообщение', command:'Команда', stdout:'stdout', stderr:'stderr', file_change:'Изменения', tool:'Инструмент', plan:'План', warning:'Предупреждение', error:'Ошибка', usage:'Usage', result:'Итог', session:'Сессия', turn:'Ход', lifecycle:'Состояние' };
   const outputGroups = { message:['message'], command:['command','stdout'], stderr:['stderr','warning','error'], result:['result'], tool:['file_change','tool','plan'], lifecycle:['lifecycle','session','turn','usage'] };
-  let last, displayed, paused = false, selected = '', stream, online = false;
+  let last, displayed, paused = false, stream, online = false;
   let pendingConnection, clock;
   let historyAttempt = 0, historyCursor, historyFilters, recoveryPrompt = '';
   let savedAttempt = 0, currentTemplate;
   const savedFields = new Map();
-  let selectedAsk = '', phaseFilter = '', linkedAgent = '', firstView = true, graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
+  let linkedAgent = '', firstView = true, graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
   let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
   let outputLoaded = false, outputTruncated = false, outputFailure = '', following = true;
   const outputIds = new Set(), agentRows = new Map();
@@ -112,28 +112,39 @@ export function startPanel(environment, mount) {
       if (!agents.has(phase)) agents.set(phase, new Set());
       agents.get(phase).add(agent);
     }
-    return {...graph, visits:s.phaseInstances, nodes:graph.nodes.map((n) => ({...n, hint:branchHint(n), agentCount:agents.get(n.id)?.size || 0}))};
+    const calls = (s.monitor?.agents || []).map(a => ({phaseId:a.phase, visitId:a.visitId, name:a.agent}));
+    return {...graph, calls, visits:s.phaseInstances, nodes:graph.nodes.map((n) => ({...n, hint:branchHint(n), agentCount:agents.get(n.id)?.size || 0}))};
   }
   function detail(graph) {
-    const n = (graph.nodes || []).find((v) => v.id === selected);
+    const n = (graph.nodes || []).find((v) => v.id === ui.selection.phaseId);
     setDetailLink('phase-permalink', n && runLink(run, { phase: n.id }));
-    const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id) : [];
+    const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id && ui.matches(item.name, item.visitId)) : [];
     $('phase-instances').hidden = !visits.length;
-    list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + (item.iteration ? ' · проход ' + item.iteration : '') + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
+    list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + (item.iteration ? ' · проход ' + (item.loopPath?.map(p => p.iteration).join('.') || item.iteration) : '') + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
     if (!n) { text('phase-detail','Выберите узел, чтобы увидеть его связи и число операций.'); return; }
+    const scoped = !ui.matches(n.id);
+    const calls = graph.calls.filter(a => ui.matches(a.phaseId, a.visitId));
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
     text('phase-detail', [
-      n.label + ' — ' + (states[n.state] || n.state), agentCount(n.agentCount),
-      quantity(n.asks, 'запрос', 'запроса', 'запросов'), quantity(n.worldRuns, 'команда', 'команды', 'команд'),
+      scoped ? n.label : n.label + ' — ' + (states[n.state] || n.state),
+      agentCount(new Set(calls.map(a => a.name)).size),
+      quantity(scoped ? calls.length : n.asks, 'запрос', 'запроса', 'запросов'),
+      !scoped && quantity(n.worldRuns, 'команда', 'команды', 'команд'),
       inputs.length ? 'зависит от ' + inputs.join(', ') : 'входящих зависимостей нет', branchHint(n),
     ].filter(Boolean).join(' · '));
   }
-  function drawGraph(graph) {
+  function drawGraph(graph, initial) {
     const { nodes, edges } = graph;
     text('phase-count',quantity(nodes.length,'фаза','фазы','фаз') + ' · ' + quantity(edges.length,'связь','связи','связей'));
     ui.graph(graph, {
-      runId: run, selected, agentCount, detail: () => detail(graph),
-      select: (node) => { selected = node.id; detail(graph); filterPhase(node.id); },
+      runId: run, initial, calls:graph.calls, agentCount, detail: () => detail(graph),
+      select: () => {
+        detail(graph);
+        resetOutput();
+        drawAgents(displayed);
+        drawOutput();
+        void loadOutput();
+      },
     });
     list('edges',edges.map((e)=>e.from+' → '+e.to+' · '+(kinds[e.kind]||e.kind)));
     list('graph-warnings',(graph.warnings||[]).map((w)=>'Строка '+w.line+': '+w.message)); detail(graph);
@@ -188,15 +199,15 @@ export function startPanel(environment, mount) {
     drawAgentDetail();
   }
   function drawAgentDetail() {
-    const item=(displayed?.monitor?.agents||[]).find((a)=>a.id===selectedAsk);
-    text('output-title',item?item.agent+' · запрос #'+item.seq:'Публичный вывод · все агенты');
+    const item=(displayed?.monitor?.agents||[]).find((a)=>a.id===ui.selection.askId);
+    text('output-title',item?item.agent+' · запрос #'+item.seq:'Публичный вывод · '+(ui.matches()?'все агенты':'по фильтру'));
     $('agent-output-link').hidden = !item;
     $('detail-links').hidden = !item;
     setDetailLink('ask-permalink', item && runLink(run, { ask: item.id }));
     setDetailLink('agent-permalink', item && runLink(run, { agent: item.agent }));
     const phase = item && displayed?.phaseGraph?.nodes?.find((node) => node.id === item.phase);
     setDetailLink('agent-phase-link', phase && runLink(run, { phase: phase.id, ask: item.id }));
-    $('all-agents').setAttribute('aria-pressed',String(!selectedAsk));
+    $('all-agents').setAttribute('aria-pressed',String(!ui.selection.askId));
     if(!item){text('agent-detail','Сообщения, команды и результаты запросов. Тишина сама по себе не означает ошибку.');return;}
     if(item.history==='saved_result'){text('agent-detail','Сохранённый ответ из журнала. Исторический поток и время запуска недоступны.');return;}
     if(item.history==='replayed'){text('agent-detail','Ответ восстановлен из журнала без нового запуска CLI. Точное время завершения не записано.');return;}
@@ -223,7 +234,7 @@ export function startPanel(environment, mount) {
     if(monitor.storageError)notes.push('Ошибка записи телеметрии: '+monitor.storageError+' Работа агента от этого не останавливается.');
     text('monitor-note',notes.join(' ')||'Публичные события CLI появляются по мере готовности, не обязательно по токенам.');
     const query=$('agent-search').value.trim().toLocaleLowerCase('ru-RU');
-    const matching=agents.filter((a)=>(!phaseFilter||a.phase===phaseFilter)&&(!linkedAgent||a.agent===linkedAgent)&&(!query||(a.agent+' '+(a.phase||'')).toLocaleLowerCase('ru-RU').includes(query)));
+    const matching=agents.filter((a)=>ui.matches(a.phase,a.visitId)&&(!linkedAgent||a.agent===linkedAgent)&&(!query||(a.agent+' '+(a.phase||'')).toLocaleLowerCase('ru-RU').includes(query)));
     const byStatus = { all: matching, waiting_question: [], errored: [], active: [] };
     for (const item of matching) {
       const state = effectiveState(item);
@@ -236,18 +247,21 @@ export function startPanel(environment, mount) {
     }
     const shown = byStatus[stateFilter.value] || matching;
     text('agent-visibility', 'Показано ' + number(shown.length) + ' из ' + number(agents.length) + ' запросов');
-    $('agent-phase-clear').hidden=!phaseFilter;
-    text('agent-phase-clear',phaseFilter?'Фаза: '+phaseFilter+' · сбросить':'Сбросить фильтр фазы');
+    $('agent-phase-clear').hidden=ui.matches();
+    text('agent-phase-clear',(ui.selection.phaseId||'Проход')+' · сбросить фильтр');
     const ids=new Set(agents.map((a)=>a.id));for(const id of agentRows.keys())if(!ids.has(id))agentRows.delete(id);
     const buttons=shown.map((item)=>{
       let row=agentRows.get(item.id);
       if(!row){
         const button=el('button',undefined,'agent-card');button.type='button';button.dataset.ask=item.id;
         const top=el('span',undefined,'agent-top'),name=el('strong',undefined,'agent-name'),state=el('span',undefined,'agent-state'),caption=el('span',undefined,'agent-caption'),time=el('span',undefined,'agent-time');
-        top.append(name,state);button.append(top,caption,time);button.addEventListener('click',()=>chooseAsk(item.id));
+        top.append(name,state);button.append(top,caption,time);button.addEventListener('click',()=>{
+          const current=displayed.monitor.agents.find(a=>a.id===item.id);
+          ui.select({phaseId:current.phase||'',visitId:current.visitId,askId:current.id});
+        });
         row={button,name,state,caption,time};agentRows.set(item.id,row);
       }
-      const state=effectiveState(item);row.button.dataset.state=state;row.button.setAttribute('aria-pressed',String(selectedAsk===item.id));
+      const state=effectiveState(item);row.button.dataset.state=state;row.button.setAttribute('aria-pressed',String(ui.selection.askId===item.id));
       row.name.textContent=item.agent;row.state.textContent=agentStates[state];
       row.caption.textContent=(item.phase||'Без фазы')+' · запрос #'+item.seq+(item.attempt?' · попытка '+item.attempt:'');
       row.time.textContent=agentTiming(item);return row.button;
@@ -256,17 +270,8 @@ export function startPanel(environment, mount) {
     else if(target.children.length!==buttons.length||buttons.some((button,index)=>target.children[index]!==button))target.replaceChildren(...buttons);
     drawAgentDetail();
   }
-  function filterPhase(id) {
-    phaseFilter=id;if(!displayed)return;drawAgents(displayed);
-    chooseAsk($('agents').querySelector('[data-ask]')?.dataset.ask || '');
-  }
-  function resetOutput(id) {
-    selectedAsk=id;outputEpoch++;outputRecords=[];outputIds.clear();outputCursor=0;outputLoaded=false;outputTruncated=false;outputFailure='';
-  }
-  function chooseAsk(id) {
-    if(selectedAsk===id&&outputLoaded)return;
-    resetOutput(id);
-    if(displayed)drawAgents(displayed);drawOutput();void loadOutput();
+  function resetOutput() {
+    outputEpoch++;outputRecords=[];outputIds.clear();outputCursor=0;outputLoaded=false;outputTruncated=false;outputFailure='';
   }
   function formatOutput(event) {
     const time=event.time?new Date(event.time).toLocaleTimeString('ru-RU'):'история';
@@ -274,12 +279,15 @@ export function startPanel(environment, mount) {
   }
   function drawOutput() {
     const needle=$('output-search').value.toLocaleLowerCase('ru-RU'),kind=$('output-kind').value;
-    const matching=outputRecords.filter((event)=>(kind==='all'||outputGroups[kind]?.includes(event.kind))&&(!needle||formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
+    const {attempt} = ui.selection;
+    const included = !ui.matches() && new Set((displayed?.monitor?.agents || []).filter(a=>ui.matches(a.phase,a.visitId)).map(a=>a.id));
+    const scoped = outputRecords.filter(event=>(!included || included.has(event.askId)) && (attempt===undefined || attempt===event.attempt));
+    const matching=scoped.filter((event)=>(kind==='all'||outputGroups[kind]?.includes(event.kind))&&(!needle||formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
     const shown=matching.slice(-1000),target=$('output'),scroll=target.scrollTop;
     const value=shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
     if(target.textContent!==value){target.textContent=value;target.scrollTop=following?target.scrollHeight:scroll;}
     const counts = needle || kind !== 'all'
-      ? 'Найдено ' + number(matching.length) + ' из ' + number(outputRecords.length) + ' сохранённых событий'
+      ? 'Найдено ' + number(matching.length) + ' из ' + number(scoped.length) + ' сохранённых событий'
       : number(shown.length) + ' событий';
     text('output-status',outputFailure||((paused?'Отображение на паузе. Исполнение не остановлено. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
   }
@@ -289,7 +297,7 @@ export function startPanel(environment, mount) {
     loadingEpoch=epoch;outputFailure='';let pages=0,more=false;
     try {
       do {
-        const query=new URLSearchParams({run,token,after:String(outputCursor),limit:'200'});if(selectedAsk)query.set('ask',selectedAsk);
+        const query=new URLSearchParams({run,token,after:String(outputCursor),limit:'200'});if(ui.selection.askId)query.set('ask',ui.selection.askId);
         const response=await fetch('/api/output?'+query,{signal:AbortSignal.timeout(10000)}),payload=await response.json();
         if(epoch!==outputEpoch||paused)return;
         if(!response.ok)throw new Error(payload.error||'HTTP '+response.status);
@@ -661,20 +669,21 @@ export function startPanel(environment, mount) {
     });
   }
   function restoreLinkedView(s, graph) {
-    if (!firstView) return '';
+    if (!firstView) return {};
     firstView = false;
     const phase = graph.nodes.find((node) => node.id === params.get('phase'));
     const agents = s.monitor?.agents || [];
     const named = agents.find((item) => item.agent === params.get('agent'));
-    if (phase) selected = phaseFilter = phase.id;
     if (named) {
       linkedAgent = named.agent;
       $('agent-search').value = linkedAgent;
     }
     const ask = agents.find((item) => item.id === params.get('ask')) ||
       ((phase || named) && agents.find((item) => (!phase || item.phase === phase.id) && (!named || item.agent === named.agent)));
-    if (ask) resetOutput(ask.id);
-    return phase ? 'graph' : ask ? 'output-title' : '';
+    return {
+      initial: phase || ask ? { phaseId:phase?.id || '', visitId:ask?.visitId, askId:ask?.id } : undefined,
+      opened: phase ? 'graph' : ask ? 'output-title' : '',
+    };
   }
   function render(s) {
     last=s; if(paused)return;
@@ -689,23 +698,21 @@ export function startPanel(environment, mount) {
     }
     displayed=s;
     const graph=graphFor(s);
-    const opened = restoreLinkedView(s, graph);
+    const {opened, initial} = restoreLinkedView(s, graph);
     wantedCursor=s.monitor?.outputCursor||0;
-    if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
-      resetOutput('');
-      drawOutput();
-    }
     text('run-name',s.name);text('run-id',s.id);text('run-status',runStatus(s));
     text('updated','Снимок '+new Date().toLocaleTimeString('ru-RU'));document.title=s.name+' — Workflow';
     text('workspace',s.workspace||'Не записана');text('history-state',s.readOnly?'История · только чтение ·':'');
     text('cli-runtime',s.codexRuntime?'Codex CLI '+s.codexRuntime.version+' · '+s.codexRuntime.source:'Версия CLI ещё не проверена');
     text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
     text('tokens',usageText(s,'tokens')+(s.budget?' / '+number(s.budget.cap):''));text('cached',usageText(s,'cachedTokens'));
-    const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph);}else if(selected)detail(graph);
+    const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph, initial);}else if(ui.selection.phaseId)detail(graph);
+    if (ui.selection.askId && !(s.monitor?.agents || []).some((agent) => agent.id === ui.selection.askId)) ui.select();
+    else if (ui.selection.visitId || ui.selection.phaseId) drawOutput();
     const charts=JSON.stringify(s.dashboards||[]);if(chartStamp!==charts){chartStamp=charts;$('charts').replaceChildren(...((s.dashboards||[]).length?s.dashboards.map(drawChart):[el('p','Пользовательские метрики не объявлены. Монитор агентов работает без artifact.chart.','empty')]));}
     drawLineage(s);drawExecution(s);drawOverview(s);drawAgents(s);drawResults(s);
     if (opened) {
-      const target = opened === 'graph' ? Array.from($('graph').querySelectorAll('[data-phase]')).find((node) => node.dataset.phase === selected) : $(opened);
+      const target = opened === 'graph' ? $('graph').querySelector('.selected') : $(opened);
       target?.scrollIntoView?.();
       target?.focus({ preventScroll: true });
     }
@@ -760,8 +767,14 @@ export function startPanel(environment, mount) {
   $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе · исполнение продолжается':online?'Связь с панелью · SSE':'Нет соединения');});
   $('agent-search').addEventListener('input',()=>{linkedAgent='';if(displayed)drawAgents(displayed);});
   stateFilter.addEventListener('change',()=>{if(displayed)drawAgents(displayed);});
-  $('agent-phase-clear').addEventListener('click',()=>{phaseFilter='';selected='';if(displayed){drawAgents(displayed);drawGraph(graphFor(displayed));}});
-  $('all-agents').addEventListener('click',()=>chooseAsk(''));
+  $('agent-phase-clear').addEventListener('click',()=>ui.select());
+  $('all-agents').addEventListener('click',()=>ui.select());
+  $('agent-phase-link').addEventListener('click',event=>{
+    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    const current=displayed.monitor.agents.find(a=>a.id===ui.selection.askId);
+    if(current)ui.select({...ui.selection,phaseId:current.phase},true);
+  });
   $('output-search').addEventListener('input',drawOutput);$('output-kind').addEventListener('change',drawOutput);
   $('follow').addEventListener('click',()=>{following=!following;$('follow').setAttribute('aria-pressed',String(following));text('follow','Автопрокрутка: '+(following?'вкл.':'выкл.'));if(following)$('output').scrollTop=$('output').scrollHeight;});
   $('copy-output').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('output').textContent);text('output-status','Вывод скопирован с текущим фильтром.');}catch{text('output-status','Не удалось скопировать. Выделите текст вывода и скопируйте вручную.');}});
