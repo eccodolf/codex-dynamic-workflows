@@ -1156,14 +1156,14 @@ async function evalSnippet(ctx, args) {
     };
     const context = realmContext(bridge);
     const execJs = buildExecSource(code);
-    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
-    main.catch(() => undefined);
     let timer;
-    const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-    });
     let result;
     try {
+        const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
+        main.catch(() => undefined);
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+        });
         result = await Promise.race([main, timeout]);
     }
     finally {
