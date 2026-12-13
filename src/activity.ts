@@ -9,6 +9,7 @@ export interface AgentActivity {
   agent: string;
   seq: number;
   phase?: string;
+  visitId?: string;
   model?: string;
   state: AgentState;
   attempt: number;
@@ -28,6 +29,7 @@ export interface AgentActivity {
 export interface OutputRecord {
   id: number;
   askId: string;
+  visitId?: string;
   agent: string;
   seq: number;
   attempt: number;
@@ -70,7 +72,7 @@ export class ActivityStore {
     this.ownedAsks.clear();
   }
 
-  queue(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "model">): void {
+  queue(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "visitId" | "model">): void {
     const previous = this.agents.get(input.id);
     this.ownedAsks.add(input.id);
     this.agents.set(input.id, { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: new Date().toISOString(), history: "live" });
@@ -137,14 +139,17 @@ export class ActivityStore {
   }
 
   /** Seed legacy answers without writes; reconcile interrupted modern completions on replay. */
-  savedResult(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "model" | "tokens" | "cachedTokens">, value: unknown): void {
+  savedResult(input: Pick<AgentActivity, "id" | "agent" | "seq" | "phase" | "visitId" | "model" | "tokens" | "cachedTokens">, value: unknown): void {
     const existing = this.agents.get(input.id);
     if (existing) {
-      if (!this.ownedAsks.has(input.id) && (existing.state !== "completed" || existing.pid !== undefined)) {
+      if (this.ownedAsks.has(input.id)) return;
+      const relink = existing.visitId !== input.visitId;
+      if (relink) Object.assign(existing, { visitId: input.visitId, phase: input.phase, history: "replayed" });
+      if (existing.state !== "completed" || existing.pid !== undefined) {
         Object.assign(existing, { state: "completed", pid: undefined, endedAt: undefined, history: "replayed" });
         this.writeOutput(existing, { kind: "result", text: display(value), historical: true, event: "replay" });
-        this.flush();
-      }
+      } else if (!relink) return;
+      this.flush();
       return;
     }
     const item: AgentActivity = { ...input, state: "completed", attempt: 0, history: "saved_result" };
@@ -153,7 +158,7 @@ export class ActivityStore {
       const oldest = this.agents.keys().next().value!;
       this.agents.delete(oldest); this.ownedAsks.delete(oldest); this.agentsDiscarded++;
     }
-    this.retain({ id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
+    this.retain({ id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
   }
 
   snapshot(owned: boolean) {
@@ -190,7 +195,7 @@ export class ActivityStore {
 
   private writeOutput(item: AgentActivity, event: Pick<OutputRecord, "kind" | "text" | "itemId" | "event" | "exitCode" | "historical">): void {
     const record: OutputRecord = {
-      id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: item.attempt,
+      id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: item.attempt,
       time: event.historical ? undefined : new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
       itemId: event.itemId, event: event.event, exitCode: event.exitCode, historical: event.historical,
     };

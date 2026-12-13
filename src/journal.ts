@@ -7,7 +7,11 @@ export interface WriteAttempt {
   askId: string;
   attempt: number;
   executionId: string;
+  visitId?: string;
 }
+
+export type LoopPass = { loop: number; iteration: number };
+export type ExitReason = "continue" | "break" | "condition" | "return" | "error";
 
 /**
  * Append-only run journal. Everything a replay needs settles here:
@@ -18,18 +22,19 @@ export type JournalEntry =
   | ({ k: "ask_started"; key: string } & WriteAttempt)
   | ({ k: "ask_finished"; key: string } & WriteAttempt)
   | ({ k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } } & Partial<WriteAttempt>)
-  | { k: "usage"; askId: string; attempt: number; executionId?: string; tokens?: number; cachedTokens?: number }
-  | { k: "run_started"; key: string; inputHash: string; cmd: string; args: string[] }
-  | { k: "run"; key: string; inputHash?: string; phase?: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
+  | { k: "usage"; askId: string; attempt: number; executionId?: string; visitId?: string; tokens?: number; cachedTokens?: number }
+  | { k: "run_started"; key: string; inputHash: string; visitId?: string; cmd: string; args: string[] }
+  | { k: "run"; key: string; inputHash?: string; phase?: string; visitId?: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
   | { k: "glob"; key: string; pattern: string; result: string[] }
   | { k: "read"; key: string; file: string; result: string }
   | { k: "grep"; key: string; pattern: string; glob: string; result: string[] }
   | { k: "git"; key: string; base?: string; result: string[] }
   | { k: "inspection"; key: string; result: unknown }
   | { k: "log"; line: string }
-  | { k: "report"; id?: string; item: unknown; tag?: string }
+  | { k: "report"; id?: string; visitId?: string; item: unknown; tag?: string }
   | { k: "chart"; id: string; spec: ChartSpec; options?: ChartOptions }
-  | { k: "phase"; name: string; seq: number; loop?: number; iteration?: number }
+  | { k: "phase"; name: string; seq: number; loop?: number; iteration?: number; visitId?: string; parentVisitId?: string; previousVisitId?: string; loopPath?: LoopPass[]; branchId?: string }
+  | { k: "trace"; visitId: string; branchId?: string; exitReason?: ExitReason }
   | { k: "artifact"; id: string; kind: "file" | "markdown" | "chart"; path?: string; title?: string; description?: string; primary?: boolean; version: number }
   | { k: "hole_open"; id: string; name: string; prompt: string }
   | { k: "hole_fill_started"; id: string; name: string; beforeDigest: string; afterDigest: string }

@@ -111,11 +111,18 @@ export class ActivityStore {
     savedResult(input, value) {
         const existing = this.agents.get(input.id);
         if (existing) {
-            if (!this.ownedAsks.has(input.id) && (existing.state !== "completed" || existing.pid !== undefined)) {
+            if (this.ownedAsks.has(input.id))
+                return;
+            const relink = existing.visitId !== input.visitId;
+            if (relink)
+                Object.assign(existing, { visitId: input.visitId, phase: input.phase, history: "replayed" });
+            if (existing.state !== "completed" || existing.pid !== undefined) {
                 Object.assign(existing, { state: "completed", pid: undefined, endedAt: undefined, history: "replayed" });
                 this.writeOutput(existing, { kind: "result", text: display(value), historical: true, event: "replay" });
-                this.flush();
             }
+            else if (!relink)
+                return;
+            this.flush();
             return;
         }
         const item = { ...input, state: "completed", attempt: 0, history: "saved_result" };
@@ -126,7 +133,7 @@ export class ActivityStore {
             this.ownedAsks.delete(oldest);
             this.agentsDiscarded++;
         }
-        this.retain({ id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
+        this.retain({ id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
     }
     snapshot(owned) {
         return {
@@ -160,7 +167,7 @@ export class ActivityStore {
     }
     writeOutput(item, event) {
         const record = {
-            id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: item.attempt,
+            id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: item.attempt,
             time: event.historical ? undefined : new Date().toISOString(), kind: event.kind, text: truncate(event.text, LIMITS.eventChars),
             itemId: event.itemId, event: event.event, exitCode: event.exitCode, historical: event.historical,
         };

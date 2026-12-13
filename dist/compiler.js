@@ -451,9 +451,8 @@ export function compileWorkflow(scriptPath, source, mode) {
         }
         seenAgents.add(name);
     }
-    const phaseAndHoleNames = [...phases, ...holes.map((h) => h.name)];
-    const seenNames = new Set();
-    for (const name of phaseAndHoleNames) {
+    const seenNames = new Set(phases);
+    for (const { name } of holes) {
         if (seenNames.has(name)) {
             diagnostics.push({
                 file: scriptPath, line: 0, col: 0,

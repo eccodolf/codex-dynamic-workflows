@@ -66,40 +66,197 @@ export function buildExecSource(source, holeBindings = {}) {
     const sf = ts.createSourceFile("wf.ts", source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
     const sites = analyzePhases(source).sites;
     const worldSites = worldReplaySites(sf);
+    const traced = new Set();
+    const captures = new Set();
+    function collect(node) {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+            (node.expression.text === "phase" || node.expression.text === "hole")) {
+            for (let p = node.parent; p && !traced.has(p); p = p.parent)
+                traced.add(p);
+        }
+        else if (ts.isCallExpression(node) && sites.get(node.getStart(sf))?.phase) {
+            const owner = ts.findAncestor(node, ts.isFunctionLike);
+            if (owner)
+                captures.add(owner);
+        }
+        node.forEachChild(collect);
+    }
+    collect(sf);
     const transformer = (context) => (root) => {
-        const passes = new Map();
-        const visit = (node) => {
-            if (ts.isStatement(node) && node.parent && ts.isIterationStatement(node.parent, false) && node.parent.statement === node) {
-                const body = visitEffect(node);
-                const pass = passes.get(node.parent);
-                const guard = ts.factory.createCallExpression(ts.factory.createIdentifier("__wfCheckLoop"), undefined, pass ? [ts.factory.createNumericLiteral(node.parent.getStart(sf))] : []);
-                // Capture the pass lexically so parallel callbacks keep their original iteration.
-                const check = pass ? ts.factory.createVariableStatement(undefined, ts.factory.createVariableDeclarationList([
-                    ts.factory.createVariableDeclaration(pass, undefined, undefined, guard),
-                ], ts.NodeFlags.Const)) : ts.factory.createExpressionStatement(guard);
-                return ts.isBlock(body)
-                    ? ts.factory.updateBlock(body, [check, ...body.statements])
-                    : ts.factory.createBlock([check, body], true);
+        const f = ts.factory;
+        const check = f.createIdentifier("__wfCheckLoop");
+        const loops = new Map();
+        const arms = new Map();
+        const branchOf = (node) => {
+            for (let p = node.parent; p; p = p.parent) {
+                const arm = arms.get(p);
+                if (arm)
+                    return arm;
+                // A live fill is compiled independently of the enclosing switch.
+                if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === "hole")
+                    break;
             }
-            return visitEffect(node);
+            return f.createVoidZero();
         };
-        const visitEffect = (node) => {
+        let cursor = f.createUniqueName("__wfVisit");
+        let trackBranches = traced.has(root);
+        const call = (obj, method, ...args) => f.createCallExpression(f.createPropertyAccessExpression(obj, method), undefined, args);
+        const declare = (name, init, flags = ts.NodeFlags.Const) => f.createVariableStatement(undefined, f.createVariableDeclarationList([
+            f.createVariableDeclaration(name, undefined, undefined, init),
+        ], flags));
+        const prepend = (statement, first) => ts.isBlock(statement)
+            ? f.updateBlock(statement, [first, ...statement.statements]) : f.createBlock([first, statement], true);
+        const withFrame = (statements, parent) => {
+            const body = [...statements];
+            let start = 0;
+            for (const s of body) {
+                if (!ts.isExpressionStatement(s) || !ts.isStringLiteral(s.expression))
+                    break;
+                start++;
+            }
+            body.splice(start, 0, declare(cursor, call(check, "frame", ...(parent ? [parent] : []))));
+            return body;
+        };
+        const scoped = (owner, body) => {
+            const parent = cursor, prior = trackBranches;
+            trackBranches = traced.has(owner);
+            if (trackBranches || captures.has(owner))
+                cursor = f.createUniqueName("__wfVisit");
+            const result = body(parent);
+            cursor = parent;
+            trackBranches = prior;
+            return result;
+        };
+        const iteration = (loop, labels) => {
+            const state = traced.has(loop) ? f.createUniqueName("__wfLoop") : undefined;
+            if (state)
+                loops.set(loop, state);
+            let statement = ts.visitEachChild(loop, (child) => {
+                if (child !== loop.statement)
+                    return visit(child);
+                return scoped(loop, () => {
+                    const guard = f.createCallExpression(check, undefined, state ? [state] : []);
+                    return prepend(visit(child), state ? declare(cursor, guard) : f.createExpressionStatement(guard));
+                });
+            }, context);
+            for (const label of labels.reverse())
+                statement = f.updateLabeledStatement(label, label.label, statement);
+            if (!state)
+                return statement;
+            const end = (reason) => f.createExpressionStatement(call(state, "end", f.createStringLiteral(reason)));
+            const error = f.createUniqueName("__wfError");
+            // The trailing statement is skipped on return. Catch preserves thrown values,
+            // including rejections and exceptions from the loop condition.
+            return f.createBlock([
+                declare(state, call(cursor, "loop", f.createNumericLiteral(loop.getStart(sf)))),
+                f.createTryStatement(f.createBlock([statement, end("condition")], true), f.createCatchClause(error, f.createBlock([end("error"), f.createThrowStatement(error)], true)), f.createBlock([end("return")], true)),
+            ], true);
+        };
+        const visit = (node) => {
+            if (ts.isIterationStatement(node, false))
+                return iteration(node, []);
+            if (ts.isLabeledStatement(node)) {
+                const labels = [node];
+                let body = node.statement;
+                while (ts.isLabeledStatement(body)) {
+                    labels.push(body);
+                    body = body.statement;
+                }
+                if (ts.isIterationStatement(body, false))
+                    return iteration(body, labels);
+            }
+            if (ts.isReturnStatement(node)) {
+                const result = ts.visitEachChild(node, visit, context);
+                let value = result.expression;
+                for (let p = node.parent; p && !ts.isFunctionLike(p); p = p.parent) {
+                    if (!ts.isIterationStatement(p, false))
+                        continue;
+                    const state = loops.get(p);
+                    // Cancel an earlier jump only after evaluation. The loop's finally observes an actual return.
+                    if (state)
+                        value = call(state, "control", f.createVoidZero(), value ?? f.createVoidZero());
+                }
+                return f.updateReturnStatement(result, value);
+            }
+            if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) {
+                const jumps = [];
+                for (let p = node.parent; p && !ts.isFunctionLike(p); p = p.parent) {
+                    if (node.label && ts.isLabeledStatement(p) && p.label.text === node.label.text)
+                        break;
+                    if (!node.label && ts.isBreakStatement(node) && ts.isSwitchStatement(p))
+                        break;
+                    if (!ts.isIterationStatement(p, false))
+                        continue;
+                    const state = loops.get(p);
+                    if (state)
+                        jumps.push(f.createExpressionStatement(call(state, "control", f.createStringLiteral(ts.isBreakStatement(node) ? "break" : "continue"))));
+                    if (!node.label)
+                        break;
+                }
+                return jumps.length ? f.createBlock([...jumps, node], true) : node;
+            }
+            if (ts.isArrowFunction(node) && ts.isCallExpression(node.parent) && node.parent.arguments[2] === node &&
+                ts.isIdentifier(node.parent.expression) && node.parent.expression.text === "hole" && !node.parameters.length) {
+                // A live fill is compiled independently. Its cursor travels with the parked continuation.
+                return scoped(node.parent, () => f.updateArrowFunction(node, node.modifiers, node.typeParameters, [f.createParameterDeclaration(undefined, undefined, cursor)], node.type, node.equalsGreaterThanToken, visit(node.body)));
+            }
+            if (ts.isFunctionLike(node) && "body" in node && node.body) {
+                return ts.visitEachChild(node, child => {
+                    if (child !== node.body)
+                        return visit(child);
+                    return scoped(node, parent => {
+                        const body = visit(child);
+                        if (cursor === parent)
+                            return body;
+                        const block = ts.isBlock(body) ? body : f.createBlock([f.createReturnStatement(body)], true);
+                        return f.updateBlock(block, withFrame(block.statements, parent));
+                    });
+                }, context);
+            }
+            if (trackBranches && ts.isIfStatement(node)) {
+                const id = "if-" + node.getStart(sf);
+                arms.set(node.thenStatement, f.createStringLiteral(id + "-then"));
+                if (node.elseStatement)
+                    arms.set(node.elseStatement, f.createStringLiteral(id + "-else"));
+                const updated = ts.visitEachChild(node, visit, context);
+                const condition = call(cursor, "choose", f.createStringLiteral(id), updated.expression);
+                return f.updateIfStatement(updated, condition, updated.thenStatement, updated.elseStatement);
+            }
+            if (trackBranches && ts.isSwitchStatement(node)) {
+                const matched = f.createUniqueName("__wfMatched");
+                arms.set(node.caseBlock, matched);
+                const updated = ts.visitEachChild(node, visit, context);
+                const clauses = updated.caseBlock.clauses.map((clause, index) => {
+                    const arm = ts.isCaseClause(clause) ? "case-" + (index + 1) : "default";
+                    const branch = call(cursor, "branch", f.createStringLiteral("switch-" + node.getStart(sf) + "-" + arm));
+                    const statements = [f.createExpressionStatement(f.createBinaryExpression(matched, ts.SyntaxKind.BarBarEqualsToken, branch)), ...clause.statements];
+                    return ts.isCaseClause(clause) ? f.updateCaseClause(clause, clause.expression, statements) : f.updateDefaultClause(clause, statements);
+                });
+                return f.createBlock([declare(matched, f.createFalse(), ts.NodeFlags.Let),
+                    f.updateSwitchStatement(updated, updated.expression, f.updateCaseBlock(updated.caseBlock, clauses))], true);
+            }
             if (ts.isCallExpression(node)) {
-                if (ts.isIdentifier(node.expression) && node.expression.text === "phase" && node.arguments.length === 1 && sites.has(node.getStart(sf))) {
-                    const loop = ts.findAncestor(node, (ancestor) => ts.isIterationStatement(ancestor, false));
-                    if (loop && ts.isIterationStatement(loop, false) && node.pos >= loop.statement.pos) {
-                        const pass = passes.get(loop) ?? ts.factory.createUniqueName("__wfPass");
-                        passes.set(loop, pass);
-                        return ts.factory.updateCallExpression(node, node.expression, undefined, [
-                            ...node.arguments, ts.factory.createNumericLiteral(loop.getStart(sf)), pass,
-                        ]);
-                    }
+                const callback = node.arguments[0];
+                if (traced.has(root) && ts.isIdentifier(node.expression) && node.expression.text === "future" &&
+                    callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+                    // Capture the parent now. The future starts in a later microtask.
+                    const capture = scoped(callback, () => f.createArrowFunction(undefined, undefined, [f.createParameterDeclaration(undefined, undefined, cursor)], undefined, undefined, ts.visitEachChild(callback, visit, context)));
+                    return f.updateCallExpression(node, node.expression, undefined, [
+                        f.createCallExpression(capture, undefined, [call(check, "frame", cursor)]),
+                    ]);
+                }
+                if (ts.isIdentifier(node.expression) && node.expression.text === "phase" && node.arguments.length === 1) {
+                    return f.updateCallExpression(node, node.expression, undefined, [
+                        ...node.arguments, cursor, branchOf(node), f.createNumericLiteral(node.getStart(sf)),
+                    ]);
                 }
                 const bindings = holeBindings[node.getStart(sf)];
-                if (bindings) {
+                if (bindings || ts.isIdentifier(node.expression) && node.expression.text === "hole") {
                     const args = node.arguments.map((arg) => ts.visitNode(arg, visit));
-                    return ts.factory.updateCallExpression(node, node.expression, undefined, [
-                        ...args, ts.factory.createVoidZero(), holeScope(bindings),
+                    if (args.length < 3)
+                        args.push(f.createVoidZero());
+                    return f.updateCallExpression(node, node.expression, undefined, [
+                        ...args, bindings ? holeScope(bindings) : f.createVoidZero(), cursor, branchOf(node),
                     ]);
                 }
                 const isAsk = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" && node.arguments.length === 1
@@ -111,6 +268,10 @@ export function buildExecSource(source, holeBindings = {}) {
                 const site = sites.get(node.getStart(sf));
                 const args = node.arguments.map((a) => ts.visitNode(a, visit));
                 const phase = ts.factory.createStringLiteral(site?.phase ?? "");
+                // A later marker with the same name cannot replace a deferred callback's lexical visit.
+                const visitId = site?.phase && (site.marker !== undefined || site.nameLookup)
+                    ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === undefined ? phase : f.createNumericLiteral(site.marker))
+                    : f.createVoidZero();
                 if (isAsk && ts.isPropertyAccessExpression(node.expression)) {
                     const t = node.typeArguments?.[0];
                     const typeName = t?.getText(sf);
@@ -121,6 +282,7 @@ export function buildExecSource(source, holeBindings = {}) {
                         typeName ? ts.factory.createStringLiteral(typeName) : ts.factory.createVoidZero(), phase,
                         node.expression.questionDotToken ? ts.factory.createTrue() : ts.factory.createFalse(),
                         node.questionDotToken ? ts.factory.createTrue() : ts.factory.createFalse(),
+                        visitId,
                     ]);
                     return node.questionDotToken || node.expression.questionDotToken
                         ? ts.factory.createCallChain(prepare, ts.factory.createToken(ts.SyntaxKind.QuestionDotToken), undefined, args)
@@ -130,17 +292,18 @@ export function buildExecSource(source, holeBindings = {}) {
                     while (args.length < 3)
                         args.push(ts.factory.createVoidZero());
                     const worldSite = ts.factory.createStringLiteral(worldSites.get(node.getStart(sf)));
-                    return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, phase, worldSite]);
+                    return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, phase, worldSite, visitId]);
                 }
                 if (isReport) {
                     while (args.length < 2)
                         args.push(ts.factory.createVoidZero());
-                    return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, ts.factory.createStringLiteral(site?.id ?? ""), phase]);
+                    return ts.factory.updateCallExpression(node, node.expression, undefined, [...args, ts.factory.createStringLiteral(site?.id ?? ""), phase, visitId]);
                 }
             }
             return ts.visitEachChild(node, visit, context);
         };
-        return ts.visitEachChild(root, visit, context);
+        const result = ts.visitEachChild(root, visit, context);
+        return trackBranches ? f.updateSourceFile(result, withFrame(result.statements)) : result;
     };
     const result = ts.transform(sf, [transformer]);
     try {
@@ -194,7 +357,7 @@ export function buildLiveHoleBody(before, after, name, holeBindings) {
     find(js);
     if (!fill || needsLexicalContext(fill))
         return undefined;
-    return `"use strict"; return (${preserveLexicalReceivers(fill, js)})();`;
+    return `"use strict"; return (${preserveLexicalReceivers(fill, js)})(arguments[0]);`;
 }
 function preserveLexicalReceivers(fill, source) {
     const offset = fill.getStart(source);

@@ -228076,19 +228076,22 @@ function analyzePhases(source) {
       graph.edges.push({ from, to, kind });
     }
   }
-  function stamp(n, phase) {
+  function stamp(n, phase, marker, nameLookup = marker === void 0) {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
       if (previous.phase !== phase) {
         previous.phase = "";
         warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
       }
+      if (previous.marker !== marker)
+        previous.marker = void 0;
+      previous.nameLookup &&= nameLookup;
       return;
     }
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
-    sites.set(n.getStart(sf), { phase, id: `site-${shortHash(key, 16)}-${occurrence}` });
+    sites.set(n.getStart(sf), { phase, marker, nameLookup, id: `site-${shortHash(key, 16)}-${occurrence}` });
   }
   function unwrap(n) {
     while (import_typescript.default.isAsExpression(n) || import_typescript.default.isSatisfiesExpression(n) || import_typescript.default.isParenthesizedExpression(n))
@@ -228168,8 +228171,11 @@ function analyzePhases(source) {
     else
       expression(n, f);
   }
-  function closure(n, f, args = []) {
+  const frame = (n) => import_typescript.default.findAncestor(n.parent, (p) => import_typescript.default.isFunctionLike(p) || import_typescript.default.isIterationStatement(p, false));
+  function closure(n, f, args = [], call) {
     const child = fork(f);
+    if (f.marker !== void 0)
+      child.nameLookup = f.nameLookup === void 0 && !!call && frame(call) === frame(n);
     for (let i = 0; i < n.parameters.length; i++)
       bind(n.parameters[i].name, args[i] ?? /* @__PURE__ */ new Set(), child);
     if (n.body && !import_typescript.default.isBlock(n.body))
@@ -228243,6 +228249,14 @@ function analyzePhases(source) {
           return next ? label + " \u2192 " + next : label;
         });
         hint(f, "switch (" + conditionText(n.expression) + ") \xB7 " + cases.join(" \xB7 "));
+        const condition = expression(n.expression, f);
+        for (const clause of n.caseBlock.clauses) {
+          const arm = fork(f);
+          arm.frontier = union2(arm.frontier, condition);
+          for (const s of clause.statements)
+            statement(s, arm);
+          f.returned = union2(f.returned, arm.returned);
+        }
       }
       warning(n, "This statement's phase dependencies are not fully inferred.");
     }
@@ -228280,8 +228294,10 @@ function analyzePhases(source) {
         for (const from of f.frontier)
           edge(from, id2, "control");
         f.phase = id2;
+        f.marker = n.getStart(sf);
+        f.nameLookup = void 0;
         f.frontier = /* @__PURE__ */ new Set();
-        stamp(n, id2);
+        stamp(n, id2, f.marker);
         return /* @__PURE__ */ new Set();
       }
       if (named(n.expression, "future")) {
@@ -228300,6 +228316,8 @@ function analyzePhases(source) {
         if (fill && (import_typescript.default.isArrowFunction(fill) || import_typescript.default.isFunctionExpression(fill))) {
           const child = fork(f);
           child.phase = id2;
+          child.marker = void 0;
+          child.nameLookup = void 0;
           child.frontier = /* @__PURE__ */ new Set([id2]);
           return closure(fill, child);
         }
@@ -228316,7 +228334,7 @@ function analyzePhases(source) {
           hint(f, "Promise." + prop.name.text);
         }
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
-          stamp(n, f.phase);
+          stamp(n, f.phase, f.marker, f.nameLookup);
           for (const from of inputs)
             edge(from, f.phase, "data");
           return new Set(f.phase ? [f.phase] : []);
@@ -228334,7 +228352,7 @@ function analyzePhases(source) {
         return union2(inputs, expression(prop.expression, f));
       }
       if (named(n.expression, "report"))
-        stamp(n, f.phase);
+        stamp(n, f.phase, f.marker, f.nameLookup);
       const helper = import_typescript.default.isIdentifier(n.expression) && helpers.get(n.expression.text);
       if (helper) {
         const key = n.expression.getText(sf);
@@ -228343,7 +228361,7 @@ function analyzePhases(source) {
           return inputs;
         }
         visiting.add(key);
-        const result2 = closure(helper, f, args);
+        const result2 = closure(helper, f, args, n);
         visiting.delete(key);
         return result2;
       }
@@ -228926,9 +228944,8 @@ function compileWorkflow(scriptPath, source, mode) {
     }
     seenAgents.add(name);
   }
-  const phaseAndHoleNames = [...phases, ...holes.map((h) => h.name)];
-  const seenNames = /* @__PURE__ */ new Set();
-  for (const name of phaseAndHoleNames) {
+  const seenNames = new Set(phases);
+  for (const { name } of holes) {
     if (seenNames.has(name)) {
       diagnostics.push({
         file: scriptPath,
@@ -229285,41 +229302,194 @@ function buildExecSource(source, holeBindings = {}) {
   const sf = import_typescript4.default.createSourceFile("wf.ts", source, import_typescript4.default.ScriptTarget.ES2022, true, import_typescript4.default.ScriptKind.TS);
   const sites = analyzePhases(source).sites;
   const worldSites = worldReplaySites(sf);
+  const traced = /* @__PURE__ */ new Set();
+  const captures = /* @__PURE__ */ new Set();
+  function collect(node2) {
+    if (import_typescript4.default.isCallExpression(node2) && import_typescript4.default.isIdentifier(node2.expression) && (node2.expression.text === "phase" || node2.expression.text === "hole")) {
+      for (let p = node2.parent; p && !traced.has(p); p = p.parent)
+        traced.add(p);
+    } else if (import_typescript4.default.isCallExpression(node2) && sites.get(node2.getStart(sf))?.phase) {
+      const owner = import_typescript4.default.findAncestor(node2, import_typescript4.default.isFunctionLike);
+      if (owner)
+        captures.add(owner);
+    }
+    node2.forEachChild(collect);
+  }
+  collect(sf);
   const transformer = (context) => (root) => {
-    const passes = /* @__PURE__ */ new Map();
-    const visit = (node2) => {
-      if (import_typescript4.default.isStatement(node2) && node2.parent && import_typescript4.default.isIterationStatement(node2.parent, false) && node2.parent.statement === node2) {
-        const body = visitEffect(node2);
-        const pass = passes.get(node2.parent);
-        const guard = import_typescript4.default.factory.createCallExpression(import_typescript4.default.factory.createIdentifier("__wfCheckLoop"), void 0, pass ? [import_typescript4.default.factory.createNumericLiteral(node2.parent.getStart(sf))] : []);
-        const check = pass ? import_typescript4.default.factory.createVariableStatement(void 0, import_typescript4.default.factory.createVariableDeclarationList([
-          import_typescript4.default.factory.createVariableDeclaration(pass, void 0, void 0, guard)
-        ], import_typescript4.default.NodeFlags.Const)) : import_typescript4.default.factory.createExpressionStatement(guard);
-        return import_typescript4.default.isBlock(body) ? import_typescript4.default.factory.updateBlock(body, [check, ...body.statements]) : import_typescript4.default.factory.createBlock([check, body], true);
+    const f = import_typescript4.default.factory;
+    const check = f.createIdentifier("__wfCheckLoop");
+    const loops = /* @__PURE__ */ new Map();
+    const arms = /* @__PURE__ */ new Map();
+    const branchOf = (node2) => {
+      for (let p = node2.parent; p; p = p.parent) {
+        const arm = arms.get(p);
+        if (arm)
+          return arm;
+        if (import_typescript4.default.isCallExpression(p) && import_typescript4.default.isIdentifier(p.expression) && p.expression.text === "hole")
+          break;
       }
-      return visitEffect(node2);
+      return f.createVoidZero();
     };
-    const visitEffect = (node2) => {
+    let cursor = f.createUniqueName("__wfVisit");
+    let trackBranches = traced.has(root);
+    const call = (obj, method, ...args) => f.createCallExpression(f.createPropertyAccessExpression(obj, method), void 0, args);
+    const declare = (name, init, flags = import_typescript4.default.NodeFlags.Const) => f.createVariableStatement(void 0, f.createVariableDeclarationList([
+      f.createVariableDeclaration(name, void 0, void 0, init)
+    ], flags));
+    const prepend = (statement, first) => import_typescript4.default.isBlock(statement) ? f.updateBlock(statement, [first, ...statement.statements]) : f.createBlock([first, statement], true);
+    const withFrame = (statements, parent) => {
+      const body = [...statements];
+      let start = 0;
+      for (const s of body) {
+        if (!import_typescript4.default.isExpressionStatement(s) || !import_typescript4.default.isStringLiteral(s.expression))
+          break;
+        start++;
+      }
+      body.splice(start, 0, declare(cursor, call(check, "frame", ...parent ? [parent] : [])));
+      return body;
+    };
+    const scoped = (owner, body) => {
+      const parent = cursor, prior = trackBranches;
+      trackBranches = traced.has(owner);
+      if (trackBranches || captures.has(owner))
+        cursor = f.createUniqueName("__wfVisit");
+      const result3 = body(parent);
+      cursor = parent;
+      trackBranches = prior;
+      return result3;
+    };
+    const iteration = (loop, labels) => {
+      const state = traced.has(loop) ? f.createUniqueName("__wfLoop") : void 0;
+      if (state)
+        loops.set(loop, state);
+      let statement = import_typescript4.default.visitEachChild(loop, (child) => {
+        if (child !== loop.statement)
+          return visit(child);
+        return scoped(loop, () => {
+          const guard = f.createCallExpression(check, void 0, state ? [state] : []);
+          return prepend(visit(child), state ? declare(cursor, guard) : f.createExpressionStatement(guard));
+        });
+      }, context);
+      for (const label of labels.reverse())
+        statement = f.updateLabeledStatement(label, label.label, statement);
+      if (!state)
+        return statement;
+      const end = (reason) => f.createExpressionStatement(call(state, "end", f.createStringLiteral(reason)));
+      const error2 = f.createUniqueName("__wfError");
+      return f.createBlock([
+        declare(state, call(cursor, "loop", f.createNumericLiteral(loop.getStart(sf)))),
+        f.createTryStatement(f.createBlock([statement, end("condition")], true), f.createCatchClause(error2, f.createBlock([end("error"), f.createThrowStatement(error2)], true)), f.createBlock([end("return")], true))
+      ], true);
+    };
+    const visit = (node2) => {
+      if (import_typescript4.default.isIterationStatement(node2, false))
+        return iteration(node2, []);
+      if (import_typescript4.default.isLabeledStatement(node2)) {
+        const labels = [node2];
+        let body = node2.statement;
+        while (import_typescript4.default.isLabeledStatement(body)) {
+          labels.push(body);
+          body = body.statement;
+        }
+        if (import_typescript4.default.isIterationStatement(body, false))
+          return iteration(body, labels);
+      }
+      if (import_typescript4.default.isReturnStatement(node2)) {
+        const result3 = import_typescript4.default.visitEachChild(node2, visit, context);
+        let value = result3.expression;
+        for (let p = node2.parent; p && !import_typescript4.default.isFunctionLike(p); p = p.parent) {
+          if (!import_typescript4.default.isIterationStatement(p, false))
+            continue;
+          const state = loops.get(p);
+          if (state)
+            value = call(state, "control", f.createVoidZero(), value ?? f.createVoidZero());
+        }
+        return f.updateReturnStatement(result3, value);
+      }
+      if (import_typescript4.default.isBreakStatement(node2) || import_typescript4.default.isContinueStatement(node2)) {
+        const jumps = [];
+        for (let p = node2.parent; p && !import_typescript4.default.isFunctionLike(p); p = p.parent) {
+          if (node2.label && import_typescript4.default.isLabeledStatement(p) && p.label.text === node2.label.text)
+            break;
+          if (!node2.label && import_typescript4.default.isBreakStatement(node2) && import_typescript4.default.isSwitchStatement(p))
+            break;
+          if (!import_typescript4.default.isIterationStatement(p, false))
+            continue;
+          const state = loops.get(p);
+          if (state)
+            jumps.push(f.createExpressionStatement(call(state, "control", f.createStringLiteral(import_typescript4.default.isBreakStatement(node2) ? "break" : "continue"))));
+          if (!node2.label)
+            break;
+        }
+        return jumps.length ? f.createBlock([...jumps, node2], true) : node2;
+      }
+      if (import_typescript4.default.isArrowFunction(node2) && import_typescript4.default.isCallExpression(node2.parent) && node2.parent.arguments[2] === node2 && import_typescript4.default.isIdentifier(node2.parent.expression) && node2.parent.expression.text === "hole" && !node2.parameters.length) {
+        return scoped(node2.parent, () => f.updateArrowFunction(node2, node2.modifiers, node2.typeParameters, [f.createParameterDeclaration(void 0, void 0, cursor)], node2.type, node2.equalsGreaterThanToken, visit(node2.body)));
+      }
+      if (import_typescript4.default.isFunctionLike(node2) && "body" in node2 && node2.body) {
+        return import_typescript4.default.visitEachChild(node2, (child) => {
+          if (child !== node2.body)
+            return visit(child);
+          return scoped(node2, (parent) => {
+            const body = visit(child);
+            if (cursor === parent)
+              return body;
+            const block = import_typescript4.default.isBlock(body) ? body : f.createBlock([f.createReturnStatement(body)], true);
+            return f.updateBlock(block, withFrame(block.statements, parent));
+          });
+        }, context);
+      }
+      if (trackBranches && import_typescript4.default.isIfStatement(node2)) {
+        const id2 = "if-" + node2.getStart(sf);
+        arms.set(node2.thenStatement, f.createStringLiteral(id2 + "-then"));
+        if (node2.elseStatement)
+          arms.set(node2.elseStatement, f.createStringLiteral(id2 + "-else"));
+        const updated = import_typescript4.default.visitEachChild(node2, visit, context);
+        const condition = call(cursor, "choose", f.createStringLiteral(id2), updated.expression);
+        return f.updateIfStatement(updated, condition, updated.thenStatement, updated.elseStatement);
+      }
+      if (trackBranches && import_typescript4.default.isSwitchStatement(node2)) {
+        const matched = f.createUniqueName("__wfMatched");
+        arms.set(node2.caseBlock, matched);
+        const updated = import_typescript4.default.visitEachChild(node2, visit, context);
+        const clauses = updated.caseBlock.clauses.map((clause, index) => {
+          const arm = import_typescript4.default.isCaseClause(clause) ? "case-" + (index + 1) : "default";
+          const branch = call(cursor, "branch", f.createStringLiteral("switch-" + node2.getStart(sf) + "-" + arm));
+          const statements = [f.createExpressionStatement(f.createBinaryExpression(matched, import_typescript4.default.SyntaxKind.BarBarEqualsToken, branch)), ...clause.statements];
+          return import_typescript4.default.isCaseClause(clause) ? f.updateCaseClause(clause, clause.expression, statements) : f.updateDefaultClause(clause, statements);
+        });
+        return f.createBlock([
+          declare(matched, f.createFalse(), import_typescript4.default.NodeFlags.Let),
+          f.updateSwitchStatement(updated, updated.expression, f.updateCaseBlock(updated.caseBlock, clauses))
+        ], true);
+      }
       if (import_typescript4.default.isCallExpression(node2)) {
-        if (import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "phase" && node2.arguments.length === 1 && sites.has(node2.getStart(sf))) {
-          const loop = import_typescript4.default.findAncestor(node2, (ancestor) => import_typescript4.default.isIterationStatement(ancestor, false));
-          if (loop && import_typescript4.default.isIterationStatement(loop, false) && node2.pos >= loop.statement.pos) {
-            const pass = passes.get(loop) ?? import_typescript4.default.factory.createUniqueName("__wfPass");
-            passes.set(loop, pass);
-            return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [
-              ...node2.arguments,
-              import_typescript4.default.factory.createNumericLiteral(loop.getStart(sf)),
-              pass
-            ]);
-          }
+        const callback = node2.arguments[0];
+        if (traced.has(root) && import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "future" && callback && (import_typescript4.default.isArrowFunction(callback) || import_typescript4.default.isFunctionExpression(callback))) {
+          const capture = scoped(callback, () => f.createArrowFunction(void 0, void 0, [f.createParameterDeclaration(void 0, void 0, cursor)], void 0, void 0, import_typescript4.default.visitEachChild(callback, visit, context)));
+          return f.updateCallExpression(node2, node2.expression, void 0, [
+            f.createCallExpression(capture, void 0, [call(check, "frame", cursor)])
+          ]);
+        }
+        if (import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "phase" && node2.arguments.length === 1) {
+          return f.updateCallExpression(node2, node2.expression, void 0, [
+            ...node2.arguments,
+            cursor,
+            branchOf(node2),
+            f.createNumericLiteral(node2.getStart(sf))
+          ]);
         }
         const bindings = holeBindings[node2.getStart(sf)];
-        if (bindings) {
+        if (bindings || import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "hole") {
           const args2 = node2.arguments.map((arg) => import_typescript4.default.visitNode(arg, visit));
-          return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [
+          if (args2.length < 3)
+            args2.push(f.createVoidZero());
+          return f.updateCallExpression(node2, node2.expression, void 0, [
             ...args2,
-            import_typescript4.default.factory.createVoidZero(),
-            holeScope(bindings)
+            bindings ? holeScope(bindings) : f.createVoidZero(),
+            cursor,
+            branchOf(node2)
           ]);
         }
         const isAsk = import_typescript4.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && node2.arguments.length === 1 && (!(node2.flags & import_typescript4.default.NodeFlags.OptionalChain) || !!node2.questionDotToken || !!node2.expression.questionDotToken);
@@ -229330,6 +229500,7 @@ function buildExecSource(source, holeBindings = {}) {
         const site = sites.get(node2.getStart(sf));
         const args = node2.arguments.map((a) => import_typescript4.default.visitNode(a, visit));
         const phase = import_typescript4.default.factory.createStringLiteral(site?.phase ?? "");
+        const visitId = site?.phase && (site.marker !== void 0 || site.nameLookup) ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
         if (isAsk && import_typescript4.default.isPropertyAccessExpression(node2.expression)) {
           const t = node2.typeArguments?.[0];
           const typeName = t?.getText(sf);
@@ -229338,7 +229509,8 @@ function buildExecSource(source, holeBindings = {}) {
             typeName ? import_typescript4.default.factory.createStringLiteral(typeName) : import_typescript4.default.factory.createVoidZero(),
             phase,
             node2.expression.questionDotToken ? import_typescript4.default.factory.createTrue() : import_typescript4.default.factory.createFalse(),
-            node2.questionDotToken ? import_typescript4.default.factory.createTrue() : import_typescript4.default.factory.createFalse()
+            node2.questionDotToken ? import_typescript4.default.factory.createTrue() : import_typescript4.default.factory.createFalse(),
+            visitId
           ]);
           return node2.questionDotToken || node2.expression.questionDotToken ? import_typescript4.default.factory.createCallChain(prepare, import_typescript4.default.factory.createToken(import_typescript4.default.SyntaxKind.QuestionDotToken), void 0, args) : import_typescript4.default.factory.createCallExpression(prepare, void 0, args);
         }
@@ -229346,17 +229518,18 @@ function buildExecSource(source, holeBindings = {}) {
           while (args.length < 3)
             args.push(import_typescript4.default.factory.createVoidZero());
           const worldSite = import_typescript4.default.factory.createStringLiteral(worldSites.get(node2.getStart(sf)));
-          return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, phase, worldSite]);
+          return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, phase, worldSite, visitId]);
         }
         if (isReport) {
           while (args.length < 2)
             args.push(import_typescript4.default.factory.createVoidZero());
-          return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, import_typescript4.default.factory.createStringLiteral(site?.id ?? ""), phase]);
+          return import_typescript4.default.factory.updateCallExpression(node2, node2.expression, void 0, [...args, import_typescript4.default.factory.createStringLiteral(site?.id ?? ""), phase, visitId]);
         }
       }
       return import_typescript4.default.visitEachChild(node2, visit, context);
     };
-    return import_typescript4.default.visitEachChild(root, visit, context);
+    const result2 = import_typescript4.default.visitEachChild(root, visit, context);
+    return trackBranches ? f.updateSourceFile(result2, withFrame(result2.statements)) : result2;
   };
   const result = import_typescript4.default.transform(sf, [transformer]);
   try {
@@ -229407,7 +229580,7 @@ function buildLiveHoleBody(before, after, name, holeBindings) {
   find(js);
   if (!fill || needsLexicalContext(fill))
     return void 0;
-  return `"use strict"; return (${preserveLexicalReceivers(fill, js)})();`;
+  return `"use strict"; return (${preserveLexicalReceivers(fill, js)})(arguments[0]);`;
 }
 function preserveLexicalReceivers(fill, source) {
   const offset = fill.getStart(source);
@@ -229966,11 +230139,17 @@ var init_activity = __esm({
       savedResult(input, value) {
         const existing = this.agents.get(input.id);
         if (existing) {
-          if (!this.ownedAsks.has(input.id) && (existing.state !== "completed" || existing.pid !== void 0)) {
+          if (this.ownedAsks.has(input.id))
+            return;
+          const relink = existing.visitId !== input.visitId;
+          if (relink)
+            Object.assign(existing, { visitId: input.visitId, phase: input.phase, history: "replayed" });
+          if (existing.state !== "completed" || existing.pid !== void 0) {
             Object.assign(existing, { state: "completed", pid: void 0, endedAt: void 0, history: "replayed" });
             this.writeOutput(existing, { kind: "result", text: display(value), historical: true, event: "replay" });
-            this.flush();
-          }
+          } else if (!relink)
+            return;
+          this.flush();
           return;
         }
         const item = { ...input, state: "completed", attempt: 0, history: "saved_result" };
@@ -229981,7 +230160,7 @@ var init_activity = __esm({
           this.ownedAsks.delete(oldest);
           this.agentsDiscarded++;
         }
-        this.retain({ id: ++this.cursor, askId: item.id, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
+        this.retain({ id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
       }
       snapshot(owned) {
         return {
@@ -230015,6 +230194,7 @@ var init_activity = __esm({
         const record6 = {
           id: ++this.cursor,
           askId: item.id,
+          visitId: item.visitId,
           agent: item.agent,
           seq: item.seq,
           attempt: item.attempt,
@@ -234704,41 +234884,81 @@ var init_engine = __esm({
   };
   const pass = (v) => v; // realm values cross to the host by property reads, which are safe
 
-  const passes = new Map();
-  Object.defineProperty(globalThis, "__wfCheckLoop", { value: (loop) => {
+  // Each function activation and loop pass owns its cursor. A later sibling
+  // cannot change the visit captured at dispatch, even across an await.
+  const frame = (parent, path = parent?.path ?? [], previous) => ({
+    path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
+    mark(name, branchId, marker) {
+      this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+      this.visits.set(name, this.id);
+      if (marker !== undefined) this.visits.set(marker, this.id);
+    },
+    branch(id) {
+      if (this.id) wf.trace?.(this.id, id);
+      return id;
+    },
+    choose(id, value) {
+      this.branch(id + (value ? "-then" : "-else"));
+      return value;
+    },
+    loop(loop) {
+      let iteration = 0, current, control, lastVisit;
+      return {
+        next() {
+          if (current?.id) {
+            lastVisit = current.id;
+            if (control) wf.trace?.(lastVisit, undefined, control);
+          }
+          control = undefined;
+          current = frame(this.parent, [...path, { loop, iteration: ++iteration }], current?.previous);
+          return current;
+        },
+        parent: this,
+        control(reason, value) { control = reason; return value; },
+        end(reason) {
+          if (current) {
+            const visit = current.id ?? lastVisit;
+            if (visit) wf.trace?.(visit, undefined, reason === "error" ? reason : control ?? reason);
+            if (current.previous) this.parent.previous = current.previous;
+            current = undefined;
+          }
+        }
+      };
+    }
+  });
+  const checkLoop = (loop) => {
     const problem = wf.checkLoop();
     if (problem !== undefined) throw new Error(problem);
-    if (loop !== undefined) {
-      const pass = (passes.get(loop) || 0) + 1;
-      passes.set(loop, pass);
-      return pass;
-    }
-  }});
+    return loop?.next();
+  };
+  checkLoop.frame = frame;
+  Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, loop, iteration) => wf.phase(name, loop, iteration);
+  globalThis.phase = (name, cursor = frame(), branchId, marker) => cursor.mark(name, branchId, marker);
   globalThis.log = (...values) => wf.log(...values);
-  globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
+  globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    const api = { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    const api = { ask: (prompt, typeName, phase, visitId) => wrap(handle.ask(prompt, typeName, phase, visitId)) };
     agentMethods.set(api, api.ask);
     return api;
   };
-  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false) => {
+  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false, visitId) => {
     if (optionalReceiver && receiver == null) return undefined;
     const method = receiver.ask;
     if (optionalMethod && method == null) return undefined;
-    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase] : [prompt]);
+    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase, visitId] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body, bindings) => {
+  globalThis.hole = (name, prompt, body, bindings, parent, branchId) => {
+    const cursor = frame(parent);
     if (body !== undefined) {
-      wf.phase?.(name);
-      return P.resolve().then(body);
+      cursor.mark(name, branchId);
+      return P.resolve(cursor).then(body);
     }
     return wrap(wf.hole(name, prompt, bindings), (resume) => {
-      wf.phase?.(name);
-      return resume();
+      cursor.mark(name, branchId);
+      return resume(cursor);
     });
   };
   globalThis.future = (body) => P.resolve().then(body);
@@ -234767,7 +234987,7 @@ var init_engine = __esm({
   globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
   globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
   const deferWorld = (action) => wrap(P.resolve().then(action));
-  globalThis.world = { run: (cmd, args, o, phase, site) => deferWorld(() => wf.worldRun(cmd, pass(args), pass(o), phase, site)) };
+  globalThis.world = { run: (cmd, args, o, phase, site, visitId) => deferWorld(() => wf.worldRun(cmd, pass(args), pass(o), phase, site, visitId)) };
   globalThis.files = {
     glob: (pattern) => deferWorld(() => wf.filesGlob(pattern)),
     read: (file, o) => deferWorld(() => wf.filesRead(file, pass(o))),
@@ -235329,14 +235549,29 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       buildBridge() {
         const generation = this.execGeneration;
         const bridge2 = {
-          phase: (name, loop, iteration) => {
-            const pass = Number.isSafeInteger(loop) && Number.isSafeInteger(iteration) ? { loop, iteration } : {};
-            this.journal.append({ k: "phase", name, seq: this.phaseSeq++, ...pass });
+          phase: (name, path24, parentVisitId, previousVisitId, branchId) => {
+            const visitId = "phase-" + this.journal.all().length;
+            const loopPath = Array.from(path24, ({ loop, iteration }) => ({ loop, iteration }));
+            this.journal.append({
+              k: "phase",
+              name,
+              seq: this.phaseSeq++,
+              visitId,
+              loopPath,
+              ...loopPath.at(-1),
+              ...parentVisitId && { parentVisitId },
+              ...previousVisitId && { previousVisitId },
+              ...branchId && { branchId }
+            });
             if (this.phaseNames.size < 200)
               this.phaseNames.add(name);
             this.currentPhase = name;
             this.live(`phase: ${name}`);
             this.notify();
+            return visitId;
+          },
+          trace: (visitId, branchId, exitReason) => {
+            this.journal.append({ k: "trace", visitId, branchId, exitReason });
           },
           log: (...values) => {
             const line = values.map((v) => typeof v === "string" ? v : stringify(v)).join(" ");
@@ -235346,7 +235581,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
               this.logTail.splice(0, this.logTail.length - 400);
             this.live(line);
           },
-          report: (item, tag, site) => this.recordReport(item, tag, site),
+          report: (item, tag, site, _phase, visitId) => this.recordReport(item, tag, site, visitId),
           agent: (name, opts) => this.makeAgent(name, opts),
           hole: (name, prompt, bindings) => this.makeHole(name, prompt, bindings),
           channel: (name) => this.makeChannel(name),
@@ -235355,7 +235590,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           artifactChart: (id2, spec, o) => this.artifactChart(id2, spec, o),
           runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
           argsValue: () => this.meta.args,
-          worldRun: (cmd, args, o, phase, site) => this.worldRun(cmd, args ?? [], o, phase, site),
+          worldRun: (cmd, args, o, phase, site, visitId) => this.worldRun(cmd, args ?? [], o, phase, site, visitId),
           filesGlob: (pattern) => this.cachedRead(`f|glob|${pattern}`, `files.glob ${pattern}`, () => globFiles(this.meta.workspace, pattern), (result) => ({ k: "glob", key: `f|glob|${pattern}`, pattern, result })),
           filesRead: (file, o) => this.cachedRead(`f|read|${file}|${o?.maxBytes ?? "d"}`, `files.read ${file}`, () => readFileCapped(this.meta.workspace, file, o?.maxBytes), (result) => ({ k: "read", key: `f|read|${file}|${o?.maxBytes ?? "d"}`, file, result })),
           filesGrep: (pattern, glob, o) => this.cachedRead(`f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, `files.grep ${pattern}`, () => grepFiles(this.meta.workspace, pattern, glob, o?.maxResults), (result) => ({ k: "grep", key: `f|grep|${pattern}|${glob}|${o?.maxResults ?? "d"}`, pattern, glob, result })),
@@ -235396,7 +235631,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         const askModel = () => modelId ?? this.meta.model ?? "";
         const generation = this.execGeneration;
         return {
-          ask: (prompt, typeName, phaseName) => {
+          ask: (prompt, typeName, phaseName, visitId) => {
             if (generation !== this.execGeneration)
               return Promise.resolve(void 0);
             const phase = phaseName ?? this.currentPhase;
@@ -235429,7 +235664,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
             this.attributeToPhase("asks", phase);
             const queue = () => {
-              this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || void 0 });
+              this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, visitId, model: askModel() || void 0 });
               this.notify();
             };
             if (!mightReplay)
@@ -235447,7 +235682,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     this.replayedAsks++;
                     reuseLegacyPrefix = reuseLegacyPrefix && cached2.key === legacyKey;
                     history.push({ prompt: cached2.prompt, result: cached2.result, clarification: cached2.escalated?.answer });
-                    this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached2.model, tokens: cached2.tokens, cachedTokens: cached2.cachedTokens }, cached2.result);
+                    this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, visitId, model: cached2.model, tokens: cached2.tokens, cachedTokens: cached2.cachedTokens }, cached2.result);
                     resolve12(await this.replayValue(cached2, () => cached2.result));
                     this.notify();
                     return;
@@ -235465,7 +235700,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                       throw new Error("Run stopped before queued ask started.");
                     }
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key);
+                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId);
                   });
                   let escalated;
                   let result;
@@ -235530,6 +235765,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                     key,
                     ...write,
                     phase,
+                    visitId,
                     agent: agentName,
                     seq: askSeq,
                     prompt,
@@ -235558,7 +235794,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         };
       }
-      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key) {
+      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId) {
         const generation = this.execGeneration;
         const launch = () => this.sharedAskPool.run(async () => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
@@ -235585,7 +235821,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               }
             }
             const attemptId = this.activity.beginAttempt(activityId, runtime.version) || this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
-            const write = sandbox === "read-only" ? void 0 : { askId: activityId, attempt: attemptId, executionId: this.executionId };
+            const write = sandbox === "read-only" ? void 0 : { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
             if (write)
               this.journal.append({ k: "ask_started", key, ...write });
             let launched = false;
@@ -235602,7 +235838,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 if (!current())
                   return;
                 if (event.kind === "usage") {
-                  this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                  this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, visitId, tokens: event.tokens, cachedTokens: event.cachedTokens });
                 }
                 this.activity.observe(activityId, attemptId, event);
                 if (event.kind === "warning")
@@ -235856,7 +236092,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         this.channels.add(channel);
         return channel;
       }
-      worldRun(cmd, args, o, phaseName, site) {
+      worldRun(cmd, args, o, phaseName, site, visitId) {
         if (this.meta.worldCommands === "deny" || !this.compile?.commands.includes(cmd)) {
           return Promise.reject(new Error("External command execution is denied for this command."));
         }
@@ -235905,7 +236141,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           let commandCwd;
           try {
             commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
-            this.journal.append({ k: "run_started", key, inputHash, cmd, args });
+            this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
           } catch (error2) {
             reject(error2);
             return;
@@ -235918,7 +236154,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               resolve12(result);
               return;
             }
-            this.journal.append({ k: "run", key, inputHash, phase, cmd, args, result });
+            this.journal.append({ k: "run", key, inputHash, phase, visitId, cmd, args, result });
             this.noteWorldState(inputHash, result.exitCode);
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
             resolve12(result);
@@ -235928,6 +236164,8 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 k: "run",
                 key,
                 inputHash,
+                phase,
+                visitId,
                 cmd,
                 args,
                 result: { exitCode: -1, stdout: "", stderr: "", __error: { code: err.code, message: err.message } }
@@ -236075,7 +236313,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         });
       }
-      recordReport(item, tag, site = "") {
+      recordReport(item, tag, site = "", visitId) {
         const occurrence = this.reportCounts.get(site) ?? 0;
         this.reportCounts.set(site, occurrence + 1);
         const id2 = site ? `${site}:${occurrence}` : newId("report");
@@ -236083,7 +236321,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           return;
         const encoded = JSON.stringify(item);
         const value = encoded === void 0 ? void 0 : JSON.parse(encoded);
-        this.journal.append({ k: "report", id: id2, item: value, tag });
+        this.journal.append({ k: "report", id: id2, visitId, item: value, tag });
         this.reportIds.add(id2);
         this.reports.push({ item: value, tag });
         if (this.reports.length > 2e3)
@@ -236213,7 +236451,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             this.attributeToPhase(e.k === "ask" ? "asks" : "worldRuns", e.phase);
           }
           if (e.k === "ask" && legacyActivity)
-            this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
+            this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, visitId: e.visitId, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
         }
         if (pendingFill) {
           try {
@@ -236266,6 +236504,16 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         const execution = executionState(this.dir, this.meta.status, this.isLive(), this.readOnly);
         const writeWarning = execution === "local" || execution === "other_session" ? void 0 : this.writeWarning();
         const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
+        const traces = /* @__PURE__ */ new Map();
+        for (const e of entries)
+          if (e.k === "trace") {
+            const trace = traces.get(e.visitId) ?? {};
+            if (e.branchId)
+              trace.branchId = e.branchId;
+            if (e.exitReason)
+              trace.exitReason = e.exitReason;
+            traces.set(e.visitId, trace);
+          }
         const askEntries = entries.filter((e) => e.k === "ask");
         const { tokens, cachedTokens } = this.observedUsage();
         const monitor = this.activity.snapshot(this.executing && !this.settled);
@@ -236308,13 +236556,12 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           phaseGraph: this.graphSnapshot(),
           phases: [...this.phaseNames],
           phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 } })),
-          phaseInstances: entries.flatMap((entry, index) => entry.k === "phase" ? [{
-            id: "phase-" + index,
-            name: entry.name,
-            seq: entry.seq,
-            ...entry.loop !== void 0 ? { loop: entry.loop, iteration: entry.iteration } : {},
-            historical: latestStart < 0 || index < latestStart
-          }] : []),
+          phaseInstances: entries.flatMap((entry, index) => {
+            if (entry.k !== "phase")
+              return [];
+            const { k, ...visit } = entry;
+            return [{ id: "phase-" + index, ...visit, ...traces.get(visit.visitId ?? ""), historical: latestStart < 0 || index < latestStart }];
+          }),
           agents: [...agents.values()],
           monitor,
           estimatedUSD: this.meta.estimatedUSD,
