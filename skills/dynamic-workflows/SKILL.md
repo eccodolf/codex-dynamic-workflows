@@ -37,6 +37,9 @@ Legacy history is read-only: view it, but do not try to resume, amend or relocat
 For a generated plan pass `workspace`, `task` and any independent scopes as
 `items`. Let the planner choose between mapreduce, pipeline, adversarial,
 consensus, treesearch and hybrid, or specify the requested `strategy`.
+An explicit strategy always wins. Automatic selection prioritizes voting
+and comparison over edits across multiple scopes. Show the reason from
+`summary.plan.reason` when available.
 Keep the default read-only mode for analysis. Use workspace-write only for
 requested edits. Show the stages, script, permissions, token estimate, time
 and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
