@@ -150,6 +150,50 @@ test("the desktop diagram carries recorded pass numbers and excludes raw branch 
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHOICE/);
 });
 
+test("Desktop switches between its compact list and the selected pass's live timeline", () => {
+  const { document } = parseHTML(MCP_APP_CONTENT.text);
+  let listen;
+  const parent = { postMessage() {} };
+  const window = { parent, addEventListener(_, handler) { listen = handler; } };
+  vm.runInNewContext(document.querySelector("script").textContent, { document, window, clearTimeout });
+  const post = data => listen({ source:parent, origin:"https://host.example", data:{ jsonrpc:"2.0", ...data } });
+  post({ id:1, result:{ protocolVersion:"2026-01-26" } });
+  const summary = {
+    run_id:"wf-one", name:"One", status:"completed", runs:[{ run_id:"wf-one", name:"One", estimatedUSD:0.2345 }],
+    diagram:{ nodes:[{ id:"0", label:"Check", state:"settled" }], edges:[],
+      visits:[1, 2].map(i => ({ name:"0", loop:1, iteration:i, visitId:"v" + i })) },
+    timeline:[{ phaseId:"0", label:"Check", dependencies:[], agents:[1, 2].map(i =>
+      ({ askId:"ask" + i, visitId:"v" + i, state:"completed", name:"worker <img> " + i, attempt:1 })) }],
+    attempts:[1, 2].map(i => ({ phase:"0", askId:"ask" + i, executionId:"exec", attempt:1,
+      visitId:"v" + i, state:"completed", queuedMs:i * 100, startMs:i * 100 + 10, endMs:i * 100 + 60 })),
+    usageBreakdown:{ tokens:30, cachedTokens:5, byPhase:[{ phase:"0", tokens:30 }], byVisit:[], byModel:[] },
+  };
+  const show = () => post({ method:"ui/notifications/tool-result", params:{ structuredContent:summary } });
+  const mode = displayMode => post({ method:"ui/notifications/host-context-changed", params:{ displayMode } });
+  show();
+  const chart = document.getElementById("gantt"), compact = document.getElementById("timeline");
+  assert.ok(chart, "attempt timeline");
+  assert.ok(chart.hidden && !compact.hidden);
+  document.querySelector("#passes button:nth-child(2)").click();
+  mode("fullscreen");
+  assert.ok(!chart.hidden && compact.hidden);
+  assert.match(chart.textContent, /worker <img> 1/);
+  assert.doesNotMatch(chart.textContent, /worker <img> 2/);
+  assert.equal(chart.querySelector("img"), null);
+  assert.equal(chart.dataset.spanMs, "60");
+  assert.match(document.getElementById("usage-breakdown").textContent, /0[.,]2345.*30.*5.*Check/s);
+  chart.querySelector("button[data-ask]").click();
+  assert.ok(document.querySelector('[data-phase="0"].selected'));
+  summary.attempts[0].endMs += 15;
+  summary.usageBreakdown.tokens = 37;
+  show();
+  assert.equal(chart.dataset.spanMs, "75");
+  assert.match(document.getElementById("usage-breakdown").textContent, /37/);
+  mode("inline");
+  assert.ok(chart.hidden && !compact.hidden);
+  assert.equal(compact.querySelector('[aria-pressed=true]').dataset.ask, "ask1");
+});
+
 test("Desktop links opaque calls to nested passes and keeps the project table independent", () => {
   const { document } = parseHTML(MCP_APP_CONTENT.text);
   let listen;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { GRAPH, RUN_TABLE, THEME_BUTTON, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
+import { GRAPH, RUN_TABLE, THEME_BUTTON, TIMELINE, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
 import { shortHash, truncate } from "./util.js";
 export const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
@@ -127,7 +127,7 @@ const bridge = `(() => {
     unknown: "Не подтверждено",
   };
   const phaseStates = {pending:"Ожидает", active:"В работе", settled:"Завершён", waiting:"Нужен ответ", stopped:"Остановлен"};
-  const agentStates = {queued:"В очереди", starting:"Запускается", running:"В работе", waiting_question:"Ждёт ответа", retrying:"Повторяет", completed:"Готово", errored:"Ошибка", stopped:"Остановлен", unknown:"Не подтверждено"};
+  const { agentStates } = ui;
   const element = (id) => document.getElementById(id);
   const set = (id, value) => { element(id).textContent = String(value); };
   const item = (tag, content, className) => {
@@ -149,11 +149,12 @@ const bridge = `(() => {
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let tableKey, diagramKey;
+  let tableKey, diagramKey, drawProgress;
   function drawGraph(summary) {
     const diagram = summary.diagram || { nodes:[], edges:[] };
     element("diagram").hidden = !diagram.nodes.length;
-    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated]);
+    const estimate = summary.runs.find(run => run.run_id === selected)?.estimatedUSD;
+    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated, summary.attempts, summary.usageBreakdown, estimate]);
     if (diagramKey === key) return;
     diagramKey = key;
     function detail() {
@@ -163,14 +164,24 @@ const bridge = `(() => {
       set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
         : "Выберите фазу для просмотра запросов.");
     }
+    const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
+    drawProgress = () => {
+      const inline = displayMode !== "fullscreen" || (!summary.attempts?.length && calls.some(call => !call.askId));
+      ui.progress({ ...diagram, calls, attempts:summary.attempts, estimatedUSD:estimate, usageBreakdown:summary.usageBreakdown,
+        truncated:summary.timelineTruncated, inline });
+      element("progress").hidden = !summary.timeline?.length && element("gantt").hidden && element("usage-breakdown").hidden;
+      element("timeline").hidden = !element("gantt").hidden;
+      element("timeline-limit").hidden = !summary.timelineTruncated || element("timeline").hidden;
+      if (!element("timeline").hidden) drawTimeline(summary);
+    };
     ui.graph(diagram, {
       runId: selected, truncated:summary.timelineTruncated, detail,
-      calls:(summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId }))),
+      calls,
       agentCount: count => "Агенты " + count,
-      select: () => { detail(); drawTimeline(summary); },
+      select: () => { detail(); drawProgress(); },
     });
     detail();
-    drawTimeline(summary);
+    drawProgress();
   }
   let displayMode = "inline";
   let availableModes = [];
@@ -185,6 +196,7 @@ const bridge = `(() => {
     }
     if (Array.isArray(context?.availableDisplayModes)) availableModes = context.availableDisplayModes;
     document.body.dataset.displayMode = displayMode;
+    drawProgress?.();
     modeButton.textContent = displayMode === "fullscreen" ? "Свернуть" : "Развернуть";
     modeButton.hidden = !availableModes.includes(otherMode());
   }
@@ -217,8 +229,6 @@ const bridge = `(() => {
   const statusLabel = (status) => Object.hasOwn(statuses, status) ? statuses[status] : "Статус неизвестен";
   function drawTimeline(summary) {
     const stages = summary.timeline || [];
-    element("progress").hidden = !stages.length;
-    element("timeline-limit").hidden = !summary.timelineTruncated;
     const timeline = element("timeline");
     const focused = timeline.contains(document.activeElement) && document.activeElement.dataset.ask;
     const rows = stages.flatMap(phase => {
@@ -421,7 +431,7 @@ button:hover{background:var(--tint)}
 <div><dt>Вопросы</dt><dd id="questions"></dd></div><div><dt>Продолжения</dt><dd id="continuations"></dd></div>
 <div><dt>Материалы</dt><dd id="artifacts"></dd></div></dl>
 <section id="diagram" hidden><h2>Граф фаз</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
-<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2><ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
+<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
 <p class="meta">Живой монитор и материалы доступны через <code>workflow_view</code>.</p></div></main>
 <script>${bridge}</script></body></html>`,
 };

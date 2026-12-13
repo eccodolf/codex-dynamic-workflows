@@ -198,9 +198,14 @@ export function startPanel(environment, mount) {
     for(const item of displayed?.monitor?.agents||[]) { const row=agentRows.get(item.id);if(row)row.time.textContent=agentTiming(item); }
     drawAgentDetail();
   }
+  function selectedAttempt(monitor) {
+    const { askId, attempt, executionId } = ui.selection;
+    return attempt !== undefined && monitor?.attempts?.find(a => a.askId === askId && a.attempt === attempt && a.executionId === executionId);
+  }
   function drawAgentDetail() {
-    const item=(displayed?.monitor?.agents||[]).find((a)=>a.id===ui.selection.askId);
-    text('output-title',item?item.agent+' · запрос #'+item.seq:'Публичный вывод · '+(ui.matches()?'все агенты':'по фильтру'));
+    const attempt = selectedAttempt(displayed?.monitor);
+    const item=displayed?.monitor?.agents?.find(a => a.id === ui.selection.askId && (!attempt || a.visitId === attempt.visitId));
+    text('output-title',item?item.agent+' · запрос #'+item.seq:attempt?'Запрос из истории':'Публичный вывод · '+(ui.matches()?'все агенты':'по фильтру'));
     $('agent-output-link').hidden = !item;
     $('detail-links').hidden = !item;
     setDetailLink('ask-permalink', item && runLink(run, { ask: item.id }));
@@ -208,6 +213,12 @@ export function startPanel(environment, mount) {
     const phase = item && displayed?.phaseGraph?.nodes?.find((node) => node.id === item.phase);
     setDetailLink('agent-phase-link', phase && runLink(run, { phase: phase.id, ask: item.id }));
     $('all-agents').setAttribute('aria-pressed',String(!ui.selection.askId));
+    if (attempt) {
+      text('agent-detail', [attempt.phase, 'попытка ' + attempt.attempt, agentStates[effectiveState(attempt)], attempt.model,
+        attempt.tokens !== undefined && number(attempt.tokens) + ' токенов',
+        attempt.cachedTokens !== undefined && number(attempt.cachedTokens) + ' из кэша'].filter(Boolean).join(' · '));
+      return;
+    }
     if(!item){text('agent-detail','Сообщения, команды и результаты запросов. Тишина сама по себе не означает ошибку.');return;}
     if(item.history==='saved_result'){text('agent-detail','Сохранённый ответ из журнала. Исторический поток и время запуска недоступны.');return;}
     if(item.history==='replayed'){text('agent-detail','Ответ восстановлен из журнала без нового запуска CLI. Точное время завершения не записано.');return;}
@@ -223,6 +234,11 @@ export function startPanel(environment, mount) {
   }
   function drawAgents(s) {
     const monitor=s.monitor||{},agents=monitor.agents||[],target=$('agents');
+    ui.progress({
+      nodes:s.phaseGraph?.nodes, visits:s.phaseInstances, attempts:monitor.attempts?.map(a => ({...a, state:effectiveState(a)})),
+      calls:agents.map(a => ({askId:a.id, name:a.agent, phaseId:a.phase, visitId:a.visitId, attempt:a.attempt, state:effectiveState(a)})),
+      usageBreakdown:s.usageBreakdown, estimatedUSD:s.estimatedUSD, truncated:monitor.attemptsDiscarded || monitor.agentsDiscarded,
+    });
     const count=(state)=>agents.filter((a)=>effectiveState(a)===state).length;
     text('monitor-summary',number(agents.length)+' запросов · '+number(count('running'))+' выполняется · '+number(count('queued'))+' в очереди'+(count('unknown')?' · '+number(count('unknown'))+' без подтверждения':''));
     const notes=[];
@@ -283,14 +299,18 @@ export function startPanel(environment, mount) {
   }
   function drawOutput() {
     const needle=$('output-search').value.toLocaleLowerCase('ru-RU'),kind=$('output-kind').value;
-    const {attempt} = ui.selection;
-    const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase,a.visitId)).map(a => [a.id,a.visitId]));
-    const scoped = outputRecords.filter(event =>
-      (!included || (included.has(event.askId) && included.get(event.askId) === event.visitId)) &&
-      (attempt === undefined || attempt === event.attempt));
+    const {attempt, visitId, askId, executionId} = ui.selection;
+    // Output records omit executionId. A reused attempt number may identify two different processes.
+    const ambiguous = attempt !== undefined && displayed.monitor.attempts.some(a =>
+      a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
+    const included = attempt === undefined && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase,a.visitId)).map(a => [a.id,a.visitId]));
+    const scoped = ambiguous ? [] : outputRecords.filter(event => attempt === undefined
+      ? !included || (included.has(event.askId) && included.get(event.askId) === event.visitId)
+      : event.askId === askId && event.visitId === visitId && event.attempt === attempt);
     const matching=scoped.filter((event)=>(kind==='all'||outputGroups[kind]?.includes(event.kind))&&(!needle||formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
     const shown=matching.slice(-1000),target=$('output'),scroll=target.scrollTop;
-    const value=shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
+    const value = ambiguous ? 'Нельзя разделить вывод попыток с одним номером из разных исполнений.'
+      : shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
     if(target.textContent!==value){target.textContent=value;target.scrollTop=following?target.scrollHeight:scroll;}
     const counts = needle || kind !== 'all'
       ? 'Найдено ' + number(matching.length) + ' из ' + number(scoped.length) + ' сохранённых событий'
@@ -517,6 +537,7 @@ export function startPanel(environment, mount) {
     $('reports').replaceChildren(...(reports.length?reports:[el('p','Сообщений report() пока нет.','empty')]));
   }
   function usageText(s,field) {
+    if (s.usageBreakdown) return ui.usageValue(s.usageBreakdown, field);
     const agents=s.monitor?.agents||[],known=agents.filter((a)=>typeof a[field]==='number');
     if(!agents.length)return s.status==='completed'?'0':'—';
     if(!known.length)return '—';
@@ -713,7 +734,8 @@ export function startPanel(environment, mount) {
     text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
     text('tokens',usageText(s,'tokens')+(s.budget?' / '+number(s.budget.cap):''));text('cached',usageText(s,'cachedTokens'));
     const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph, initial);}else if(ui.selection.phaseId)detail(graph);
-    if (ui.selection.askId && !(s.monitor?.agents || []).some((agent) => agent.id === ui.selection.askId)) ui.select();
+    if (ui.selection.askId && !(ui.selection.attempt === undefined
+      ? s.monitor?.agents?.some(agent => agent.id === ui.selection.askId) : selectedAttempt(s.monitor))) ui.select();
     else if (ui.selection.visitId || ui.selection.phaseId) drawOutput();
     const charts=JSON.stringify(s.dashboards||[]);if(chartStamp!==charts){chartStamp=charts;$('charts').replaceChildren(...((s.dashboards||[]).length?s.dashboards.map(drawChart):[el('p','Пользовательские метрики не объявлены. Монитор агентов работает без artifact.chart.','empty')]));}
     drawLineage(s);drawExecution(s);drawOverview(s);drawAgents(s);drawResults(s);
