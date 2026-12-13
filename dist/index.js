@@ -240957,7 +240957,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v8.html",
+      uri: "ui://codex-dynamic-workflows/run/v9.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -241255,7 +241255,7 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "8.0.0" },
+      appInfo: { name: "Project workflows", version: "9.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });

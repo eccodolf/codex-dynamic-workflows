@@ -15,7 +15,7 @@ import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
 import { inspectionResult, MCP_APP_CONTENT } from "../dist/mcp-app.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v8.html";
+const uri = "ui://codex-dynamic-workflows/run/v9.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
