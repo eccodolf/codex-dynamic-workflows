@@ -37,6 +37,9 @@ Legacy history is read-only: view it, but do not try to resume, amend or relocat
 For a generated plan pass `workspace`, `task` and any independent scopes as
 `items`. Let the planner choose between mapreduce, pipeline, adversarial,
 consensus, treesearch and hybrid, or specify the requested `strategy`.
+An explicit strategy always wins. Automatic selection prioritizes voting
+and comparison over edits across multiple scopes. Show the reason from
+`summary.plan.reason` when available.
 Keep the default read-only mode for analysis. Use workspace-write only for
 requested edits. Show the stages, script, permissions, token estimate, time
 and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
@@ -283,6 +286,14 @@ Use `workflow_amend` when the script itself needs a correction.
 - If the engine process restarts (Codex was closed), a run left `running` is interrupted:
   `workflow_resume` replays it from the journal. An escalation that was waiting when the
   process died is re-parked under its original id — it does not cost another ask.
+- When `writeOutcome` is `"unknown"`, a writable agent may already have changed files.
+  Check for a surviving worker, inspect the diff and verify external effects with the
+  owner. Resume and amendment are blocked. Use `workflow_stop` if still running.
+  After review, prepare a fresh draft with `workflow_rerun` only if repeating the
+  whole script is safe. Otherwise prepare a revised draft with `workflow_create`.
+  Show the draft and obtain explicit approval before starting.
+- Resolve a writable agent's clarification in the original run before amending.
+  If the run stopped while waiting, resume it to reopen the same question.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).
@@ -298,8 +309,8 @@ Use `workflow_amend` when the script itself needs a correction.
 - Typed replies are validated against the declared interface's fields (missing required
   fields trigger the corrective retry, then a hard error naming them) — so declare
   exactly the fields your control flow branches on, and no more.
-- A stalled subagent turn (30 minutes, no final message) is killed and retried once on
-  its own; you only see it if the retry stalls too.
+- A stalled subagent turn is killed after 30 minutes without progress. Only read-only
+  turns automatically retry a stall or transient connection failure, at most once.
 - The snapshot carries a per-agent cost breakdown (`agents`, with cached-token share)
   and a per-phase timeline (`phasesTimeline`) — quote them when the user asks what a run
   cost or where the time went.

@@ -42,13 +42,14 @@ for (const [marker, category] of [["QUOTA", "quota"], ["AUTH", "authentication"]
     await run.startExecution();
     assert.equal(run.meta.status, "stopped");
     assert.equal(run.snapshot().modelFailure.category, category);
-    assert.match(run.snapshot().modelFailure.action, /\S/);
+    assert.equal(run.snapshot().writeOutcome, "unknown");
+    assert.match(run.snapshot().modelFailure.action, /workflow_rerun/);
     assert.equal(readStubCalls(workspace).filter((entry) => entry.prompt.includes("FIXTURE_" + marker)).length, 1);
   });
 }
 
-test("a confirmed transient disconnect automatically retries only once", async () => {
-  const run = engine.createRun({ name: "transient", script: workflowFixture('return await agent("reader").ask("FIXTURE_TRANSIENT");') });
+test("a read-only turn automatically retries a transient disconnect only once", async () => {
+  const run = engine.createRun({ name: "transient", script: workflowFixture('return await agent("reader", { readOnly: true }).ask("FIXTURE_TRANSIENT");') });
   await run.startExecution();
   assert.equal(run.meta.status, "completed");
   assert.equal(readStubCalls(workspace).filter((entry) => entry.prompt.includes("FIXTURE_TRANSIENT")).length, 2);

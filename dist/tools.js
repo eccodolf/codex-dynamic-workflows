@@ -39,7 +39,7 @@ export const TOOLS = [
                 task: str("The goal and acceptance criteria in the user's own language."),
                 workspace: workspaceField,
                 name: str("Optional short run label."),
-                strategy: { type: "string", enum: strategies, description: "Omit for automatic selection." },
+                strategy: { type: "string", enum: strategies, description: "Override automatic selection. See summary.plan.reason for the rationale." },
                 items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
                 sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
                 model: str("Optional Codex model."),
@@ -125,7 +125,7 @@ export const TOOLS = [
     {
         name: "workflow_status",
         description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. " +
-            "Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
+            "Never waits. Terminal states: completed / errored / stopped / superseded. If writeOutcome is unknown, check the workspace and external effects before a fresh run.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false },
     },
     {
@@ -146,12 +146,12 @@ export const TOOLS = [
     },
     {
         name: "workflow_stop",
-        description: "Stop a running or waiting run. It becomes `stopped` and can be resumed with workflow_resume or revised with workflow_amend.",
+        description: "Stop a running or waiting run. Interrupting a writable ask may prevent resume and amendment.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false },
     },
     {
         name: "workflow_resume",
-        description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
+        description: "Resume a stopped or interrupted run, replaying settled steps without spending tokens. An unknown write outcome blocks resume and amendment. Verify effects before approving a fresh workflow_rerun.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
     },
     {
@@ -884,6 +884,8 @@ function workflowAmend(ctx, args) {
             throw new Error("An unstarted rerun requires an approved draft.");
         if (old.meta.supersededBy)
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+        if (!old.isLive())
+            old.assertCanReplay();
         const before = fs.readFileSync(old.meta.scriptPath, "utf8");
         const script = oneOf(args, "script", "path", (value) => fs.readFileSync(path.resolve(old.meta.workspace, String(value)), "utf8"));
         if (script === before)
