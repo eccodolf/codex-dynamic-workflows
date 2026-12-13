@@ -86,8 +86,13 @@ All agents here run through the selected Codex CLI. Generated plans deny
 `world.run` and default to `read-only`. With explicit `sandbox: "workspace-write"`
 only the author receives write access. Other roles use `agent(name, { readOnly: true })`.
 A fresh verifier checks the candidate against the request and workspace.
-A rejection or empty explanation fails the workflow and leaves a verification report.
-Already applied changes remain in the workspace.
+By default, `max_verification_rounds` is `1` and a rejection ends the run.
+Set it to `2` to let the same author address the feedback once. A new
+read-only verifier checks the revision independently. The draft's upper
+estimate includes both extra turns. Each verdict leaves a `verification`
+report. An empty explanation or a second rejection fails the run, including
+when the feedback repeats. The token cap applies across rounds. Changes
+already made remain in the workspace.
 
 Review `script`, `summary.plan`, `summary.permissions` and `summary.estimate`.
 To edit, resubmit the edited `draftPath` via `workflow_create` with the intended
@@ -356,6 +361,32 @@ Use `examples/review-changes.ts` as the script source and choose the project as
 the workspace. Pass `args.base` to include changes since a Git ref, or omit it
 to inspect working tree changes. The example uses read-only reviewers and runs
 the test gate only when `args.runTests` is true.
+
+## Compare proposals in a tournament
+
+The `treesearch` planner ranks proposals by score. For head-to-head comparisons,
+pass [the tournament example](examples/tournament.ts) to `workflow_create`.
+Replace both paths with absolute paths on your machine.
+
+```json
+{
+  "workspace": "/path/to/project",
+  "path": "/path/to/codex-dynamic-workflows/examples/tournament.ts",
+  "sandbox": "read-only",
+  "world_commands": "deny",
+  "args": {
+    "task": "Reduce build time without losing test coverage",
+    "items": ["Cache dependencies", "Split test suites", "Reuse build outputs"]
+  }
+}
+```
+
+Review the draft. After approval, pass its `run_id` and `confirmation` to
+`workflow_start`. Each item gets a read-only agent. Input order sets the
+seeds, starting at 1. Judges compare adjacent proposals in parallel using the
+same rubric. An unpaired seed advances automatically. Each `bracket` report
+shows the matches, winners, reasons and any bye. A fresh read-only verifier
+must approve the winning proposal before the run succeeds.
 
 ## Manage runs without a model
 

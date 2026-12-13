@@ -51,8 +51,12 @@ When `summary.estimate.historical` is present, show its sample count,
 `p50Ms` and `p50Tokens`. Include `p90Ms` and `p90Tokens` when available.
 Otherwise show the static estimate. Keep USD labelled as a reference amount.
 Use the saved forecast in the monitors to compare with the actual run.
-Pass the approved draft's confirmation to `workflow_start`. Check the final
-verification report and surface any rejected result and remaining changes.
+Keep `max_verification_rounds` at `1` unless the user wants a revision after
+rejection. At `2`, show the two possible extra turns in the draft estimate.
+The same author receives the feedback once and a fresh read-only verifier
+checks the revision. Empty feedback or a second rejection ends the run.
+Pass the approved draft's confirmation to `workflow_start`. Check each
+`verification` report and surface any rejected result and remaining changes.
 
 Only an explicit user request starts a workflow. Use a conditional branch, a loop,
 or parallel work to model an actual dependency in the task. For a sequence of steps
@@ -121,6 +125,14 @@ Rules the compiler enforces:
   partial view.
 
 ## 3. Topology: fresh subagent per item, or one shared?
+
+For a `treesearch` elimination tournament, pass the absolute path to
+[`examples/tournament.ts`](../../examples/tournament.ts) to `workflow_create`
+with `args.task` and at least two alternatives in `args.items`. Keep their
+order stable for replay. Read-only judges compare adjacent proposals in
+parallel under one rubric. Check the `bracket` reports for decisions and
+byes, then the independent `verification` report. The generated `treesearch`
+plan still uses scores.
 
 Every `agent()` call is a new session; sharing means sharing the *variable*:
 

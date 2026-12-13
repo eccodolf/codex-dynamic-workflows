@@ -11,6 +11,8 @@ export function workflowFixture(source) {
  * Deterministic `codex exec` stub for tests. Behavior is driven by markers in the prompt:
  *   ESCALATE  -> reply with the escalation JSON
  *   BADJSON   -> reply with prose once; valid JSON on a corrective "Reply again" turn
+ *   Tournament match -> choose B in round one, then A, unless INVALID_WINNER or EMPTY_REASON
+ *   REJECT_ONCE / REJECT_ALWAYS / REJECT_REVISION / EMPTY_FEEDBACK -> planner verification scenarios
  *   NOREPLY   -> exit without writing the final message
  *   SLOW      -> sleep 700ms first (for stop-mid-ask tests)
  *   WRITE_THEN_WAIT -> append an edit, wait for the test to release the reply
@@ -39,8 +41,15 @@ let reply = "ok: " + task.slice(0, 60);
 if (stdin.includes("Reply with ONLY valid JSON")) {
   if (stdin.includes("NEVERJSON")) reply = "I will never give you JSON, sorry.";
   else if (stdin.includes("BADJSON") && !stdin.includes("Reply again")) reply = "Sure — definitely good, trust me.";
+  else if (task.includes("Tournament match ")) reply = JSON.stringify({
+    winner: stdin.includes("INVALID_WINNER") ? "C" : task.includes("Tournament match 1.") ? "B" : "A",
+    rationale: stdin.includes("EMPTY_REASON") ? " " : "Simpler to implement",
+  });
+  else if (stdin.includes("REJECT_ALWAYS") || (stdin.includes("REJECT_ONCE") && !stdin.includes("Candidate: revised answer"))) reply = JSON.stringify({ approved: false, feedback: "missing tests" });
+  else if (stdin.includes("REJECT_REVISION") && stdin.includes("Candidate: revised answer")) reply = JSON.stringify({ approved: false, feedback: "missing documentation" });
+  else if (stdin.includes("EMPTY_FEEDBACK")) reply = JSON.stringify({ approved: true, feedback: "  " });
   else reply = JSON.stringify({ approved: true, feedback: "looks fine" });
-}
+} else if (stdin.includes("REJECT_ONCE") && stdin.includes("missing tests")) reply = "revised answer";
 if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.stringify({ escalate: true, question: "Threshold 94 or 96?", evidence: "gate capped at 95" });
 if (stdin.includes("SLOW")) await sleep(700);
 if (task.includes("WORKTREE_CHANGE")) {
