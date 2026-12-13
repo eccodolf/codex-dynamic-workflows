@@ -10,6 +10,7 @@ import * as world from "./world.js";
 import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
 import { historicalEstimate, listRunPage, projectKey } from "./history.js";
+import { normalizeWrites } from "./write-queue.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate } from "./planner.js";
@@ -753,6 +754,9 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
         return draftView(ctx, run, script, compiled);
     });
 }
+function draftWrites(workspace, { writes }) {
+    return writes.length ? writes.map(({ agent, paths }) => ({ agent, paths: paths && normalizeWrites(workspace, paths) })) : undefined;
+}
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
     if (!compiled.ok)
         throw new Error(formatDiagnostics(compiled.diagnostics));
@@ -785,6 +789,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
             commands: compiled.commands,
             namedSubagents: compiled.agentNames.length,
             roles: compiled.agentNames,
+            writes: draftWrites(run.meta.workspace, compiled),
             holes: compiled.holes.map((hole) => hole.name),
             models: {
                 default: run.meta.model ?? "(codex default)",
@@ -814,6 +819,7 @@ async function workflowRerun(ctx, args) {
     if (worldCommands === "deny" && compiled.commands.length) {
         throw new Error("External command execution is denied for this workflow.");
     }
+    draftWrites(workspace, compiled);
     const draft = ctx.engine.createRun({
         name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
         args: structuredClone(source.meta.args), rerunOf: source.id, plan: source.meta.plan,
@@ -875,6 +881,12 @@ async function workflowCreate(ctx, args, plan) {
     const worldCommands = worldCommandPolicy(args.world_commands);
     if (worldCommands === "deny" && compiled.commands.length) {
         return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
+    }
+    try {
+        draftWrites(workspace, compiled);
+    }
+    catch (error) {
+        return { text: json({ compiled: false, diagnostics: error.message, draftPath }) };
     }
     const run = engine.createRun({
         plan,
@@ -1023,6 +1035,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
         workspace: run.meta.workspace,
         scriptPath: run.meta.scriptPath,
         phases: compiled.phases,
+        writes: draftWrites(run.meta.workspace, compiled),
         estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
         changes: {
             diff: revisionDiff(before, after),

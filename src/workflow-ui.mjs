@@ -285,6 +285,9 @@ export function mountWorkflowUI(document, window) {
   function matches(phaseId, visitId) {
     return (!selection.phaseId || selection.phaseId === phaseId) && (!scope || scope.has(visitId));
   }
+  function writeWait(node) {
+    return node.writeWaits?.some(id => !scope || scope.has(id)) ? "Путь занят другой записью" : "";
+  }
   function select(value = { phaseId: "" }, focusGraph = false) {
     selection = value;
     chosen = "all";
@@ -519,12 +522,13 @@ export function mountWorkflowUI(document, window) {
         const outside = active && !active.has(n.id);
         const skipped = outside && !options.truncated && !legacy && !round.visits.some(v => v.name === n.id) && (turn || route.some(v => v.exitReason)) &&
           rounds.some(r => r.loop === round.loop && r.visits.some(v => v.name === n.id));
-        const state = outside ? "pending" : repeat ? "settled" : n.state;
+        const conflict = writeWait(n);
+        const state = outside ? "pending" : conflict ? "waiting" : repeat ? "settled" : n.state;
         const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
-        const status = skipped ? "Пропуск" : outside ? (options.truncated ? "Нет данных" : "Вне попытки") : n.id === turn ? "Повтор" :
+        const status = skipped ? "Пропуск" : outside ? (options.truncated ? "Нет данных" : "Вне попытки") : conflict ? "Путь занят" : n.id === turn ? "Повтор" :
           active && state === "settled" ? "Пройдено" : states[state] || states.pending;
         const hint = n.hint, batch = count > 1 ? options.agentCount(count) : "";
-        const title = [n.label, batch, hint].filter(Boolean).join("\n");
+        const title = [n.label, batch, conflict, hint].filter(Boolean).join("\n");
         const group = svg("g", { transform: "translate(" + p.x + "," + p.y + ")", class: "phase-node " + state + tone + (selection.phaseId === n.id ? " selected" : ""),
           tabindex: 0, role: "button", "aria-pressed":selection.phaseId === n.id, "aria-label": title + " · " + status, "data-phase": n.id });
         if (n.id === focused) restore = group;
@@ -696,5 +700,5 @@ export function mountWorkflowUI(document, window) {
     if (truncated) container.append(el("div", "Снимок неполный. Показаны сохранённые попытки.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, forecast, graph, select, matches, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
+  return { row, forecast, graph, select, matches, writeWait, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
 }

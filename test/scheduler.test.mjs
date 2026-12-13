@@ -129,6 +129,9 @@ test("a pause while waiting for the shared slot prevents launch and survives ret
     run.pause();
     assert.equal(run.meta.pauseState, "paused");
     run.setMaxConcurrency(4);
+    await waitFor(() => run.dispatchGate);
+    assert.equal(run.askPool.active, 0);
+    assert.equal(limited.sharedAskPool.queue.length, 0);
     release();
     await blocker;
     await waitFor(() => run.dispatchGate);
@@ -322,4 +325,100 @@ test("the engine shares a configured agent cap across concurrent workflows", asy
   }
   assert.equal(first.meta.status, "completed");
   assert.equal(second.meta.status, "completed");
+});
+
+test("overlapping writers wait across runs before taking slots, without blocking reads or unrelated paths", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 2, adaptiveModelSlots: true });
+  const start = (name, action, workspacePath = workspace) => {
+    const run = limited.createRun({ name, workspace: workspacePath, script: workflowFixture(`phase("Edit"); return await ${action};`) });
+    const done = run.startExecution();
+    return { run, done };
+  };
+  const release = path.join(workspace, "shared.release");
+  fs.rmSync(release, { force:true });
+  const first = start("first", 'agent("main", { writes:["src"] }).ask("HOLD_SHARED first-writer")');
+  const waiting = ({ run }) => run.snapshot().phaseGraph.nodes[0].writeWaits?.length;
+  const jobs = [first];
+  try {
+    await waitFor(() => first.run.meta.status !== "running" || readStubCalls(workspace).some(c => c.prompt.includes("first-writer")));
+    assert.equal(first.run.meta.status, "running", JSON.stringify(first.run.error));
+    const second = start("second", 'agent("next", { writes:["src/a.ts"] }).ask("conflicting-writer")');
+    jobs.push(second);
+    await waitFor(() => waiting(second) || second.run.meta.status !== "running");
+    assert.equal(waiting(second), 1);
+    assert.equal(second.run.askPool.active, 0);
+    assert.equal(limited.sharedAskPool.active, 1);
+    for (const action of ['agent("peer", { writes:["src2"] }).ask("disjoint")', 'agent("review", { readOnly:true }).ask("review")']) {
+      const peer = start("peer", action);
+      jobs.push(peer);
+      await peer.done;
+      assert.equal(peer.run.meta.status, "completed");
+    }
+    const legacy = start("legacy", 'agent().ask("unknown-writer")');
+    const command = start("command", 'world.run("node", ["--version"])');
+    jobs.push(legacy, command);
+    await waitFor(() => waiting(legacy) && waiting(command));
+    assert.equal(command.run.journal.all().some(e => e.k === "run_started"), false);
+    legacy.run.stop("cancel queued writer");
+    await legacy.done;
+    second.run.pause();
+    await waitFor(() => !waiting(second));
+    fs.writeFileSync(release, "");
+    await Promise.all([first.done, command.done]);
+    assert.equal(command.run.meta.status, "completed");
+    assert.equal(readStubCalls(workspace).some(c => /unknown-writer|conflicting-writer/.test(c.prompt)), false);
+    second.run.resume();
+    await second.done;
+    assert.equal(second.run.meta.status, "completed");
+    assert.equal(readStubCalls(workspace).filter(c => c.prompt.includes("conflicting-writer")).length, 1);
+  } finally {
+    fs.writeFileSync(release, "");
+    for (const { run } of jobs) if (run.isLive()) run.stop("cleanup");
+    await Promise.all(jobs.map(job => job.done));
+  }
+});
+
+test("path reservations end at clarification and error, then resume after a pause", async () => {
+  const run = engine.createRun({ name: "question", script: workflowFixture(`
+    interface Verdict { approved: boolean; feedback: string }
+    return await agent("owner", { writes: ["src"] }).ask<Verdict>("ESCALATE");
+  `) });
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => run.questionsPending.size || run.meta.status !== "running");
+    assert.equal(run.questionsPending.size, 1, JSON.stringify(run.error));
+    run.pause();
+    run.answerQuestion([...run.questionsPending.keys()][0], "96");
+    await waitFor(() => run.dispatchGate);
+    const failed = engine.createRun({ name:"failure", script: workflowFixture('return await agent("peer", { writes:["src"] }).ask("NOREPLY");') });
+    await failed.startExecution();
+    assert.equal(failed.meta.status, "errored");
+    run.resume();
+    await execution;
+    assert.equal(run.meta.status, "completed");
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+  }
+});
+
+test("a link that leaves the project while a writer waits prevents dispatch", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1 });
+  const run = limited.createRun({ name: "link", script: workflowFixture('return await agent("writer", { writes: ["link/new"] }).ask("stale-link");') });
+  let release;
+  const blocker = limited.sharedAskPool.run(() => new Promise(resolve => { release = resolve; }));
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => limited.sharedAskPool.queue.length);
+    fs.symlinkSync(path.dirname(workspace), path.join(workspace, "link"), "junction");
+    release();
+    await execution;
+    assert.equal(run.meta.status, "errored");
+    assert.match(JSON.stringify(run.error), /escapes/);
+    assert.equal(readStubCalls(workspace).some(c => c.prompt.includes("stale-link")), false);
+  } finally {
+    release?.();
+    if (run.isLive()) run.stop("cleanup");
+    await Promise.all([execution, blocker]);
+  }
 });

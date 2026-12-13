@@ -166,6 +166,7 @@ export function startPanel(environment, mount) {
         const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
         text('phase-detail', [
             scoped ? n.label : n.label + ' — ' + (states[n.state] || n.state),
+            ui.writeWait(n),
             agentCount(new Set(calls.map(a => a.name)).size),
             quantity(scoped ? calls.length : n.asks, 'запрос', 'запроса', 'запросов'),
             !scoped && quantity(n.worldRuns, 'команда', 'команды', 'команд'),

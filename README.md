@@ -548,6 +548,25 @@ limit per engine (16 by default). Opt in to per-model adjustment with
 `CODEX_WF_ADAPT_CONCURRENCY=1` and set its starting bound with
 `CODEX_WF_MODEL_CONCURRENCY`.
 
+### Scheduling writers
+
+Use `agent("client", { writes: ["src/client", "test/client.test.ts"] })` to
+declare the files or directories an agent plans to edit. Use project-relative
+paths, or `.` for the whole checkout. The draft lists normalized declarations
+under `summary.writes`. A `null` path list means the script computes it at runtime.
+The engine resolves links, rejects paths outside the project and includes the
+normalized scope in the agent's replay key.
+
+Across runs in the same engine and checkout, overlapping writers wait before
+taking a model slot. A directory includes its descendants. When a workflow
+declares scopes, a writer with no declaration and each `world.run` reserve
+the whole checkout. Two workflows without declarations keep their previous
+parallelism. Read-only agents bypass the write queue. The graph shows when a
+path is busy. A clarification releases the reservation until the next turn.
+
+Declarations coordinate scheduling only. They grant no permissions, provide
+no filesystem isolation and cannot coordinate other engines or external edits.
+
 Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
 quota recovery for approved runs with `sandbox: "read-only"` and
 `world_commands: "deny"`. When Codex reports a usage limit, the server checks

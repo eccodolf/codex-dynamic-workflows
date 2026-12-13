@@ -27,6 +27,8 @@ export interface CompileResult {
   phaseGraph: PhaseGraph;
   /** Literal agent names (runtime-computed names are checked by the engine instead). */
   agentNames: string[];
+  /** Null paths are computed at runtime. */
+  writes: { agent: string; paths: string[] | null }[];
   askSites: number;
   askRange: CountRange;
   waveRange: (concurrency: number) => CountRange;
@@ -307,6 +309,7 @@ export function compileWorkflow(
   const diagnostics: Diagnostic[] = [];
   const phases: string[] = [];
   const agentNames: string[] = [];
+  const writes: CompileResult["writes"] = [];
   const askSites = new Set<ts.Node>();
   let work = empty;
   const commands: string[] = [];
@@ -563,6 +566,15 @@ export function compileWorkflow(
         if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
+        const prop = persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "writes");
+        if (prop) {
+          const name = node.arguments[0];
+          const decl = prop.valueDeclaration;
+          const init = decl && ts.isPropertyAssignment(decl) && decl.initializer;
+          const elements = init && ts.isArrayLiteralExpression(init) ? [...init.elements] : undefined;
+          const paths = elements?.every(ts.isStringLiteralLike) ? elements.map(p => p.text) : null;
+          writes.push({ agent: name && ts.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
+        }
       }
       if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
         askSites.add(node);
@@ -609,6 +621,7 @@ export function compileWorkflow(
     phases: [...new Set(phases)],
     phaseGraph,
     agentNames: [...new Set(agentNames)],
+    writes,
     askSites: askSites.size,
     askRange: work.waves(1),
     waveRange: work.waves,

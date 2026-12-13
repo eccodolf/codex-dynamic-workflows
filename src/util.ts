@@ -108,12 +108,23 @@ export class Pool {
     }
   }
 
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    await new Promise<void>((ready) => {
+  async run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        this.queue.splice(this.queue.indexOf(ready), 1);
+        reject(signal!.reason);
+      };
+      const ready = () => {
+        signal?.removeEventListener("abort", cancel);
+        resolve();
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
       this.queue.push(ready);
       this.wake();
     });
     try {
+      signal?.throwIfAborted();
       return await task();
     } finally {
       this.active--;
