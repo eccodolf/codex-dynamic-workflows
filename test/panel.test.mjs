@@ -210,6 +210,18 @@ test("reused attempt numbers across executions do not mix unlinked output or fab
   assert.deepEqual(rows().map(row => row.getAttribute("aria-pressed")), ["false","true"]);
   assert.doesNotMatch(doc.getElementById("output").textContent, /Public progress/);
   assert.match(doc.getElementById("output").textContent, /разделить|различить/);
+  state.monitor.attempts.shift();
+  state.monitor.attemptsDiscarded = 1;
+  app.emit(state);
+  assert.match(doc.getElementById("output").textContent, /разделить|различить/);
+  rows()[0].click();
+  await app.flush();
+  app.click("#copy-output");
+  await app.flush();
+  assert.doesNotMatch(app.copied[0], /Public progress|tests: ok/);
+  app.click("#all-agents");
+  await app.flush();
+  assert.match(doc.getElementById("output").textContent, /Public progress/);
 });
 
 test("nested passes match individual visits across parallel branches, output and refresh", async t => {

@@ -238206,7 +238206,7 @@ function startPanel(environment, mount) {
   let savedAttempt = 0, currentTemplate;
   const savedFields = /* @__PURE__ */ new Map();
   let linkedAgent = "", firstView = true, graphStamp = "", chartStamp = "", resultStamp = "", pendingStamp = "";
-  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
+  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch, ambiguousAttempt;
   let outputLoaded = false, outputTruncated = false, outputFailure = "", following = true;
   const outputIds = /* @__PURE__ */ new Set(), agentRows = /* @__PURE__ */ new Map();
   const params = new URLSearchParams2(location.hash.slice(1));
@@ -238602,9 +238602,11 @@ function startPanel(environment, mount) {
   function drawOutput() {
     const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
     const { attempt, visitId, askId, executionId } = ui.selection;
-    const ambiguous = attempt !== void 0 && displayed.monitor?.attempts?.some((a) => a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
+    const sameAttempt = (a) => a && a.askId === askId && a.visitId === visitId && a.attempt === attempt;
+    const ambiguous = attempt !== void 0 && (sameAttempt(ambiguousAttempt) || displayed.monitor?.attempts?.some((a) => sameAttempt(a) && a.executionId !== executionId));
+    ambiguousAttempt = ambiguous ? ui.selection : void 0;
     const included = attempt === void 0 && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
-    const scoped = ambiguous ? [] : outputRecords.filter((event) => attempt === void 0 ? !included || included.has(event.askId) && included.get(event.askId) === event.visitId : event.askId === askId && event.visitId === visitId && event.attempt === attempt);
+    const scoped = ambiguous ? [] : outputRecords.filter((event) => attempt === void 0 ? !included || included.has(event.askId) && included.get(event.askId) === event.visitId : sameAttempt(event));
     const matching = scoped.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
     const shown = matching.slice(-1e3), target = $("output"), scroll = target.scrollTop;
     const value = ambiguous ? "\u041D\u0435\u043B\u044C\u0437\u044F \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0432\u044B\u0432\u043E\u0434 \u043F\u043E\u043F\u044B\u0442\u043E\u043A \u0441 \u043E\u0434\u043D\u0438\u043C \u043D\u043E\u043C\u0435\u0440\u043E\u043C \u0438\u0437 \u0440\u0430\u0437\u043D\u044B\u0445 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0439." : shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";

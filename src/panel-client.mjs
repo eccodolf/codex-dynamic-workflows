@@ -29,7 +29,7 @@ export function startPanel(environment, mount) {
   let savedAttempt = 0, currentTemplate;
   const savedFields = new Map();
   let linkedAgent = '', firstView = true, graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
-  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
+  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch, ambiguousAttempt;
   let outputLoaded = false, outputTruncated = false, outputFailure = '', following = true;
   const outputIds = new Set(), agentRows = new Map();
   const params = new URLSearchParams(location.hash.slice(1));
@@ -305,13 +305,15 @@ export function startPanel(environment, mount) {
   function drawOutput() {
     const needle=$('output-search').value.toLocaleLowerCase('ru-RU'),kind=$('output-kind').value;
     const {attempt, visitId, askId, executionId} = ui.selection;
-    // Output records omit executionId. A reused attempt number may identify two different processes.
-    const ambiguous = attempt !== undefined && displayed.monitor?.attempts?.some(a =>
-      a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
+    // Output omits executionId. Trimming an older attempt cannot disambiguate its events.
+    const sameAttempt = a => a && a.askId === askId && a.visitId === visitId && a.attempt === attempt;
+    const ambiguous = attempt !== undefined && (sameAttempt(ambiguousAttempt) ||
+      displayed.monitor?.attempts?.some(a => sameAttempt(a) && a.executionId !== executionId));
+    ambiguousAttempt = ambiguous ? ui.selection : undefined;
     const included = attempt === undefined && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase,a.visitId)).map(a => [a.id,a.visitId]));
     const scoped = ambiguous ? [] : outputRecords.filter(event => attempt === undefined
       ? !included || (included.has(event.askId) && included.get(event.askId) === event.visitId)
-      : event.askId === askId && event.visitId === visitId && event.attempt === attempt);
+      : sameAttempt(event));
     const matching=scoped.filter((event)=>(kind==='all'||outputGroups[kind]?.includes(event.kind))&&(!needle||formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
     const shown=matching.slice(-1000),target=$('output'),scroll=target.scrollTop;
     const value = ambiguous ? 'Нельзя разделить вывод попыток с одним номером из разных исполнений.'
