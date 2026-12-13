@@ -21,7 +21,7 @@ export type JournalEntry =
   | { k: "log"; line: string }
   | { k: "report"; id?: string; item: unknown; tag?: string }
   | { k: "chart"; id: string; spec: ChartSpec; options?: ChartOptions }
-  | { k: "phase"; name: string; seq: number }
+  | { k: "phase"; name: string; seq: number; loop?: number; iteration?: number }
   | { k: "artifact"; id: string; kind: "file" | "markdown" | "chart"; path?: string; title?: string; description?: string; primary?: boolean; version: number }
   | { k: "hole_open"; id: string; name: string; prompt: string }
   | { k: "hole_fill_started"; id: string; name: string; beforeDigest: string; afterDigest: string }

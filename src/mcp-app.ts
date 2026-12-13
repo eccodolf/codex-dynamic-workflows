@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import type { ActivityStore } from "./activity.js";
-import type { RunStatus, WfRun } from "./engine.js";
+import { GRAPH, RUN_TABLE, THEME_BUTTON, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
+import type { RunMeta, WfRun } from "./engine.js";
 import type { PhaseGraph } from "./graph.js";
 import { truncate } from "./util.js";
 
 export const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_RESOURCE = {
-  uri: "ui://codex-dynamic-workflows/run/v5.html",
+  uri: "ui://codex-dynamic-workflows/run/v6.html",
   name: "Project workflows",
   mimeType: MCP_APP_MIME_TYPE,
 };
@@ -27,8 +28,23 @@ export const MCP_APP_TOOL = {
   },
 };
 
-export function inspectionResult(run: WfRun | undefined, recent: { id: string; name: string; status: RunStatus }[]) {
-  const runs = recent.map(({ id, name, status }) => ({ run_id: id, name: truncate(name, 160), status }));
+type RunRow = Pick<RunMeta, "id" | "name" | "status" | "createdAt" | "progress" | "estimatedUSD">;
+
+function tableRow(meta: RunRow) {
+  const { id, name, status, createdAt, estimatedUSD, progress } = meta;
+  const number = (value?: number) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  const stats: RunMeta["progress"] = progress && number(progress.total) !== undefined && number(progress.usage) !== undefined
+    ? { total: progress.total, done: number(progress.done), failed: number(progress.failed), usage: progress.usage } : undefined;
+  return {
+    run_id: id, name: truncate(name, 160), status,
+    createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : undefined,
+    estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : undefined,
+    progress: stats,
+  };
+}
+
+export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
+  const runs = recent.map(tableRow);
   if (!run) return { text: "There are no workflow runs in this project yet.", structuredContent: { runs } };
   const snapshot = run.snapshot();
   const monitor = snapshot.monitor as ReturnType<ActivityStore["snapshot"]>;
@@ -46,7 +62,22 @@ export function inspectionResult(run: WfRun | undefined, recent: { id: string; n
   }));
   const ungrouped = agents.filter((agent) => !agent.phase || !labels.has(agent.phase));
   if (ungrouped.length) timeline.push({ label: "Запросы вне этапов", state: "", dependencies: [], agents: ungrouped.map(agentSummary) });
-  const timelineTruncated = graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
+  const ids = new Map(phases.map((phase, index) => [phase.id, String(index)]));
+  const instances = snapshot.phaseInstances as { name: string; historical: boolean; loop?: number; iteration?: number }[];
+  const visits = instances.filter(item => !item.historical && item.iteration !== undefined && ids.has(item.name));
+  const diagram = {
+    nodes: phases.map((phase, index) => ({
+      id: String(index), label: timeline[index].label, state: phase.state,
+      agentCount: new Set(timeline[index].agents.map(agent => agent.name)).size,
+      hint: phase.branches?.length ? "Ветвление" : undefined,
+    })),
+    edges: graph.edges.filter(edge => ids.has(edge.from) && ids.has(edge.to))
+      .map(edge => ({ from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind })),
+    visits: visits.slice(-128).map(({ name, loop, iteration }) => ({
+      name: ids.get(name), loop: Number(loop), iteration: Number(iteration),
+    })),
+  };
+  const timelineTruncated = visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
   const counts = (value: unknown) => Array.isArray(value) ? value.length : 0;
   const summary = {
     run_id: run.id,
@@ -59,17 +90,21 @@ export function inspectionResult(run: WfRun | undefined, recent: { id: string; n
     artifacts: counts(snapshot.artifacts),
     agents: monitor.agents.length + monitor.agentsDiscarded,
   };
-  if (!runs.some((item) => item.run_id === run.id)) {
-    runs.push({ run_id: summary.run_id, name: summary.name, status: summary.status });
+  let current = runs.find(item => item.run_id === run.id);
+  if (!current) {
+    current = tableRow(run.meta);
+    runs.push(current);
   }
+  if (run.meta.status === "running") current.progress ??= snapshot.progress as RunMeta["progress"];
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated },
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram },
   };
 }
 
 const bridge = `(() => {
   if (window.parent === window) return;
+  const ui = (${mountWorkflowUI.toString()})(document, window);
   const version = "2026-01-26";
   const statuses = {
     awaiting_confirmation: "Ожидает подтверждения",
@@ -99,7 +134,7 @@ const bridge = `(() => {
   };
   const refresh = element("refresh");
   const modeButton = element("display-mode");
-  const chooser = element("runs");
+  const table = element("history-runs");
   let origin;
   let previousHeight;
   let observer;
@@ -110,7 +145,27 @@ const bridge = `(() => {
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let optionsKey;
+  let tableKey, diagramKey, phaseId;
+  function drawGraph(summary) {
+    const diagram = summary.diagram;
+    element("diagram").hidden = !diagram?.nodes?.length;
+    const key = JSON.stringify([selected, diagram, summary.timeline]);
+    if (diagramKey === key) return;
+    diagramKey = key;
+    if (!diagram?.nodes?.length) return;
+    function detail() {
+      const node = diagram.nodes.find(n => n.id === phaseId);
+      const stage = node && summary.timeline[Number(node.id)];
+      set("phase-detail", stage ? [stage.label, phaseStates[stage.state], node.hint, ...stage.agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
+        : "Выберите фазу для просмотра запросов.");
+    }
+    ui.graph(diagram, {
+      runId: selected, selected: phaseId, detail,
+      agentCount: count => "Агенты " + count,
+      select: node => { phaseId = node.id; detail(); },
+    });
+    detail();
+  }
   let displayMode = "inline";
   let availableModes = [];
   let displayRequest;
@@ -192,35 +247,34 @@ const bridge = `(() => {
     pending = undefined;
     backgroundRequest = false;
     refresh.disabled = false;
+    table.setAttribute("aria-busy", "false");
     const summary = result?.structuredContent;
     if (result?.isError || !Array.isArray(summary?.runs)) {
-      const current = Array.from(chooser.options).find((option) => option.value === selected);
-      if (current) current.selected = true;
-      chooser.disabled = !chooser.options.length;
       set("notice", "Не удалось обновить сведения. Попробуйте ещё раз.");
       return;
     }
+    if (selected !== summary.run_id) phaseId = undefined;
     selected = typeof summary.run_id === "string" ? summary.run_id : undefined;
     const key = JSON.stringify([selected, summary.runs]);
-    if (key !== optionsKey) chooser.replaceChildren(...summary.runs.map((run) => {
-      const option = document.createElement("option");
-      option.value = run.run_id;
-      option.textContent = run.name + " · " + statusLabel(run.status);
-      option.selected = run.run_id === selected;
-      return option;
-    }));
-    optionsKey = key;
-    chooser.disabled = !summary.runs.length;
+    if (key !== tableKey) {
+      const focused = table.contains(document.activeElement) && document.activeElement.dataset.run;
+      table.replaceChildren(...summary.runs.map(run =>
+        ui.row(run, run.run_id === selected, inspect, statusLabel(run.status))));
+      if (focused) Array.from(table.querySelectorAll("button")).find(b => b.dataset.run === focused)?.focus({ preventScroll: true });
+      tableKey = key;
+    }
     element("run-picker").hidden = !summary.runs.length;
     element("summary").hidden = !selected;
     set("notice", selected ? "" : "В этом проекте пока нет запусков.");
     if (!selected) return;
     set("run-id", selected);
+    set("run-name", summary.name);
     set("message", statusLabel(summary.status));
     set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "Не подтверждено");
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");
     }
+    drawGraph(summary);
     drawTimeline(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
@@ -234,7 +288,8 @@ const bridge = `(() => {
     const id = pending = ++sequence;
     backgroundRequest = background;
     if (!background) {
-      refresh.disabled = chooser.disabled = true;
+      refresh.disabled = true;
+      table.setAttribute("aria-busy", "true");
       set("notice", "Обновление…");
     }
     const args = {};
@@ -245,7 +300,6 @@ const bridge = `(() => {
   }
   modeButton.addEventListener("click", () => requestDisplayMode(otherMode()));
   refresh.addEventListener("click", () => inspect(selected));
-  chooser.addEventListener("change", () => inspect(chooser.value));
   function receive(event) {
     if (event.source !== window.parent || (origin !== undefined && event.origin !== origin)) return;
     const message = event.data;
@@ -292,7 +346,7 @@ const bridge = `(() => {
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "5.0.0" },
+      appInfo: { name: "Project workflows", version: "6.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
@@ -311,38 +365,44 @@ export const MCP_APP_CONTENT = {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Запуски проекта</title>
 <style>
-:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}
-body{margin:0;padding:14px;box-sizing:border-box;color:CanvasText;background:Canvas}
+:root{--font:"Segoe UI",system-ui,sans-serif;font:14px/1.5 var(--font)}
+body{margin:0;padding:14px;box-sizing:border-box;color:var(--fg);background:var(--surface)}
 [hidden]{display:none!important}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .header-actions{display:flex;flex-wrap:wrap;gap:8px}
 h1{font-size:1.16rem;margin:0;font-weight:650}p{margin:.45rem 0}code{overflow-wrap:anywhere}
-button,select{font:inherit;color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:6px;min-height:36px;padding:4px 10px}
-button:focus-visible,select:focus-visible{outline:2px solid Highlight;outline-offset:3px}button:disabled,select:disabled{color:GrayText}
-label{display:grid;gap:4px;margin:.7rem 0}select{width:100%;min-width:0;text-overflow:ellipsis}
-#notice:empty,#mode-notice:empty{margin:0}#summary{border-top:1px solid color-mix(in srgb,CanvasText 23%,Canvas);margin-top:.7rem;padding-top:.45rem}
+button{font:inherit;cursor:pointer;color:var(--fg);background:var(--surface);border:1px solid var(--border);border-radius:6px;min-height:36px;padding:4px 10px}
+button:focus-visible{outline:2px solid Highlight;outline-offset:3px}button:disabled{color:GrayText}
+#notice:empty,#mode-notice:empty{margin:0}#summary{border-top:1px solid var(--border);margin-top:.7rem;padding-top:.45rem}
 .meta{font-size:.86rem}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.7rem,1fr));gap:.6rem;margin:.75rem 0}
 dt{font-size:.84rem}dd{margin:0;font-size:1.1rem;font-variant-numeric:tabular-nums;font-weight:650}
 #progress{margin-block:12px;max-height:300px;overflow:auto;scrollbar-gutter:stable}
 body[data-display-mode=fullscreen] #progress{max-height:none}
 #progress h2{font-size:1rem;margin:0 0 7px}
-#timeline{list-style:none;padding-inline-start:14px;margin:0 2px 0 5px;border-inline-start:2px solid color-mix(in srgb,CanvasText 23%,Canvas)}
+#timeline{list-style:none;padding-inline-start:14px;margin:0 2px 0 5px;border-inline-start:2px solid var(--border)}
 .phase{position:relative;padding:0 0 12px;overflow-wrap:anywhere}.phase:last-child{padding-bottom:0}
-.phase::before{content:"";position:absolute;inset-inline-start:-19px;top:7px;width:7px;height:7px;border-radius:50%;background:Highlight;outline:2px solid Canvas}
+.phase::before{content:"";position:absolute;inset-inline-start:-19px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--accent);outline:2px solid var(--surface)}
 .phase-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 8px;font-size:.96rem;margin:0;font-weight:650}
-.phase-state{font-size:.79rem;font-weight:500;white-space:nowrap}.phase-state[data-state=active]{color:LinkText}
+.phase-state{font-size:.79rem;font-weight:500;white-space:nowrap}.phase-state[data-state=active]{color:var(--accent)}
 .dependencies{margin:.12rem 0}.phase-agents{display:flex;flex-wrap:wrap;gap:4px;list-style:none;padding:0;margin:5px 0 0}
-.agent{padding:1px 6px;border-radius:4px;border:1px solid color-mix(in srgb,CanvasText 30%,Canvas);font-size:.8rem}
-.agent[data-state=running]{border-color:LinkText}.agent[data-state=errored]{border-color:Crimson}
+.agent{padding:1px 6px;border-radius:4px;border:1px solid var(--border);font-size:.8rem}
+.agent[data-state=running]{border-color:var(--accent)}.agent[data-state=errored]{border-color:var(--danger)}
+${UI_CSS}
+#run-id,.meta,dt,#phase-detail{color:var(--muted)}
+#phase-detail{font-size:13px;overflow-wrap:anywhere;white-space:pre-line}
+#diagram h2{font-size:1rem;margin:14px 0 0}
+#run-name{font-size:1.16rem;margin:8px 0;overflow-wrap:anywhere}
+button:hover{background:var(--tint)}
 </style></head>
-<body><main><header><h1>Запуски проекта</h1><div class="header-actions"><button id="display-mode" type="button" hidden>Развернуть</button><button id="refresh" type="button" disabled>Обновить</button></div></header>
+<body><main><header><h1>Запуски проекта</h1><div class="header-actions"><button id="display-mode" type="button" hidden>Развернуть</button><button id="refresh" type="button" disabled>Обновить</button>${THEME_BUTTON}</div></header>
 <p id="mode-notice" role="status"></p>
 <p id="notice" role="status">Загрузка сведений о запуске…</p>
-<label id="run-picker" hidden>Запуск<select id="runs" disabled></select></label>
-<div id="summary" hidden><p><strong id="message" aria-live="polite"></strong> · <span id="execution"></span></p><p class="meta"><code id="run-id"></code></p>
+<section id="run-picker" hidden>${RUN_TABLE}</section>
+<div id="summary" hidden><h2 id="run-name"></h2><p><strong id="message" aria-live="polite"></strong> · <span id="execution"></span></p><p class="meta"><code id="run-id"></code></p>
 <dl><div><dt>Фазы</dt><dd id="phases"></dd></div><div><dt>Запросы агентам</dt><dd id="agents"></dd></div>
 <div><dt>Вопросы</dt><dd id="questions"></dd></div><div><dt>Продолжения</dt><dd id="continuations"></dd></div>
 <div><dt>Материалы</dt><dd id="artifacts"></dd></div></dl>
-<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2><ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов и запросов доступен в мониторе.</p></section>
+<section id="diagram" hidden><h2>Граф фаз</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
+<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2><ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
 <p class="meta">Живой монитор и материалы доступны через <code>workflow_view</code>.</p></div></main>
 <script>${bridge}</script></body></html>`,
 };

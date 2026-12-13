@@ -8,7 +8,7 @@ import type { ChildProcess } from "node:child_process";
 import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compiler.js";
 import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform.js";
 import { validateResult } from "./result-schema.js";
-import type { Plan } from "./planner.js";
+import { estimate, type Plan } from "./planner.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
 import { Journal, type CacheEntry, type JournalEntry } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
@@ -39,6 +39,8 @@ export interface RunMeta {
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
+  estimatedUSD?: number;
+  progress?: { total: number; done?: number; failed?: number; usage: number };
   scriptDigest?: string;
   plan?: Plan;
   savedWorkflow?: { id: string; revision: number; name: string; scope: "project" | "global" };
@@ -104,12 +106,18 @@ const REALM_BOOTSTRAP = String.raw`
   };
   const pass = (v) => v; // realm values cross to the host by property reads, which are safe
 
-  Object.defineProperty(globalThis, "__wfCheckLoop", { value: () => {
+  const passes = new Map();
+  Object.defineProperty(globalThis, "__wfCheckLoop", { value: (loop) => {
     const problem = wf.checkLoop();
     if (problem !== undefined) throw new Error(problem);
+    if (loop !== undefined) {
+      const pass = (passes.get(loop) || 0) + 1;
+      passes.set(loop, pass);
+      return pass;
+    }
   }});
 
-  globalThis.phase = (name) => wf.phase(name);
+  globalThis.phase = (name, loop, iteration) => wf.phase(name, loop, iteration);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
   const agentMethods = new WeakMap();
@@ -455,6 +463,7 @@ export class WfRun {
       this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
       this.meta.startedAt ??= new Date().toISOString();
       this.meta.finishedAt = undefined;
+      this.meta.progress = undefined;
       this.meta.modelFailure = undefined;
       this.setStatus("running");
 
@@ -470,6 +479,7 @@ export class WfRun {
         return;
       }
 
+      this.meta.estimatedUSD = estimate(compiled.askSites, source.length, this.meta.maxConcurrency, this.meta.plan).costUSD;
       if (this.meta.worldCommands === "deny" && compiled.commands.length) {
         this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
         return;
@@ -570,6 +580,7 @@ export class WfRun {
       this.activity.finishPending("stopped", `run ${status}`);
       this.killChildren();
       this.meta.status = status;
+      this.meta.progress = this.progress();
       if (status !== "waiting_holes") this.meta.finishedAt = new Date().toISOString();
       this.journal.append({ k: "outcome", result: this.result, error: this.error });
       this.journal.append({
@@ -831,8 +842,9 @@ export class WfRun {
   private buildBridge(): Record<string, unknown> {
     const generation = this.execGeneration;
     const bridge: Record<string, (...args: never[]) => unknown> = {
-      phase: (name: string) => {
-        this.journal.append({ k: "phase", name, seq: this.phaseSeq++ });
+      phase: (name: string, loop?: number, iteration?: number) => {
+        const pass = Number.isSafeInteger(loop) && Number.isSafeInteger(iteration) ? { loop, iteration } : {};
+        this.journal.append({ k: "phase", name, seq: this.phaseSeq++, ...pass });
         if (this.phaseNames.size < 200) this.phaseNames.add(name);
         this.currentPhase = name;
         this.live(`phase: ${name}`);
@@ -1203,6 +1215,15 @@ export class WfRun {
   /** Total tokens spent on asks so far (input+output, cached counted at full price). */
   spentTokens(): number {
     return this.observedUsage().tokens;
+  }
+
+  progress({ agents, agentsDiscarded } = this.activity.snapshot(this.isLive()), usage = this.spentTokens()): NonNullable<RunMeta["progress"]> {
+    return {
+      total: agents.length + agentsDiscarded,
+      done: agentsDiscarded ? undefined : agents.filter(a => a.state === "completed").length,
+      failed: agentsDiscarded ? undefined : agents.filter(a => a.state === "errored").length,
+      usage,
+    };
   }
 
   private observedUsage(): { tokens: number; cachedTokens: number } {
@@ -1770,6 +1791,7 @@ export class WfRun {
     const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
     const askEntries = entries.filter((e) => e.k === "ask");
     const { tokens, cachedTokens } = this.observedUsage();
+    const monitor = this.activity.snapshot(this.executing && !this.settled);
     // per-subagent cost breakdown, in dispatch order
     const agents = new Map<string, { name: string; asks: number; tokens: number; cachedTokens: number; model?: string }>();
     for (const e of askEntries) {
@@ -1810,10 +1832,14 @@ export class WfRun {
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
       phaseInstances: entries.flatMap((entry, index) => entry.k === "phase" ? [{
-        id: "phase-" + index, name: entry.name, seq: entry.seq, historical: latestStart < 0 || index < latestStart,
+        id: "phase-" + index, name: entry.name, seq: entry.seq,
+        ...(entry.loop !== undefined ? { loop: entry.loop, iteration: entry.iteration } : {}),
+        historical: latestStart < 0 || index < latestStart,
       }] : []),
       agents: [...agents.values()],
-      monitor: this.activity.snapshot(this.executing && !this.settled),
+      monitor,
+      estimatedUSD: this.meta.estimatedUSD,
+      progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
       replayedAsks: this.replayedAsks,
       holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
       questions: [...this.visibleQuestions(entries)].map((q) => ({ id: q.id, agent: q.agent, question: q.question, evidence: q.evidence ? truncate(q.evidence, 1000) : undefined })),
@@ -1996,6 +2022,7 @@ export class Engine {
     savedWorkflow?: RunMeta["savedWorkflow"];
     rerunOf?: string;
     plan?: Plan;
+    estimatedUSD?: number;
     autoStart?: boolean;
   }): WfRun {
     const id = opts.id ?? newId("wf");
@@ -2028,6 +2055,7 @@ export class Engine {
         savedWorkflow: opts.savedWorkflow,
         rerunOf: opts.rerunOf,
         plan: opts.plan,
+        estimatedUSD: opts.estimatedUSD,
       };
       run = new WfRun({
         dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,

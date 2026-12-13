@@ -171,13 +171,22 @@ artifact. Filter agent requests by status, name, or phase, then inspect their pu
 output. You can pause display, toggle follow, and copy filtered output.
 The workspace and verified CLI version are visible. Final results, ordinary `report()`
 items and artifact paths have their own section; generated HTML is never executed.
-The planned/live dependency graph and report-backed metric charts remain available.
+The web History table and the Codex Desktop card show project runs, completed and failed
+requests, observed tokens, and the planner's GPT-5.4 API cost estimate in USD. Actual
+billing depends on your plan. Missing historical metrics appear as a dash.
+Use the sun/moon button to switch themes. The circular reveal respects reduced motion.
+
+For runs recorded with this version, place `phase()` markers inside loop bodies to
+browse the passes of the latest execution. Select a pass to highlight the visited phases,
+then select a node to inspect its details. The graph also shows the order of markers
+in a loop when there is no inferred dependency. The Desktop diagram includes up to
+16 phases and 128 recent loop markers. The web viewer retains the full visit list.
 The viewer is read-only: execution, approvals, holes and questions stay in Codex.
 It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
 after restarting the MCP server, request a new one.
 
-In an MCP Apps-compatible desktop chat, ask Codex to show the project's workflow runs. The read-only `workflow_inspect` widget lists recent runs and shows a timeline of phases, dependencies, and agent states. Active runs refresh automatically while the card is open. Pass `run_id` to open a specific run, or omit it to start with the latest.
+In an MCP Apps-compatible desktop chat, ask Codex to show the project's workflow runs. The read-only `workflow_inspect` widget shows the run table, interactive graph and timeline of phases, dependencies, and agent states. Active runs refresh automatically while the card is open. Pass `run_id` to open a specific run, or omit it to start with the latest.
 The widget opens inline. Use **Развернуть** or pass `fullscreen: true` to request fullscreen on a compatible host.
 In a local Codex Desktop chat, `workflow_inspect {}` uses the chat's workspace. Pass an absolute `workspace` path if the host cannot supply a workspace. Hosts without MCP Apps HTML support receive a text summary. Use `workflow_view` for the live console and artifacts.
 The plugin enables the widget in its MCP server configuration. Inline display also depends on MCP Apps support in the desktop host. For a manually configured stdio server, set `CODEX_WF_MCP_APP=1` to enable the widget resource.
@@ -519,7 +528,7 @@ cover desktop/mobile layout, live updates, safe text labels, pause/resume and re
 
 Remaining limitations: graph analysis is conservative and reports ambiguous flow;
 `node:vm` is defense in depth, not an isolation boundary for untrusted code. Token
-budgets are observed after completed asks, not hard prepaid spending quotas; model
-pricing estimates and native Codex graphical panels are not provided. Broader runtime
+budgets are observed after completed asks, not hard prepaid spending quotas; the
+USD estimate uses a fixed API comparison rate. Broader runtime
 correctness work (same-agent FIFO, cancellation and deeper typed validation) is outside
 this observability release.

@@ -14,7 +14,7 @@ import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parseHTML } from "linkedom";
 import { Engine } from "../dist/engine.js";
 
-const uri = "ui://codex-dynamic-workflows/run/v5.html";
+const uri = "ui://codex-dynamic-workflows/run/v6.html";
 const mimeType = "text/html;profile=mcp-app";
 const extension = "io.modelcontextprotocol/ui";
 const entry = path.resolve(process.env.WF_TEST_ENTRY ?? "dist/index.js");
@@ -106,7 +106,9 @@ test("compatible MCP hosts get the widget and the latest run scoped to the curre
   assert.deepEqual(result.structuredContent, {
     run_id: run.id, name: title, status: "completed", execution: "idle",
     phases: 1, questions: 0, continuations: 0, artifacts: 1, agents: 0,
-    runs: [{ run_id: run.id, name: title, status: "completed" }],
+    runs: [{ run_id: run.id, name: title, status: "completed", createdAt: run.meta.createdAt,
+      estimatedUSD: 0, progress: { total: 0, done: 0, failed: 0, usage: 0 } }],
+    diagram: { nodes: [{ id: "0", label: "PRIVATE_PHASE_NAME", state: "settled", agentCount: 0 }], edges: [], visits: [] },
     timeline: [{ label: "PRIVATE_PHASE_NAME", state: "settled", dependencies: [], agents: [] }],
     timelineTruncated: false,
   });
@@ -121,6 +123,28 @@ test("compatible MCP hosts get the widget and the latest run scoped to the curre
     assert.doesNotMatch(JSON.stringify(denied), /PRIVATE_FOREIGN_TITLE/);
   }
   assert.equal((await inspectRun("../../meta")).isError, true);
+});
+
+test("the desktop diagram carries recorded pass numbers and excludes raw branch conditions", async t => {
+  const { engine, workspace, connect } = await fixture(t);
+  const run = engine.createRun({ workspace, name:"Loop", script:workflowFixture(`
+    for (let i=0; i<3; i++) {
+      phase("Edit");
+      if (i===0 || args.PRIVATE_CHOICE) continue;
+      phase("Review");
+      if (i===2) break;
+    }
+    phase("Done");
+    return true;
+  `) });
+  await run.startExecution();
+  assert.equal(run.meta.status, "completed");
+  const client = await connect({ enabled:true, supported:true });
+  const result = await client.callTool({ name:"workflow_inspect", arguments:{ run_id:run.id } });
+  const { diagram } = result.structuredContent;
+  assert.deepEqual(diagram.visits.map(v => [v.name,v.iteration]), [["0",1],["0",2],["1",2],["0",3],["1",3]]);
+  assert.equal(diagram.nodes[0].hint, "Ветвление");
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHOICE/);
 });
 
 test("the widget can open without an existing run", async (t) => {
@@ -252,6 +276,11 @@ test("the widget refreshes the project list and selects another run through its 
   assert.equal(document.querySelector("img"), null);
   assert.ok(!sent.some(({ method }) => method === "tools/call"));
 
+  assert.equal(document.querySelector("#history-runs .run-title").textContent, title);
+  document.getElementById("theme-toggle").click();
+  assert.equal(document.documentElement.dataset.theme, "light");
+  document.querySelector("[data-phase]").dispatchEvent(new document.defaultView.Event("click"));
+  assert.match(document.getElementById("phase-detail").textContent, /PRIVATE_PHASE_NAME/);
   const modeButton = document.getElementById("display-mode");
   assert.equal(document.body.dataset.displayMode, "inline");
   assert.equal(modeButton.hidden, false);
@@ -274,18 +303,18 @@ test("the widget refreshes the project list and selects another run through its 
 
   const next = engine.createRun({ workspace, name: "Second run", script: workflowFixture("return 2;") });
   const refresh = document.getElementById("refresh");
-  const chooser = document.getElementById("runs");
+  const table = document.getElementById("history-runs");
   refresh.click();
   const update = sent.at(-1);
   assert.equal(update.method, "tools/call");
   assert.deepEqual(update.params.arguments, { run_id: run.id, workspace });
   const updated = await client.callTool(update.params);
   post({ id: update.id, result: updated });
-  assert.ok(Array.from(chooser.options).some((option) => option.value === next.id));
+  assert.equal(table.querySelectorAll("button").length, 2);
   assert.equal(document.getElementById("run-id").textContent, run.id);
 
-  for (const option of chooser.options) option.toggleAttribute("selected", option.value === next.id);
-  chooser.dispatchEvent(new document.defaultView.Event("change"));
+  const target = Array.from(document.querySelectorAll("#history-runs button")).find(button => button.textContent === "Second run");
+  target.click();
   const select = sent.at(-1);
   assert.deepEqual(select.params.arguments, { run_id: next.id, workspace });
   post({ id: update.id, result: updated });
@@ -295,7 +324,7 @@ test("the widget refreshes the project list and selects another run through its 
   refresh.click();
   post({ id: sent.at(-1).id, result: { isError: true } });
   assert.match(document.getElementById("notice").textContent, /Не удалось обновить/);
-  assert.equal(chooser.value, next.id);
+  assert.equal(table.querySelector("[aria-current=true]").dataset.run, next.id);
   assert.equal(refresh.disabled, false);
 
   const running = {

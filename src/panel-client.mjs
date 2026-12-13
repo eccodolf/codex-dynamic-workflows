@@ -1,6 +1,9 @@
-export function startPanel(environment) {
+import { mountWorkflowUI } from "./workflow-ui.mjs";
+
+export function startPanel(environment, mount) {
   'use strict';
   const { document, window, location, navigator, fetch, EventSource, URLSearchParams, URL, Blob, Intl, Date, AbortSignal, setTimeout, setInterval, clearInterval } = environment || globalThis;
+  const ui = (mount || mountWorkflowUI)(document, window);
   const $ = (id) => document.getElementById(id);
   const number = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(n || 0);
   const states = { pending:'ожидает', active:'в работе', settled:'нет активных операций', waiting:'нужно продолжение', stopped:'остановлена' };
@@ -109,14 +112,14 @@ export function startPanel(environment) {
       if (!agents.has(phase)) agents.set(phase, new Set());
       agents.get(phase).add(agent);
     }
-    return {...graph, nodes:graph.nodes.map((n) => ({...n, agentCount:agents.get(n.id)?.size || 0}))};
+    return {...graph, visits:s.phaseInstances, nodes:graph.nodes.map((n) => ({...n, hint:branchHint(n), agentCount:agents.get(n.id)?.size || 0}))};
   }
   function detail(graph) {
     const n = (graph.nodes || []).find((v) => v.id === selected);
     setDetailLink('phase-permalink', n && runLink(run, { phase: n.id }));
     const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id) : [];
     $('phase-instances').hidden = !visits.length;
-    list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
+    list('phase-instances', visits.map((item, index) => 'Вызов ' + (index + 1) + (item.iteration ? ' · проход ' + item.iteration : '') + ' · ' + (item.historical ? 'Из истории' : 'Последняя попытка')));
     if (!n) { text('phase-detail','Выберите узел, чтобы увидеть его связи и число операций.'); return; }
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
     text('phase-detail', [
@@ -126,55 +129,12 @@ export function startPanel(environment) {
     ].filter(Boolean).join(' · '));
   }
   function drawGraph(graph) {
-    const target = $('graph'), nodes = graph.nodes || [], edges = graph.edges || [];
-    const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute('data-phase') : null;
+    const { nodes, edges } = graph;
     text('phase-count',quantity(nodes.length,'фаза','фазы','фаз') + ' · ' + quantity(edges.length,'связь','связи','связей'));
-    if (!nodes.length) { target.replaceChildren(el('p','В скрипте пока нет phase(). Добавьте маркеры, чтобы увидеть граф.','empty')); list('edges',[]); list('graph-warnings',[]); detail(graph); return; }
-    const ids = new Set(nodes.map((n) => n.id)), rank = new Map(nodes.map((n) => [n.id,0])), degree = new Map(nodes.map((n) => [n.id,0]));
-    const forward = edges.filter((e) => e.kind !== 'loop' && e.from !== e.to && ids.has(e.from) && ids.has(e.to));
-    for (const e of forward) degree.set(e.to, degree.get(e.to) + 1);
-    const queue = nodes.filter((n) => degree.get(n.id) === 0).map((n) => n.id);
-    for (let i=0; i<queue.length; i++) for (const e of forward.filter((e) => e.from === queue[i])) {
-      rank.set(e.to,Math.max(rank.get(e.to), rank.get(e.from) + 1));
-      degree.set(e.to,degree.get(e.to)-1); if (!degree.get(e.to)) queue.push(e.to);
-    }
-    const rows = new Map(), positions = new Map();
-    for (const n of nodes) { const level = rank.get(n.id); const row = rows.get(level) || 0; positions.set(n.id,{x:30+level*290,y:36+row*112}); rows.set(level,row+1); }
-    const width = Math.max(570,(Math.max(...rank.values())+1)*290+30), height = Math.max(210,Math.max(...rows.values())*112+60);
-    const drawing = svg('svg',{viewBox:'0 0 '+width+' '+height,width,height,class:'phase-svg',role:'group','aria-label':'Граф зависимостей фаз. Текстовые связи перечислены ниже.'});
-    const defs = svg('defs'); const marker = svg('marker',{id:'arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'}); marker.append(svg('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'var(--edge)'})); defs.append(marker); drawing.append(defs);
-    for (const e of edges) {
-      const a=positions.get(e.from),b=positions.get(e.to); if(!a||!b)continue;
-      const x=a.x+220,y=a.y+35, bx=b.x,by=b.y+35;
-      const d=bx>x ? 'M '+x+' '+y+' C '+(x+35)+' '+y+', '+(bx-35)+' '+by+', '+bx+' '+by : 'M '+x+' '+y+' C '+(x+36)+' '+(y+65)+', '+(bx-24)+' '+(by+65)+', '+bx+' '+by;
-      const path=svg('path',{d,class:'edge '+e.kind,'marker-end':'url(#arrow)','data-from':e.from,'data-to':e.to}); path.append(svg('title',{},e.from+' → '+e.to+' ('+(kinds[e.kind]||e.kind)+')')); drawing.append(path);
-    }
-    let restoredFocus;
-    for (const n of nodes) {
-      const p=positions.get(n.id); const state=states[n.state]?n.state:'pending';
-      const count = n.agentCount;
-      const batch = count > 1 ? agentCount(count) : '';
-      const hint = branchHint(n);
-      const title = [n.label, batch, hint].filter(Boolean).join('\n');
-      const group=svg('g',{transform:'translate('+p.x+','+p.y+')',class:'phase-node '+state+(selected===n.id?' selected':''),tabindex:0,role:'button','aria-label':title+' · '+states[state],'data-phase':n.id});
-      if (n.id === focused) restoredFocus = group;
-      group.append(svg('title',{},title));
-      for (let layer = Math.min(count, 3) - 1; layer > 0; layer--) {
-        group.append(svg('rect',{x:layer*7,y:-layer*6,width:220-layer*14,height:72,rx:8,'aria-hidden':true}));
-      }
-      const limit = hint ? 23 : 28;
-      group.append(svg('rect',{width:220,height:72,rx:8}),svg('text',{x:14,y:27},n.label.length>limit?n.label.slice(0,limit-1)+'…':n.label),svg('text',{x:14,y:50,class:'node-status'},states[state]));
-      if (hint) {
-        group.append(svg('path',{d:'M189 22h4q4 0 4-4t4-4h5m-3-3 3 3-3 3m-10 5q4 0 4 4t4 4h5m-3-3 3 3-3 3',stroke:'var(--muted)','stroke-width':1.6,fill:'none','aria-hidden':true}));
-        group.addEventListener('focus',()=>text('phase-detail',title));
-        group.addEventListener('blur',()=>detail(graph));
-      }
-      if (batch) group.append(svg('text',{x:206,y:50,'text-anchor':'end',class:'node-status','font-weight':700},batch));
-      const select=()=>{selected=n.id; for(const g of drawing.querySelectorAll('[data-phase]'))g.classList.toggle('selected',g.dataset.phase===selected); detail(graph); filterPhase(n.id);};
-      group.addEventListener('click',select);group.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});drawing.append(group);
-    }
-    const scroll=target.scrollLeft;target.replaceChildren(drawing);target.scrollLeft=scroll;
-    restoredFocus?.focus({preventScroll:true});
+    ui.graph(graph, {
+      runId: run, selected, agentCount, detail: () => detail(graph),
+      select: (node) => { selected = node.id; detail(graph); filterPhase(node.id); },
+    });
     list('edges',edges.map((e)=>e.from+' → '+e.to+' · '+(kinds[e.kind]||e.kind)));
     list('graph-warnings',(graph.warnings||[]).map((w)=>'Строка '+w.line+': '+w.message)); detail(graph);
   }
@@ -562,6 +522,11 @@ export function startPanel(environment) {
     }
     $('run-lineage').hidden = !(s.lineage?.predecessor || s.lineage?.successor);
   }
+  function historyRow(item) {
+    return ui.row(item, item.id === run, runLink(item.id),
+      item.status === 'running' && item.execution && item.execution !== 'local'
+        ? executionNames[item.execution] : statuses[item.status] || item.status);
+  }
   async function loadHistory(more = false) {
     if (!run || !token) return;
     if (!more) historyFilters = { name: $('history-name').value.trim(), status: $('history-state-filter').value || '' };
@@ -576,15 +541,7 @@ export function startPanel(environment) {
       const page = await response.json();
       if (attempt !== historyAttempt) return;
       if (!response.ok) throw new Error(page.error || 'HTTP ' + response.status);
-      const rows = page.runs.map((item) => {
-        const row = el('li');
-        const link = el('a', item.name);
-        link.href = runLink(item.id);
-        if (item.id === run) link.setAttribute('aria-current', 'page');
-        const stamp = new Date(item.createdAt).toLocaleString('ru-RU');
-        row.append(link, el('span', stamp + ' · ' + (item.status === 'running' && item.execution && item.execution !== 'local' ? executionNames[item.execution] : statuses[item.status] || item.status) + (item.readOnly ? ' · только чтение' : ''), 'subtle'));
-        return row;
-      });
+      const rows = page.runs.map(historyRow);
       if (more) target.append(...rows);
       else target.replaceChildren(...rows);
       historyCursor = page.nextCursor;
@@ -720,7 +677,17 @@ export function startPanel(environment) {
     return phase ? 'graph' : ask ? 'output-title' : '';
   }
   function render(s) {
-    last=s; if(paused)return;displayed=s;
+    last=s; if(paused)return;
+    if (historyFilters && s.progress && (s.status !== displayed?.status || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
+      const current = $('history-runs').querySelector('.current');
+      if (current) {
+        const focused = current.contains(document.activeElement);
+        const row = historyRow(s);
+        current.replaceWith(row);
+        if (focused) row.querySelector('a').focus({preventScroll:true});
+      }
+    }
+    displayed=s;
     const graph=graphFor(s);
     const opened = restoreLinkedView(s, graph);
     wantedCursor=s.monitor?.outputCursor||0;
@@ -821,6 +788,14 @@ export function startPanel(environment) {
   ]) $(id).addEventListener('click', () => {
     if (displayed?.status === 'completed') void copyHandoff('save-run-feedback', instruction, { run_id: displayed.id, preview: true });
   });
+  if (window.IntersectionObserver) {
+    const observer = new window.IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      if (!historyFilters) void loadHistory();
+    });
+    observer.observe($('history-section'));
+  }
   $('history-filter').addEventListener('submit', (event) => { event.preventDefault(); void loadHistory(); });
   $('history-more').addEventListener('click', () => { if (historyCursor) void loadHistory(true); });
   window.addEventListener('hashchange', () => location.reload());

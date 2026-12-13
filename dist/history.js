@@ -40,19 +40,25 @@ export function listRunPage(engine, filters = {}) {
         (savedWorkflowId === undefined || meta.savedWorkflow?.id === savedWorkflowId));
     const page = typeof limit === "number" ? matched.slice(0, limit) : matched;
     return {
-        runs: page.map(({ id, meta, dir, readOnly }) => ({
-            id,
-            name: meta.name,
-            status: meta.status,
-            workspace: meta.workspace,
-            readOnly,
-            execution: executionState(dir, meta.status, engine.runs.get(id)?.isLive() ?? false, readOnly),
-            createdAt: meta.createdAt,
-            savedWorkflow: meta.savedWorkflow,
-            supersedes: meta.supersedes,
-            supersededBy: meta.supersededBy,
-            rerunOf: meta.rerunOf,
-        })),
+        runs: page.map(({ id, meta, dir, readOnly }) => {
+            const local = engine.runs.get(id);
+            const live = local?.isLive() ? local : undefined;
+            return {
+                id,
+                name: meta.name,
+                status: meta.status,
+                workspace: meta.workspace,
+                readOnly,
+                execution: executionState(dir, meta.status, !!live, readOnly),
+                createdAt: meta.createdAt,
+                estimatedUSD: meta.estimatedUSD ?? live?.meta.estimatedUSD,
+                progress: live?.progress() ?? meta.progress,
+                savedWorkflow: meta.savedWorkflow,
+                supersedes: meta.supersedes,
+                supersededBy: meta.supersededBy,
+                rerunOf: meta.rerunOf,
+            };
+        }),
         nextCursor: page.length < matched.length ? page.at(-1)?.id ?? null : null,
     };
 }

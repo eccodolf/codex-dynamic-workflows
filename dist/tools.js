@@ -836,6 +836,7 @@ async function workflowCreate(ctx, args, plan) {
     }
     const run = engine.createRun({
         plan,
+        estimatedUSD: estimate(compiled.askSites, script.length, engine.maxActiveAsks, plan).costUSD,
         worldCommands,
         name: name ?? "workflow",
         script,
