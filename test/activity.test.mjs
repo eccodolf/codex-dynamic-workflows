@@ -12,6 +12,28 @@ function fixture(t) {
 }
 const request={id:"ask-"+"a".repeat(24),agent:"worker",seq:1,phase:"Work"};
 
+test("process exit ends work before a question, and unobserved timestamps stay unknown", t => {
+  const dir = fixture(t), store = new ActivityStore(dir);
+  store.beginExecution("first", new Date(Date.now() - 1500).toISOString());
+  store.queue(request);
+  const first = store.beginAttempt(request.id, "1");
+  store.transition(request.id, "running", "started");
+  store.processExited(request.id, first);
+  store.transition(request.id, "waiting_question", "waiting");
+  const [question] = store.snapshot(true).attempts;
+  assert.ok(question.queuedMs >= 1500);
+  assert.ok(question.endMs >= question.startMs);
+  store.beginExecution("second", new Date().toISOString());
+  store.queue(request);
+  store.beginAttempt(request.id, "1");
+  const [old, current] = new ActivityStore(dir, true).snapshot(false).attempts;
+  assert.equal(old.endMs, question.endMs);
+  assert.equal(current.executionId, "second");
+  assert.equal(current.startMs, undefined);
+  assert.equal(current.endMs, undefined);
+  assert.equal(current.state, "unknown");
+});
+
 test("usage stays unknown until observed, counts each attempt once and rejects stale attempt output",(t)=>{
   const dir=fixture(t),store=new ActivityStore(dir);
   store.queue(request);assert.equal(store.snapshot(true).agents[0].tokens,undefined);
@@ -20,10 +42,14 @@ test("usage stays unknown until observed, counts each attempt once and rejects s
   const usage={kind:"usage",text:"usage",tokens:42,cachedTokens:10};
   store.observe(request.id,first,usage);store.observe(request.id,first,usage);
   assert.equal(store.snapshot(true).agents[0].tokens,42);
+  store.transition(request.id, "retrying", "timeout");
   const second=store.beginAttempt(request.id,"0.173.0");
   store.transition(request.id,"running","started",{pid:456});
   store.processExited(request.id,first);
   assert.equal(store.snapshot(true).agents[0].pid,456);
+  const [timedOut, retry] = new ActivityStore(dir, true).snapshot(false).attempts;
+  assert.ok(timedOut.endMs >= timedOut.startMs);
+  assert.equal(retry.endMs, undefined);
   store.observe(request.id,first,{kind:"message",text:"late old attempt"});
   store.observe(request.id,second,usage);
   assert.equal(store.snapshot(true).agents[0].tokens,84);
@@ -119,6 +145,24 @@ test("a missing output file is marked incomplete when metadata records earlier o
   assert.equal(store.output().events.length,0);
 });
 
+test("UTF-8 metadata stays within its read limit and preserves the newest cards and attempts", t => {
+  const dir = fixture(t), store = new ActivityStore(dir);
+  for (let i = 0; i < 4; i++) {
+    const id = "ask-" + i;
+    store.queue({ ...request, id, phase: "Я".repeat(200000) });
+    store.beginAttempt(id, "1");
+    store.complete(id, "done");
+  }
+  const saved = new ActivityStore(dir, true).snapshot(false);
+  assert.ok(fs.statSync(path.join(dir, "activity.json")).size <= saved.limits.bytes);
+  assert.equal(saved.storageError, undefined);
+  assert.equal(saved.truncated, true);
+  assert.equal(saved.agents.length + saved.agentsDiscarded, 4);
+  assert.equal(saved.attempts.length + saved.attemptsDiscarded, 4);
+  assert.equal(saved.agents.at(-1).id, "ask-3");
+  assert.equal(saved.attempts.at(-1).askId, "ask-3");
+});
+
 test("large local histories and metadata are bounded on read and marked as incomplete",(t)=>{
   const dir=fixture(t);
   fs.writeFileSync(path.join(dir,"activity.json"),"x".repeat(3*1024*1024));
@@ -136,4 +180,26 @@ test("large fan-outs retain a bounded recent agent list and explicitly count omi
   assert.ok(snapshot.agents.length<510);assert.ok(snapshot.agentsDiscarded>0);assert.equal(snapshot.truncated,true);
   assert.equal(snapshot.agents.at(-1).agent,"worker-509");
   assert.ok(!snapshot.agents.some(agent=>agent.agent==="worker-0"));
+});
+
+test("card eviction keeps queued retries distinct and attempt retention is bounded", t => {
+  const store = new ActivityStore(fixture(t), true);
+  const { limits } = store.snapshot(true);
+  store.queue(request);
+  for (let i = 0; i < limits.agents; i++) store.queue({ ...request, id: "queued-" + i });
+  assert.equal(store.beginAttempt(request.id, "1"), 1);
+  store.transition(request.id, "retrying", "retry");
+  assert.equal(store.beginAttempt(request.id, "1"), 2);
+  store.complete(request.id, "answer");
+  for (let i = 0; i < limits.attempts; i++) {
+    const id = "other-" + i;
+    store.queue({ ...request, id });
+    store.beginAttempt(id, "1");
+    store.complete(id, "ok");
+  }
+  const snapshot = store.snapshot(false);
+  assert.equal(snapshot.attempts.length, limits.attempts);
+  assert.equal(snapshot.attemptsDiscarded, 2);
+  assert.equal(snapshot.truncated, true);
+  assert.equal(snapshot.attempts[0].askId, "other-0");
 });

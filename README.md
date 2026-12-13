@@ -232,6 +232,22 @@ including the observed PID, CLI version, requested model, lexical phase and time
 last public CLI event. A reloaded active record is `unknown`, not proof of a live process.
 Usage remains unknown until the CLI reports it. Quiet time is not fabricated progress.
 
+`monitor.attempts` retains up to 1,000 recent attempts, including read-only turns.
+Cards and attempts share a 2 MiB metadata limit. The `agentsDiscarded` and
+`attemptsDiscarded` counters report how many older rows were dropped.
+Match them by `executionId`, `askId` and `attempt`. The offsets `queuedMs`,
+`startMs` and `endMs` measure milliseconds from the original run start. A missing
+offset means that event was not observed. Work ends at process exit, so time
+spent waiting for clarification stays separate. Replay adds no work interval.
+
+`usageBreakdown` groups observed spend by phase, original visit and requested
+model (`byPhase`, `byVisit`, `byModel`). It includes failed attempts and uses
+the full journal even when cards or intervals have been discarded. Repeated
+reports for a single attempt are cumulative. Cached tokens are already part
+of the input. Missing group keys or counts indicate unavailable information.
+`workflow_inspect` returns a bounded selection of attempts and groups with
+opaque IDs, indicates omissions with `timelineTruncated` and keeps the full totals.
+
 Public messages, commands/output, stderr, file-change summaries, tool names, plans and
 errors are streamed from `codex exec --json`; reasoning and unknown payloads are omitted.
 This is available-event streaming, not a promise of token-by-token output. Authenticated

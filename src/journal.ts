@@ -22,7 +22,7 @@ export type JournalEntry =
   | ({ k: "ask_started"; key: string } & WriteAttempt)
   | ({ k: "ask_finished"; key: string } & WriteAttempt)
   | ({ k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } } & Partial<WriteAttempt>)
-  | { k: "usage"; askId: string; attempt: number; executionId?: string; visitId?: string; tokens?: number; cachedTokens?: number }
+  | { k: "usage"; askId: string; attempt: number; executionId?: string; visitId?: string; phase?: string; model?: string; tokens?: number; cachedTokens?: number }
   | { k: "run_started"; key: string; inputHash: string; visitId?: string; cmd: string; args: string[] }
   | { k: "run"; key: string; inputHash?: string; phase?: string; visitId?: string; cmd: string; args: string[]; result: { exitCode: number; stdout: string; stderr: string } }
   | { k: "glob"; key: string; pattern: string; result: string[] }

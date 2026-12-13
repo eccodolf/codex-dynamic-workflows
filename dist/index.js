@@ -230016,6 +230016,13 @@ var init_dashboards = __esm({
 // dist/activity.js
 import * as fs3 from "node:fs";
 import * as path3 from "node:path";
+function mergeUsage(target, event) {
+  for (const key of ["tokens", "cachedTokens"]) {
+    const value = event[key];
+    if (value !== void 0 && Number.isSafeInteger(value) && value >= 0)
+      target[key] = Math.max(target[key] ?? 0, value);
+  }
+}
 function askActivityId(key) {
   return `ask-${shortHash(key, 24)}`;
 }
@@ -230035,19 +230042,23 @@ var init_activity = __esm({
     init_util2();
     ACTIVE = /* @__PURE__ */ new Set(["queued", "starting", "running", "waiting_question", "retrying", "unknown"]);
     KINDS = /* @__PURE__ */ new Set(["session", "turn", "message", "command", "stdout", "stderr", "file_change", "tool", "plan", "warning", "error", "usage", "lifecycle", "result"]);
-    LIMITS = { agents: 500, events: 2e3, bytes: 2 * 1024 * 1024, eventChars: 16384, diskBytes: 4 * 1024 * 1024 };
+    LIMITS = { agents: 500, attempts: 1e3, events: 2e3, bytes: 2 * 1024 * 1024, eventChars: 16384, diskBytes: 4 * 1024 * 1024 };
     ActivityStore = class {
       dir;
       readOnly;
       agents = /* @__PURE__ */ new Map();
-      ownedAsks = /* @__PURE__ */ new Set();
+      // A queued request can outlive its card in a large fan-out.
+      ownedAsks = /* @__PURE__ */ new Map();
+      attempts = [];
+      attemptsDiscarded = 0;
+      executionId = newId("exec");
+      started = Date.now();
       records = [];
       sizes = [];
       bytes = 0;
       diskBytes = 0;
       cursor = 0;
       lastSaved = 0;
-      usage = /* @__PURE__ */ new Map();
       agentsDiscarded = 0;
       storageError;
       constructor(dir, readOnly = false) {
@@ -230055,85 +230066,120 @@ var init_activity = __esm({
         this.readOnly = readOnly;
         this.load();
       }
-      beginExecution() {
+      beginExecution(executionId = newId("exec"), startedAt) {
+        this.executionId = executionId;
+        if (startedAt)
+          this.started = Date.parse(startedAt);
         this.ownedAsks.clear();
+      }
+      elapsed() {
+        const ms = Date.now() - this.started;
+        return ms >= 0 ? ms : void 0;
       }
       queue(input) {
         const previous = this.agents.get(input.id);
-        this.ownedAsks.add(input.id);
-        this.agents.set(input.id, { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: (/* @__PURE__ */ new Date()).toISOString(), history: "live" });
+        const item = { ...input, state: "queued", attempt: previous?.attempt ?? 0, tokens: previous?.tokens, cachedTokens: previous?.cachedTokens, queuedAt: (/* @__PURE__ */ new Date()).toISOString(), history: "live" };
+        this.ownedAsks.set(input.id, { item, queuedMs: this.elapsed() });
+        this.agents.set(input.id, item);
         if (this.agents.size > LIMITS.agents) {
           const oldest = this.agents.keys().next().value;
           this.agents.delete(oldest);
-          this.ownedAsks.delete(oldest);
           this.agentsDiscarded++;
         }
         this.transition(input.id, "queued", "queued");
       }
       transition(id2, state, text, extra = {}) {
-        const item = this.agents.get(id2);
-        if (!item)
+        const active = this.ownedAsks.get(id2);
+        if (!active)
           return;
+        const { item, current } = active;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         Object.assign(item, extra, { state });
+        if (current) {
+          current.state = state;
+          if (state === "running")
+            current.startMs ??= this.elapsed();
+        }
+        if (state === "retrying") {
+          active.current = void 0;
+          active.queuedMs = this.elapsed();
+        }
         if (state === "running")
           item.startedAt ??= now;
         if (!ACTIVE.has(state)) {
           item.endedAt = now;
           item.pid = void 0;
+          this.ownedAsks.delete(id2);
         }
         this.writeOutput(item, { kind: "lifecycle", text });
         this.flush();
       }
       beginAttempt(id2, cliVersion) {
-        const item = this.agents.get(id2);
-        if (!item)
+        const active = this.ownedAsks.get(id2);
+        if (!active)
           return 0;
+        const { item, queuedMs } = active;
         item.attempt++;
+        active.current = {
+          askId: id2,
+          executionId: this.executionId,
+          attempt: item.attempt,
+          state: "starting",
+          phase: item.phase,
+          visitId: item.visitId,
+          model: item.model,
+          queuedMs
+        };
+        this.attempts.push(active.current);
+        if (this.attempts.length > LIMITS.attempts) {
+          this.attempts.shift();
+          this.attemptsDiscarded++;
+        }
         this.transition(id2, "starting", `starting attempt ${item.attempt}`, { pid: void 0, cliVersion });
         return item.attempt;
       }
       observe(id2, attempt, event) {
-        const item = this.agents.get(id2);
-        if (!item || !this.ownedAsks.has(id2) || item.attempt !== attempt || !ACTIVE.has(item.state))
+        const active = this.ownedAsks.get(id2);
+        if (!active?.current || active.current.attempt !== attempt)
           return;
+        const { item, current } = active;
         item.lastEventAt = (/* @__PURE__ */ new Date()).toISOString();
         item.lastEvent = event.event ?? event.kind;
         if (event.sessionId)
           item.sessionId = event.sessionId;
         if (event.tokens !== void 0 || event.cachedTokens !== void 0) {
-          const key = `${id2}:${attempt}`;
-          const previous = this.usage.get(key) ?? { tokens: 0, cached: 0 };
-          if (event.tokens !== void 0)
-            item.tokens = (item.tokens ?? 0) + Math.max(0, event.tokens - previous.tokens);
-          if (event.cachedTokens !== void 0)
-            item.cachedTokens = (item.cachedTokens ?? 0) + Math.max(0, event.cachedTokens - previous.cached);
-          this.usage.set(key, { tokens: Math.max(previous.tokens, event.tokens ?? 0), cached: Math.max(previous.cached, event.cachedTokens ?? 0) });
-          if (this.usage.size > LIMITS.agents)
-            this.usage.delete(this.usage.keys().next().value);
+          const { tokens = 0, cachedTokens = 0 } = current;
+          mergeUsage(current, event);
+          if (current.tokens !== void 0)
+            item.tokens = (item.tokens ?? 0) + current.tokens - tokens;
+          if (current.cachedTokens !== void 0)
+            item.cachedTokens = (item.cachedTokens ?? 0) + current.cachedTokens - cachedTokens;
         }
         this.writeOutput(item, event);
         if (Date.now() - this.lastSaved > 250)
           this.flush();
       }
       processExited(id2, attempt) {
-        const item = this.agents.get(id2);
-        if (this.ownedAsks.has(id2) && item?.attempt === attempt) {
-          item.pid = void 0;
-          this.flush();
-        }
+        const active = this.ownedAsks.get(id2);
+        const row = active?.current?.attempt === attempt ? active.current : this.attempts.findLast((item) => item.executionId === this.executionId && item.askId === id2 && item.attempt === attempt);
+        if (!row)
+          return;
+        if (active?.current === row)
+          active.item.pid = void 0;
+        if (row.startMs !== void 0)
+          row.endMs ??= this.elapsed();
+        this.flush();
       }
       complete(id2, value) {
-        const item = this.agents.get(id2);
+        const item = this.ownedAsks.get(id2)?.item;
         if (!item)
           return;
         this.writeOutput(item, { kind: "result", text: display(value) });
         this.transition(id2, "completed", "completed");
       }
       finishPending(state, reason) {
-        for (const item of this.agents.values())
-          if (this.ownedAsks.has(item.id) && ACTIVE.has(item.state))
-            this.transition(item.id, state, reason, { pid: void 0 });
+        for (const id2 of this.ownedAsks.keys())
+          this.transition(id2, state, reason, { pid: void 0 });
       }
       /** Seed legacy answers without writes; reconcile interrupted modern completions on replay. */
       savedResult(input, value) {
@@ -230157,7 +230203,6 @@ var init_activity = __esm({
         if (this.agents.size > LIMITS.agents) {
           const oldest = this.agents.keys().next().value;
           this.agents.delete(oldest);
-          this.ownedAsks.delete(oldest);
           this.agentsDiscarded++;
         }
         this.retain({ id: ++this.cursor, askId: item.id, visitId: item.visitId, agent: item.agent, seq: item.seq, attempt: 0, kind: "result", text: truncate(display(value), LIMITS.eventChars), historical: true });
@@ -230165,10 +230210,12 @@ var init_activity = __esm({
       snapshot(owned) {
         return {
           owned,
+          attempts: this.attempts.map((row) => (row.state === "running" || row.state === "starting") && (!owned || this.ownedAsks.get(row.askId)?.current !== row) ? { ...row, state: "unknown" } : { ...row }),
+          attemptsDiscarded: this.attemptsDiscarded,
           agents: [...this.agents.values()].map((item) => (!owned || !this.ownedAsks.has(item.id)) && ACTIVE.has(item.state) ? { ...item, state: "unknown", lastKnownState: item.state } : { ...item }),
           outputCursor: this.cursor,
           retainedFrom: this.records[0]?.id ?? this.cursor + 1,
-          truncated: this.agentsDiscarded > 0 || (this.records[0]?.id ?? this.cursor + 1) > 1,
+          truncated: this.agentsDiscarded > 0 || this.attemptsDiscarded > 0 || (this.records[0]?.id ?? this.cursor + 1) > 1,
           agentsDiscarded: this.agentsDiscarded,
           storageError: this.storageError,
           limits: { ...LIMITS }
@@ -230239,7 +230286,32 @@ var init_activity = __esm({
         if (this.readOnly)
           return;
         try {
-          fs3.writeFileSync(path3.join(this.dir, "activity.json"), JSON.stringify({ version: 1, cursor: this.cursor, agents: [...this.agents.values()], agentsDiscarded: this.agentsDiscarded }), { mode: 384 });
+          const serialize = () => JSON.stringify({
+            version: 1,
+            cursor: this.cursor,
+            agents: [...this.agents.values()],
+            agentsDiscarded: this.agentsDiscarded,
+            attempts: this.attempts,
+            attemptsDiscarded: this.attemptsDiscarded
+          });
+          let body = serialize();
+          let excess = Buffer.byteLength(body) - LIMITS.bytes;
+          if (excess > 0) {
+            while (excess > 0) {
+              let oldest;
+              if (this.attempts.length > this.agents.size) {
+                oldest = this.attempts.shift();
+                this.attemptsDiscarded++;
+              } else {
+                oldest = this.agents.values().next().value;
+                this.agents.delete(oldest.id);
+                this.agentsDiscarded++;
+              }
+              excess -= Buffer.byteLength(JSON.stringify(oldest)) - 1;
+            }
+            body = serialize();
+          }
+          fs3.writeFileSync(path3.join(this.dir, "activity.json"), body, { mode: 384 });
           this.lastSaved = Date.now();
         } catch (error2) {
           this.persistenceError(error2);
@@ -230259,6 +230331,10 @@ var init_activity = __esm({
             for (const item of data.agents.slice(-LIMITS.agents)) {
               if (typeof item.id === "string" && typeof item.agent === "string" && typeof item.state === "string")
                 this.agents.set(item.id, item);
+            }
+            if (Array.isArray(data.attempts)) {
+              this.attemptsDiscarded = (data.attemptsDiscarded ?? 0) + Math.max(0, data.attempts.length - LIMITS.attempts);
+              this.attempts = data.attempts.slice(-LIMITS.attempts).filter((row) => typeof row?.askId === "string" && typeof row.executionId === "string" && Number.isSafeInteger(row.attempt) && row.attempt > 0 && (ACTIVE.has(row.state) || ["completed", "stopped", "errored"].includes(row.state)));
             }
           } catch (error2) {
             this.persistenceError(error2);
@@ -234794,6 +234870,22 @@ function acquireWorkflowOwner(dir, resource) {
     throw error2;
   }
 }
+function attemptKey({ executionId, askId, attempt }) {
+  return `${executionId ?? ""}:${askId}:${attempt}`;
+}
+function usageBy(rows, key) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const id2 = row[key] || void 0;
+    const group = groups.get(id2) ?? { [key]: id2 };
+    if (row.tokens !== void 0)
+      group.tokens = (group.tokens ?? 0) + row.tokens;
+    if (row.cachedTokens !== void 0)
+      group.cachedTokens = (group.cachedTokens ?? 0) + row.cachedTokens;
+    groups.set(id2, group);
+  }
+  return [...groups.values()];
+}
 function errLike(err) {
   if (err && typeof err === "object" && typeof err.message === "string") {
     return err;
@@ -235164,7 +235256,8 @@ var init_engine = __esm({
         this.executionId = newId("exec");
         let context;
         try {
-          this.activity.beginExecution();
+          this.meta.startedAt ??= (/* @__PURE__ */ new Date()).toISOString();
+          this.activity.beginExecution(this.executionId, this.meta.startedAt);
           this.runtimePromise = void 0;
           this.quotaCheck = void 0;
           this.result = void 0;
@@ -235189,7 +235282,6 @@ var init_engine = __esm({
           this.reportCounts.clear();
           this.replayedAsks = 0;
           this.live(`--- run "${this.meta.name}" (${this.id}) ${this.journal.all().length > 0 ? "resumed" : "started"} ---`);
-          this.meta.startedAt ??= (/* @__PURE__ */ new Date()).toISOString();
           this.meta.finishedAt = void 0;
           this.meta.progress = void 0;
           this.meta.modelFailure = void 0;
@@ -235700,7 +235792,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                       throw new Error("Run stopped before queued ask started.");
                     }
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId);
+                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
                   });
                   let escalated;
                   let result;
@@ -235721,6 +235813,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                         break;
                       }
                       task = "Finish the original task using the owner's clarification. " + JSON.stringify({ prompt, question, answer });
+                      this.activity.transition(activityId, "retrying", "continuing with clarification");
                       pending = void 0;
                     }
                     const reply = await send(task);
@@ -235794,7 +235887,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         };
       }
-      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId) {
+      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
         const generation = this.execGeneration;
         const launch = () => this.sharedAskPool.run(async () => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
@@ -235820,8 +235913,9 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 throw new Error(reason);
               }
             }
-            const attemptId = this.activity.beginAttempt(activityId, runtime.version) || this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
-            const write = sandbox === "read-only" ? void 0 : { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
+            const attemptId = this.activity.beginAttempt(activityId, runtime.version);
+            const identity = { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
+            const write = sandbox === "read-only" ? void 0 : identity;
             if (write)
               this.journal.append({ k: "ask_started", key, ...write });
             let launched = false;
@@ -235838,7 +235932,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 if (!current())
                   return;
                 if (event.kind === "usage") {
-                  this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, visitId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                  this.journal.append({ k: "usage", ...identity, phase: phase || void 0, model: opts?.model || void 0, tokens: event.tokens, cachedTokens: event.cachedTokens });
                 }
                 this.activity.observe(activityId, attemptId, event);
                 if (event.kind === "warning")
@@ -235955,26 +236049,39 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
       }
       observedUsage() {
         const attempts = /* @__PURE__ */ new Map();
+        const answers = /* @__PURE__ */ new Map();
         const trackedAsks = /* @__PURE__ */ new Set();
         const journal = this.journal.all();
+        for (const entry of journal)
+          if (entry.k === "ask")
+            answers.set(askActivityId(entry.key), entry);
         for (const entry of journal) {
           if (entry.k !== "usage")
             continue;
           trackedAsks.add(entry.askId);
-          attempts.set(`${entry.executionId ?? ""}:${entry.askId}:${entry.attempt}`, entry);
+          const key = attemptKey(entry);
+          const answer = answers.get(entry.askId);
+          const row = attempts.get(key) ?? {
+            phase: entry.phase ?? answer?.phase,
+            model: entry.model ?? answer?.model,
+            visitId: entry.visitId
+          };
+          mergeUsage(row, entry);
+          attempts.set(key, row);
+        }
+        for (const [id2, entry] of answers) {
+          if (trackedAsks.has(id2))
+            continue;
+          const row = { phase: entry.phase, visitId: entry.visitId, model: entry.model };
+          mergeUsage(row, entry);
+          attempts.set(id2, row);
         }
         const total = { tokens: 0, cachedTokens: 0 };
         for (const entry of attempts.values()) {
           total.tokens += entry.tokens ?? 0;
           total.cachedTokens += entry.cachedTokens ?? 0;
         }
-        for (const entry of journal) {
-          if (entry.k !== "ask" || trackedAsks.has(askActivityId(entry.key)))
-            continue;
-          total.tokens += entry.tokens ?? 0;
-          total.cachedTokens += entry.cachedTokens ?? 0;
-        }
-        return total;
+        return { ...total, attempts };
       }
       /** Stop the run when the declared token budget is exhausted; an amend that raises the cap resumes it. */
       enforceBudget() {
@@ -236415,7 +236522,8 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         this.artifacts = [];
         const filled = /* @__PURE__ */ new Set();
         let pendingFill;
-        const legacyActivity = this.activity.snapshot(false).agents.length === 0;
+        const { agents, agentsDiscarded } = this.activity.snapshot(false);
+        const legacyActivity = agents.length === 0 && agentsDiscarded === 0;
         for (const [index, e] of this.journal.all().entries()) {
           if (e.k === "hole_fill_started")
             pendingFill = e;
@@ -236515,8 +236623,22 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             traces.set(e.visitId, trace);
           }
         const askEntries = entries.filter((e) => e.k === "ask");
-        const { tokens, cachedTokens } = this.observedUsage();
+        const { tokens, cachedTokens, attempts } = this.observedUsage();
+        const usageBreakdown = {
+          tokens,
+          cachedTokens,
+          byPhase: usageBy(attempts.values(), "phase"),
+          byVisit: usageBy(attempts.values(), "visitId"),
+          byModel: usageBy(attempts.values(), "model")
+        };
         const monitor = this.activity.snapshot(this.executing && !this.settled);
+        for (const row of monitor.attempts) {
+          const usage = attempts.get(attemptKey(row));
+          if (usage) {
+            row.tokens = usage.tokens;
+            row.cachedTokens = usage.cachedTokens;
+          }
+        }
         const agents = /* @__PURE__ */ new Map();
         for (const e of askEntries) {
           if (e.k !== "ask")
@@ -236564,6 +236686,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }),
           agents: [...agents.values()],
           monitor,
+          usageBreakdown,
           estimatedUSD: this.meta.estimatedUSD,
           progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
           replayedAsks: this.replayedAsks,
@@ -237850,7 +237973,7 @@ function startPanel(environment, mount) {
   const { document, window, location, navigator: navigator2, fetch, EventSource, URLSearchParams: URLSearchParams2, URL: URL2, Blob, Intl: Intl2, Date: Date2, AbortSignal: AbortSignal2, setTimeout: setTimeout2, setInterval: setInterval2, clearInterval: clearInterval2 } = environment || globalThis;
   const ui = (mount || mountWorkflowUI)(document, window);
   const $ = (id2) => document.getElementById(id2);
-  const number3 = (n) => new Intl2.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n || 0);
+  const number4 = (n) => new Intl2.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n || 0);
   const states = { pending: "\u043E\u0436\u0438\u0434\u0430\u0435\u0442", active: "\u0432 \u0440\u0430\u0431\u043E\u0442\u0435", settled: "\u043D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439", waiting: "\u043D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435", stopped: "\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430" };
   const statuses = { awaiting_confirmation: "\u041D\u0443\u0436\u043D\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435", running: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F", waiting_holes: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F", completed: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D", errored: "\u041E\u0448\u0438\u0431\u043A\u0430", stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D", superseded: "\u0417\u0430\u043C\u0435\u043D\u0451\u043D" };
   const executionNames = {
@@ -237986,7 +238109,7 @@ function startPanel(environment, mount) {
   }
   const plurals = new Intl2.PluralRules("ru");
   function quantity(count2, one, few, many) {
-    return number3(count2) + " " + ({ one, few, many }[plurals.select(count2)] || many);
+    return number4(count2) + " " + ({ one, few, many }[plurals.select(count2)] || many);
   }
   const agentCount = (n) => quantity(n, "\u0430\u0433\u0435\u043D\u0442", "\u0430\u0433\u0435\u043D\u0442\u0430", "\u0430\u0433\u0435\u043D\u0442\u043E\u0432");
   function graphFor(s) {
@@ -238053,7 +238176,7 @@ function startPanel(environment, mount) {
     top.append(heading);
     const points = chart.points || [];
     if (points.length)
-      top.append(el("span", number3(points[points.length - 1].value), "latest"));
+      top.append(el("span", number4(points[points.length - 1].value), "latest"));
     card.append(top);
     if (!points.length) {
       card.append(el("p", "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0442\u043E\u0447\u0435\u043A. \u041F\u0443\u0431\u043B\u0438\u043A\u0443\u0439\u0442\u0435 report(item, " + JSON.stringify(chart.id) + ") \u0441 \u043F\u043E\u043B\u044F\u043C\u0438 \u043E\u0441\u0435\u0439.", "empty"));
@@ -238066,7 +238189,7 @@ function startPanel(environment, mount) {
     const x = (i) => 58 + (shown.length === 1 ? 280 : i / (shown.length - 1) * 590), y = (v) => 185 - (v - low) / span * 160;
     for (let i = 0; i < 3; i++) {
       const v = low + span * i / 2, py = y(v);
-      plot.append(svg("line", { x1: 55, x2: 652, y1: py, y2: py, class: "grid" }), svg("text", { x: 48, y: py + 4, "text-anchor": "end" }, number3(v)));
+      plot.append(svg("line", { x1: 55, x2: 652, y1: py, y2: py, class: "grid" }), svg("text", { x: 48, y: py + 4, "text-anchor": "end" }, number4(v)));
     }
     if (isBar) {
       const step = 590 / shown.length;
@@ -238080,7 +238203,7 @@ function startPanel(environment, mount) {
       plot.append(svg("circle", { cx: x(shown.length - 1), cy: y(shown[shown.length - 1].value), r: 4, class: "dot" }));
     }
     plot.append(svg("text", { x: 58, y: 209 }, String(shown[0].label).slice(0, 32)), svg("text", { x: 652, y: 209, "text-anchor": "end" }, String(shown[shown.length - 1].label).slice(0, 32)));
-    card.append(plot, el("p", chart.xLabel + " / " + chart.yLabel + " \xB7 " + number3(points.length) + " \u0442\u043E\u0447\u0435\u043A" + (shown.length < points.length ? " \xB7 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 200 \u043D\u0430 \u0433\u0440\u0430\u0444\u0438\u043A\u0435" : ""), "chart-caption"));
+    card.append(plot, el("p", chart.xLabel + " / " + chart.yLabel + " \xB7 " + number4(points.length) + " \u0442\u043E\u0447\u0435\u043A" + (shown.length < points.length ? " \xB7 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 200 \u043D\u0430 \u0433\u0440\u0430\u0444\u0438\u043A\u0435" : ""), "chart-caption"));
     const details = el("details");
     details.append(el("summary", "\u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u044F"));
     const table = el("table");
@@ -238090,14 +238213,14 @@ function startPanel(environment, mount) {
     const body = el("tbody");
     for (const p of points.slice(-100)) {
       const row = el("tr");
-      row.append(el("td", p.label), el("td", number3(p.value)));
+      row.append(el("td", p.label), el("td", number4(p.value)));
       body.append(row);
     }
     table.append(head, body);
     details.append(table);
     card.append(details);
     if (chart.invalidItems)
-      card.append(el("p", "\u041F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439: " + number3(chart.invalidItems), "warnings"));
+      card.append(el("p", "\u041F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439: " + number4(chart.invalidItems), "warnings"));
     return card;
   }
   function age(start, end) {
@@ -238163,7 +238286,7 @@ function startPanel(environment, mount) {
     if (item.startedAt)
       parts.push("\u0434\u043B\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C " + age(item.startedAt, item.endedAt));
     parts.push(agentTiming(item));
-    parts.push(item.tokens === void 0 ? "usage \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D" : number3(item.tokens) + " \u0442\u043E\u043A\u0435\u043D\u043E\u0432" + (item.cachedTokens === void 0 ? " \xB7 \u043A\u044D\u0448 \u043D\u0435 \u0441\u043E\u043E\u0431\u0449\u0451\u043D" : " \xB7 " + number3(item.cachedTokens) + " \u0438\u0437 \u043A\u044D\u0448\u0430"));
+    parts.push(item.tokens === void 0 ? "usage \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D" : number4(item.tokens) + " \u0442\u043E\u043A\u0435\u043D\u043E\u0432" + (item.cachedTokens === void 0 ? " \xB7 \u043A\u044D\u0448 \u043D\u0435 \u0441\u043E\u043E\u0431\u0449\u0451\u043D" : " \xB7 " + number4(item.cachedTokens) + " \u0438\u0437 \u043A\u044D\u0448\u0430"));
     if (item.error)
       parts.push("\u041E\u0448\u0438\u0431\u043A\u0430: " + item.error);
     text("agent-detail", parts.join(" \xB7 "));
@@ -238171,7 +238294,7 @@ function startPanel(environment, mount) {
   function drawAgents(s) {
     const monitor = s.monitor || {}, agents = monitor.agents || [], target = $("agents");
     const count2 = (state) => agents.filter((a) => effectiveState(a) === state).length;
-    text("monitor-summary", number3(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \xB7 " + number3(count2("running")) + " \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 " + number3(count2("queued")) + " \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438" + (count2("unknown") ? " \xB7 " + number3(count2("unknown")) + " \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : ""));
+    text("monitor-summary", number4(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \xB7 " + number4(count2("running")) + " \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 " + number4(count2("queued")) + " \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438" + (count2("unknown") ? " \xB7 " + number4(count2("unknown")) + " \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : ""));
     const notes = [];
     if (s.readOnly)
       notes.push("\u0418\u0441\u0442\u043E\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F \u0437\u0430\u043F\u0438\u0441\u044C \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435.");
@@ -238197,12 +238320,12 @@ function startPanel(environment, mount) {
         byStatus[state].push(item);
     }
     for (const [option, label] of stateOptions) {
-      const caption = label + " \xB7 " + number3(byStatus[option.value].length);
+      const caption = label + " \xB7 " + number4(byStatus[option.value].length);
       if (option.textContent !== caption)
         option.textContent = caption;
     }
     const shown = byStatus[stateFilter.value] || matching;
-    text("agent-visibility", "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E " + number3(shown.length) + " \u0438\u0437 " + number3(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432");
+    text("agent-visibility", "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E " + number4(shown.length) + " \u0438\u0437 " + number4(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432");
     $("agent-phase-clear").hidden = ui.matches();
     text("agent-phase-clear", (ui.selection.phaseId || "\u041F\u0440\u043E\u0445\u043E\u0434") + " \xB7 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440");
     const ids = new Set(agents.map((a) => a.id));
@@ -238269,7 +238392,7 @@ function startPanel(environment, mount) {
       target.textContent = value;
       target.scrollTop = following ? target.scrollHeight : scroll;
     }
-    const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number3(matching.length) + " \u0438\u0437 " + number3(scoped.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number3(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
+    const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number4(matching.length) + " \u0438\u0437 " + number4(scoped.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number4(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
     text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. \u0418\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
   }
   async function loadOutput() {
@@ -238353,9 +238476,9 @@ function startPanel(environment, mount) {
       const agents = new Set([...(s.agents || []).map((item) => item.name), ...(s.monitor?.agents || []).map((item) => item.agent)].filter(Boolean));
       defineValues($("completion-stats"), [
         ["\u0414\u043B\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C", Number.isFinite(s.durationMs) ? elapsedTime(s.durationMs) : "\u2014"],
-        ["\u0422\u043E\u043A\u0435\u043D\u044B", Number.isFinite(s.tokens) ? number3(s.tokens) : "\u2014"],
-        ["\u0410\u0433\u0435\u043D\u0442\u044B", number3(agents.size)],
-        ["\u0424\u0430\u0437\u044B", Array.isArray(s.phases) ? number3(s.phases.length) : "\u2014"]
+        ["\u0422\u043E\u043A\u0435\u043D\u044B", Number.isFinite(s.tokens) ? number4(s.tokens) : "\u2014"],
+        ["\u0410\u0433\u0435\u043D\u0442\u044B", number4(agents.size)],
+        ["\u0424\u0430\u0437\u044B", Array.isArray(s.phases) ? number4(s.phases.length) : "\u2014"]
       ]);
       const primary = (s.artifacts || []).find((item) => item.primary);
       $("primary-artifact").hidden = !primary;
@@ -238421,7 +238544,7 @@ function startPanel(environment, mount) {
       const list2 = el("dl", void 0, "report-metrics");
       defineValues(list2, metrics.map((metric) => [
         metric.label,
-        number3(metric.value) + (typeof metric.unit === "string" && metric.unit ? " " + metric.unit : "")
+        number4(metric.value) + (typeof metric.unit === "string" && metric.unit ? " " + metric.unit : "")
       ]));
       card.append(list2);
     }
@@ -238517,8 +238640,8 @@ function startPanel(environment, mount) {
       if (previous.size) {
         const details = el("details");
         details.append(el("summary", "\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0435 \u0432\u0435\u0440\u0441\u0438\u0438"));
-        for (const [number4, { preview, html }] of [...previous].sort(([a], [b]) => b - a)) {
-          details.append(el("span", "\u0412\u0435\u0440\u0441\u0438\u044F " + number4, "subtle"), artifactLinks(item, number4, preview, html));
+        for (const [number5, { preview, html }] of [...previous].sort(([a], [b]) => b - a)) {
+          details.append(el("span", "\u0412\u0435\u0440\u0441\u0438\u044F " + number5, "subtle"), artifactLinks(item, number5, preview, html));
         }
         card.append(details);
       }
@@ -238534,7 +238657,7 @@ function startPanel(environment, mount) {
       return s.status === "completed" ? "0" : "\u2014";
     if (!known.length)
       return "\u2014";
-    return (known.length < agents.length || s.monitor?.agentsDiscarded ? "\u2265 " : "") + number3(known.reduce((sum, a) => sum + a[field2], 0));
+    return (known.length < agents.length || s.monitor?.agentsDiscarded ? "\u2265 " : "") + number4(known.reduce((sum, a) => sum + a[field2], 0));
   }
   function drawLineage(s) {
     for (const [id2, info, label] of [
@@ -238579,7 +238702,7 @@ function startPanel(environment, mount) {
         target.replaceChildren(...rows);
       historyCursor = page.nextCursor;
       $("history-more").hidden = !historyCursor;
-      text("history-status", target.children.length ? "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: " + number3(target.children.length) : "\u0417\u0430\u043F\u0443\u0441\u043A\u043E\u0432 \u043F\u043E \u044D\u0442\u043E\u043C\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u043D\u0435\u0442.");
+      text("history-status", target.children.length ? "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: " + number4(target.children.length) : "\u0417\u0430\u043F\u0443\u0441\u043A\u043E\u0432 \u043F\u043E \u044D\u0442\u043E\u043C\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u043D\u0435\u0442.");
     } catch (error2) {
       if (attempt === historyAttempt)
         text("history-status", "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E: " + error2.message);
@@ -238667,7 +238790,7 @@ function startPanel(environment, mount) {
           return row;
         });
         $("saved-runs").replaceChildren(...rows);
-        text("saved-status", rows.length ? "\u0428\u0430\u0431\u043B\u043E\u043D\u043E\u0432: " + number3(rows.length) : "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 workflow \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.");
+        text("saved-status", rows.length ? "\u0428\u0430\u0431\u043B\u043E\u043D\u043E\u0432: " + number4(rows.length) : "\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 workflow \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.");
       }
     } catch (error2) {
       if (attempt === savedAttempt)
@@ -238751,8 +238874,8 @@ function startPanel(environment, mount) {
     text("workspace", s.workspace || "\u041D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u0430");
     text("history-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435 \xB7" : "");
     text("cli-runtime", s.codexRuntime ? "Codex CLI " + s.codexRuntime.version + " \xB7 " + s.codexRuntime.source : "\u0412\u0435\u0440\u0441\u0438\u044F CLI \u0435\u0449\u0451 \u043D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u0430");
-    text("active-count", number3(graph.nodes.filter((n) => n.state === "active").length) + " / " + number3(graph.nodes.length));
-    text("tokens", usageText(s, "tokens") + (s.budget ? " / " + number3(s.budget.cap) : ""));
+    text("active-count", number4(graph.nodes.filter((n) => n.state === "active").length) + " / " + number4(graph.nodes.length));
+    text("tokens", usageText(s, "tokens") + (s.budget ? " / " + number4(s.budget.cap) : ""));
     text("cached", usageText(s, "cachedTokens"));
     const gs = JSON.stringify(graph);
     if (graphStamp !== gs) {
@@ -239563,7 +239686,6 @@ data: ${snapshot}
 import { createHash as createHash4 } from "node:crypto";
 function tableRow(meta2) {
   const { id: id2, name, status: status2, createdAt, estimatedUSD, progress } = meta2;
-  const number3 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
   const stats = progress && number3(progress.total) !== void 0 && number3(progress.usage) !== void 0 ? { total: progress.total, done: number3(progress.done), failed: number3(progress.failed), usage: progress.usage } : void 0;
   return {
     run_id: id2,
@@ -239572,6 +239694,35 @@ function tableRow(meta2) {
     createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : void 0,
     estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : void 0,
     progress: stats
+  };
+}
+function inspectionMetrics(monitor, usage, ids) {
+  const project = ({ phase, visitId, model, tokens, cachedTokens }) => ({
+    phase: phase ? ids.get(phase) : void 0,
+    visitId: typeof visitId === "string" ? inspectionId(visitId) : void 0,
+    model: typeof model === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(model) ? model : void 0,
+    tokens: number3(tokens),
+    cachedTokens: number3(cachedTokens)
+  });
+  const attempts = monitor.attempts.slice(-96).map((row) => ({
+    ...project(row),
+    executionId: inspectionId(row.executionId),
+    askId: inspectionId(row.askId),
+    attempt: row.attempt,
+    state: row.state,
+    queuedMs: number3(row.queuedMs),
+    startMs: number3(row.startMs),
+    endMs: number3(row.endMs)
+  }));
+  const byPhase = usage.byPhase.filter((row) => !row.phase || ids.has(row.phase)).map(project);
+  const byVisit = usage.byVisit.slice(-128).map(project);
+  const byModel = usage.byModel.slice(-16).map(project);
+  return {
+    truncated: monitor.attemptsDiscarded > 0 || monitor.attempts.length > attempts.length || usage.byPhase.length > byPhase.length || usage.byVisit.length > byVisit.length || usage.byModel.length > byModel.length,
+    data: attempts.length || byModel.length ? {
+      attempts,
+      usageBreakdown: { tokens: usage.tokens, cachedTokens: usage.cachedTokens, byPhase, byVisit, byModel }
+    } : {}
   };
 }
 function inspectionResult(run, recent) {
@@ -239625,7 +239776,8 @@ function inspectionResult(run, recent) {
       exitReason: exitReason?.match(/^(?:break|continue|condition|return|error)$/)?.[0]
     }))
   };
-  const timelineTruncated = visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
+  const metrics = inspectionMetrics(monitor, snapshot.usageBreakdown, ids);
+  const timelineTruncated = metrics.truncated || visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
   const counts = (value) => Array.isArray(value) ? value.length : 0;
   const summary = {
     run_id: run.id,
@@ -239647,10 +239799,10 @@ function inspectionResult(run, recent) {
     current.progress ??= snapshot.progress;
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram }
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data }
   };
 }
-var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
+var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
 var init_mcp_app = __esm({
   "dist/mcp-app.js"() {
     "use strict";
@@ -239677,6 +239829,7 @@ var init_mcp_app = __esm({
         additionalProperties: false
       }
     };
+    number3 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
     inspectionId = (id2) => shortHash(id2, 20);
     bridge = `(() => {
   if (window.parent === window) return;
@@ -243093,11 +243246,11 @@ import { parseArgs as parseArgs2 } from "node:util";
 function integer4(value, flag, fallback, max) {
   if (value === void 0)
     return fallback;
-  const number3 = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number3) || number3 < 1 || number3 > max) {
+  const number4 = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number4) || number4 < 1 || number4 > max) {
     throw new Error(flag + " must be an integer from 1 to " + max);
   }
-  return number3;
+  return number4;
 }
 function readHistory(workspace2, pluginRoot2, project) {
   if (project !== void 0 && !path22.isAbsolute(project))

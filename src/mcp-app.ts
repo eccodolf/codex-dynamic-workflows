@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ActivityStore } from "./activity.js";
 import { GRAPH, RUN_TABLE, THEME_BUTTON, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
-import type { RunMeta, WfRun } from "./engine.js";
+import type { RunMeta, UsageBreakdown, WfRun } from "./engine.js";
 import type { PhaseGraph } from "./graph.js";
 import { shortHash, truncate } from "./util.js";
 
@@ -29,10 +29,10 @@ export const MCP_APP_TOOL = {
 };
 
 type RunRow = Pick<RunMeta, "id" | "name" | "status" | "createdAt" | "progress" | "estimatedUSD">;
+const number = (value?: number) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 function tableRow(meta: RunRow) {
   const { id, name, status, createdAt, estimatedUSD, progress } = meta;
-  const number = (value?: number) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
   const stats: RunMeta["progress"] = progress && number(progress.total) !== undefined && number(progress.usage) !== undefined
     ? { total: progress.total, done: number(progress.done), failed: number(progress.failed), usage: progress.usage } : undefined;
   return {
@@ -44,6 +44,30 @@ function tableRow(meta: RunRow) {
 }
 
 export const inspectionId = (id: string) => shortHash(id, 20);
+
+function inspectionMetrics(monitor: ReturnType<ActivityStore["snapshot"]>, usage: UsageBreakdown, ids: Map<string, string>) {
+  const project = ({ phase, visitId, model, tokens, cachedTokens }: UsageBreakdown["byPhase"][number]) => ({
+    phase: phase ? ids.get(phase) : undefined,
+    visitId: typeof visitId === "string" ? inspectionId(visitId) : undefined,
+    model: typeof model === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(model) ? model : undefined,
+    tokens: number(tokens), cachedTokens: number(cachedTokens),
+  });
+  const attempts = monitor.attempts.slice(-96).map(row => ({
+    ...project(row), executionId: inspectionId(row.executionId), askId: inspectionId(row.askId),
+    attempt: row.attempt, state: row.state,
+    queuedMs: number(row.queuedMs), startMs: number(row.startMs), endMs: number(row.endMs),
+  }));
+  const byPhase = usage.byPhase.filter(row => !row.phase || ids.has(row.phase)).map(project);
+  const byVisit = usage.byVisit.slice(-128).map(project);
+  const byModel = usage.byModel.slice(-16).map(project);
+  return {
+    truncated: monitor.attemptsDiscarded > 0 || monitor.attempts.length > attempts.length ||
+      usage.byPhase.length > byPhase.length || usage.byVisit.length > byVisit.length || usage.byModel.length > byModel.length,
+    data: attempts.length || byModel.length ? {
+      attempts, usageBreakdown: { tokens: usage.tokens, cachedTokens: usage.cachedTokens, byPhase, byVisit, byModel },
+    } : {},
+  };
+}
 
 interface PhaseVisit {
   name: string;
@@ -102,7 +126,8 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
       exitReason: exitReason?.match(/^(?:break|continue|condition|return|error)$/)?.[0],
     })),
   };
-  const timelineTruncated = visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
+  const metrics = inspectionMetrics(monitor, snapshot.usageBreakdown as UsageBreakdown, ids);
+  const timelineTruncated = metrics.truncated || visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
   const counts = (value: unknown) => Array.isArray(value) ? value.length : 0;
   const summary = {
     run_id: run.id,
@@ -123,7 +148,7 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
   if (run.meta.status === "running") current.progress ??= snapshot.progress as RunMeta["progress"];
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram },
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data },
   };
 }
 
