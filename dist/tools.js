@@ -42,6 +42,7 @@ export const TOOLS = [
                 name: str("Optional short run label."),
                 strategy: { type: "string", enum: strategies, description: "Override automatic selection. See summary.plan.reason for the rationale." },
                 items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
+                max_verification_rounds: { type: "integer", enum: [1, 2], description: "Default 1. Set 2 to allow one author revision and a fresh read-only check after rejection." },
                 sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
                 model: str("Optional Codex model."),
                 max_concurrency: int("Maximum parallel agents."),
@@ -367,7 +368,7 @@ export async function callTool(ctx, name, args) {
                 const { task, strategy, items, name, workspace, model, max_concurrency, max_tokens, sandbox = "read-only", invocation } = args;
                 if (sandbox !== "read-only" && sandbox !== "workspace-write")
                     throw new Error("Unsupported plan sandbox.");
-                const { plan, script } = planWorkflow(task, strategy, items, sandbox === "workspace-write");
+                const { plan, script } = planWorkflow(task, strategy, items, sandbox === "workspace-write", args.max_verification_rounds);
                 return await workflowCreate(ctx, {
                     script, name: name ?? plan.strategy, workspace, model, max_concurrency, max_tokens, sandbox, invocation, world_commands: "deny",
                 }, plan);
