@@ -6,10 +6,45 @@ import * as vm from "node:vm";
 import { Engine, realmContext } from "../dist/engine.js";
 import { analyzePhases } from "../dist/graph.js";
 import { buildExecSource } from "../dist/transform.js";
-import { makeWorkspace, setupStub, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
+import { makeWorkspace, readStubCalls, setupStub, stubLogPath, waitFor, workflowFixture } from "./helpers.mjs";
 let ws, engine;
 before(() => { ws=makeWorkspace("wf-review"); setupStub(path.join(ws,".stub")); process.env.WF_STUB_LOG=stubLogPath(ws); engine=new Engine(ws); });
 after(() => { delete process.env.WF_STUB_LOG; try { fs.rmSync(ws,{recursive:true,force:true,maxRetries:5,retryDelay:200}); } catch {} });
+
+test("replaying a corrected read-only answer preserves both attempts and their original visit", async () => {
+  const run = engine.createRun({ name: "attempts", sandbox: "read-only", script: workflowFixture(`
+    interface Verdict { approved: boolean; feedback: string }
+    phase("Review");
+    const verdict = await agent("judge", { model: "review-model" }).ask<Verdict>("BADJSON");
+    await hole<void>("next", "finish");
+    return verdict;
+  `) });
+  const before = readStubCalls(ws).length;
+  await run.startExecution();
+  assert.equal(run.meta.status, "waiting_holes", JSON.stringify(run.snapshot().error));
+  const { monitor: { attempts }, phaseInstances: [original] } = run.snapshot();
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts.map(a => [a.attempt, a.state, a.tokens, a.cachedTokens]),
+    [[1, "retrying", 1234, 500], [2, "completed", 1234, 500]]);
+  for (const a of attempts) {
+    assert.ok(a.executionId && a.executionId === attempts[0].executionId);
+    assert.equal(a.visitId, original.visitId);
+    assert.ok(0 <= a.queuedMs && a.queuedMs <= a.startMs && a.startMs <= a.endMs);
+  }
+  assert.ok(attempts[1].queuedMs >= attempts[0].endMs);
+  assert.ok(run.journal.all().filter(e => e.k === "usage").every(e => e.executionId === attempts[0].executionId));
+  assert.equal(run.fillHole("next", "return;").ok, true);
+  await waitFor(() => run.meta.status === "completed");
+  const restored = new Engine(ws).getRun(run.id);
+  const { monitor, usageBreakdown, tokens } = restored.snapshot();
+  assert.deepEqual(monitor.attempts, attempts);
+  assert.notEqual(monitor.agents[0].visitId, original.visitId);
+  assert.equal(readStubCalls(ws).length - before, 2);
+  assert.equal(tokens, attempts[0].tokens + attempts[1].tokens);
+  assert.equal(tokens, restored.progress().usage);
+  assert.deepEqual(usageBreakdown.byVisit, [{ visitId: original.visitId, tokens, cachedTokens: 1000 }]);
+  assert.deepEqual(usageBreakdown.byModel, [{ model: "review-model", tokens, cachedTokens: 1000 }]);
+});
 
 test("reports introduced by one hole fill do not duplicate on a later fill", async () => {
   const run=engine.createRun({name:"nested-fill",script:workflowFixture(`await artifact.chart("p", {x:{field:"x"},y:{field:"y"}}); await hole<void>("first", "fill");`)});

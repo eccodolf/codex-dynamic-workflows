@@ -290,6 +290,16 @@ Use `workflow_amend` when the script itself needs a correction.
   (`auto_confirm`).
 - After start, loop `workflow_wait` — it returns on every change (status, new hole, new
   question) or after its timeout with `timedOut: true`, and carries a full snapshot.
+  For repeated phases, match `monitor.agents[].visitId` to the current
+  `phaseInstances[].visitId`. Read `loopPath` from outermost to innermost.
+  Check `historical`, `branchId` and `exitReason` before describing a retry.
+  Leave missing branch and visit information unknown on older runs.
+  Match `monitor.attempts` by `executionId`, `askId` and `attempt`. The optional
+  `queuedMs`, `startMs` and `endMs` are offsets from the original run start.
+  Read totals from `usageBreakdown` and its `byPhase`, `byVisit` and `byModel`
+  groups. Cached input is included. Replaying a saved answer adds no attempt
+  or cost. Check `timelineTruncated` before using the compact `workflow_inspect`
+  rows to explain individual attempts.
   The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
   (with its token cost) and status lands there, timestamped. Tell the user they can
   `tail -f` it to watch the run with their own eyes.
@@ -304,6 +314,9 @@ Use `workflow_amend` when the script itself needs a correction.
   Show the draft and obtain explicit approval before starting.
 - Resolve a writable agent's clarification in the original run before amending.
   If the run stopped while waiting, resume it to reopen the same question.
+  If the token budget prevents completion, verify the edits and external effects
+  with the owner. Use `workflow_create` with a higher `max_tokens` for the
+  remaining work only. Include the clarification and omit completed edits.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).

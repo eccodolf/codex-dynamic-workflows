@@ -194,6 +194,34 @@ test("Desktop switches between its compact list and the selected pass's live tim
   assert.equal(compact.querySelector('[aria-pressed=true]').dataset.ask, "ask1");
 });
 
+test("attempt metrics use opaque identifiers and keep full totals in a bounded inspection", async t => {
+  const { engine, workspace, connect } = await fixture(t);
+  const run = engine.createRun({ workspace, name: "Metrics", script: workflowFixture('phase("Review"); return 1;') });
+  const attempts = [];
+  for (let i = 0; i < 130; i++) {
+    const identity = {
+      executionId: "PRIVATE_EXEC", askId: "PRIVATE_ASK" + i, attempt: 1, visitId: "PRIVATE_VISIT" + i,
+      phase: "Review", model: i === 129 ? "C:\\PRIVATE_MODEL" : "fixture-model", tokens: 10, cachedTokens: 2,
+    };
+    run.journal.append({ k: "usage", ...identity });
+    attempts.push({ ...identity, state: "completed", queuedMs: 1, startMs: 2, endMs: 3, prompt: "PRIVATE_PROMPT" });
+  }
+  run.journal.close();
+  fs.writeFileSync(path.join(run.dir, "activity.json"), JSON.stringify({ version: 1, agents: [], attempts }));
+  const client = await connect({ enabled: true, supported: true });
+  const result = await client.callTool({ name: "workflow_inspect", arguments: { run_id: run.id } });
+  const summary = result.structuredContent;
+  assert.equal(summary.timelineTruncated, true);
+  assert.equal(summary.attempts.length, 96);
+  assert.equal(summary.usageBreakdown.byVisit.length, 128);
+  assert.equal(summary.usageBreakdown.tokens, 1300);
+  assert.equal(summary.usageBreakdown.cachedTokens, 260);
+  assert.equal(summary.usageBreakdown.byPhase[0].phase, "0");
+  assert.equal(summary.usageBreakdown.byVisit.at(-1).visitId, summary.attempts.at(-1).visitId);
+  assert.equal(summary.attempts.at(-1).endMs, 3);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
+});
+
 test("Desktop links opaque calls to nested passes and keeps the project table independent", () => {
   const { document } = parseHTML(MCP_APP_CONTENT.text);
   let listen;
@@ -204,11 +232,17 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   post({ id:1, result:{ protocolVersion:"2026-01-26" } });
   const meta = { id:"wf-one", name:"One", status:"completed", createdAt:new Date().toISOString() };
   const other = { ...meta, id:"wf-two", name:"Two" };
+  const agents = [1, 2].map(i => ({
+    phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
+    id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
+  }));
+  const attempts = agents.map(({ id, visitId, phase, state, attempt }) => ({
+    executionId:"PRIVATE_EXEC", askId:id, visitId, phase, state, attempt, tokens:10,
+  }));
   const snapshot = {
-    monitor:{ agentsDiscarded:0, agents:[1, 2].map(i => ({
-      phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
-      id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
-    })) },
+    monitor:{ agentsDiscarded:0, agents, attempts, attemptsDiscarded:0 },
+    usageBreakdown:{ tokens:20, cachedTokens:0, byPhase:[{ phase:"Test", tokens:20 }],
+      byVisit:attempts.map(({ visitId, tokens }) => ({ visitId, tokens })), byModel:[{ tokens:20 }] },
     phaseGraph:{ nodes:["Test","Review"].map(id => ({ id, label:id, state:"settled" })),
       edges:[{ from:"Test", to:"Review", kind:"control" }] },
     phaseInstances:[1, 2].map(i => ({
@@ -222,11 +256,15 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
     post({ method:"ui/notifications/tool-result", params });
     return params.structuredContent;
   }
-  const { diagram, timeline } = show();
+  const { diagram, timeline, attempts: projected, usageBreakdown } = show();
   const right = timeline[0].agents[1];
   assert.ok(right.askId && right.visitId);
   assert.equal(timeline[0].phaseId, diagram.nodes[0].id);
   assert.equal(right.visitId, diagram.visits[1].visitId);
+  assert.equal(projected[1].askId, right.askId);
+  assert.equal(projected[1].visitId, right.visitId);
+  assert.equal(projected[1].phase, timeline[0].phaseId);
+  assert.equal(usageBreakdown.byVisit[1].visitId, right.visitId);
   assert.notEqual(right.askId, timeline[0].agents[0].askId);
   document.getElementById("graph-actual").click();
   assert.equal(document.querySelector(".edge"), null, "parallel completions are not a path");

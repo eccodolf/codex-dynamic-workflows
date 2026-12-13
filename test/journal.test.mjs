@@ -23,6 +23,17 @@ test("append then reload preserves entries and the cache", () => {
   assert.equal(log.line, "hello");
 });
 
+test("a 0.9.0 journal loads without manufacturing visit ownership or branch outcomes", () => {
+  const dir = tmpDir();
+  const file = path.join(dir, "journal.jsonl");
+  fs.copyFileSync(new URL("./fixtures/journal-0.9.0.jsonl", import.meta.url), file);
+  const journal = new Journal(dir, true);
+  assert.deepEqual(journal.all()[1], { k: "phase", name: "Review", seq: 0, loop: 13, iteration: 1 });
+  const answer = journal.get("a2|reviewer|1|sample");
+  assert.equal(answer.result, "ok");
+  assert.equal(answer.visitId, undefined);
+});
+
 test("a torn final line is tolerated on load", () => {
   const dir = tmpDir();
   const j = new Journal(dir);

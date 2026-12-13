@@ -32,19 +32,21 @@ export function analyzePhases(source) {
             graph.edges.push({ from, to, kind });
         }
     }
-    function stamp(n, phase) {
+    function stamp(n, phase, marker) {
         const previous = sites.get(n.getStart(sf));
         if (previous) {
             if (previous.phase !== phase) {
                 previous.phase = "";
                 warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
             }
+            if (previous.marker !== marker)
+                previous.marker = undefined;
             return;
         }
         const key = `${phase}|${n.getText(sf)}`;
         const occurrence = siteCounts.get(key) ?? 0;
         siteCounts.set(key, occurrence + 1);
-        sites.set(n.getStart(sf), { phase, id: `site-${shortHash(key, 16)}-${occurrence}` });
+        sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
     }
     function unwrap(n) {
         while (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isParenthesizedExpression(n))
@@ -207,6 +209,14 @@ export function analyzePhases(source) {
                     return next ? label + " → " + next : label;
                 });
                 hint(f, "switch (" + conditionText(n.expression) + ") · " + cases.join(" · "));
+                const condition = expression(n.expression, f);
+                for (const clause of n.caseBlock.clauses) {
+                    const arm = fork(f);
+                    arm.frontier = union(arm.frontier, condition);
+                    for (const s of clause.statements)
+                        statement(s, arm);
+                    f.returned = union(f.returned, arm.returned);
+                }
             }
             warning(n, "This statement's phase dependencies are not fully inferred.");
         }
@@ -244,8 +254,9 @@ export function analyzePhases(source) {
                 for (const from of f.frontier)
                     edge(from, id, "control");
                 f.phase = id;
+                f.marker = n.getStart(sf);
                 f.frontier = new Set();
-                stamp(n, id);
+                stamp(n, id, f.marker);
                 return new Set();
             }
             if (named(n.expression, "future")) {
@@ -264,6 +275,7 @@ export function analyzePhases(source) {
                 if (fill && (ts.isArrowFunction(fill) || ts.isFunctionExpression(fill))) {
                     const child = fork(f);
                     child.phase = id;
+                    child.marker = undefined;
                     child.frontier = new Set([id]);
                     return closure(fill, child);
                 }
@@ -280,7 +292,7 @@ export function analyzePhases(source) {
                     hint(f, "Promise." + prop.name.text);
                 }
                 if (prop.name.text === "ask" || (named(prop.expression, "world") && prop.name.text === "run")) {
-                    stamp(n, f.phase);
+                    stamp(n, f.phase, f.marker);
                     for (const from of inputs)
                         edge(from, f.phase, "data");
                     return new Set(f.phase ? [f.phase] : []);
@@ -298,7 +310,7 @@ export function analyzePhases(source) {
                 return union(inputs, expression(prop.expression, f));
             }
             if (named(n.expression, "report"))
-                stamp(n, f.phase);
+                stamp(n, f.phase, f.marker);
             const helper = ts.isIdentifier(n.expression) && helpers.get(n.expression.text);
             if (helper) {
                 const key = n.expression.getText(sf);
