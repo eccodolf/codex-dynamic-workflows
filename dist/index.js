@@ -229864,7 +229864,7 @@ var init_journal = __esm({
           const previous = this.writes.get(entry.key);
           if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
             return;
-          this.writes.set(entry.key, { ...entry, state: "open" });
+          this.writes.set(entry.key, { ...entry, state: "open", needsCorrection: previous?.needsCorrection });
         } else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
           const write = entry.key && this.writes.get(entry.key);
           if (write || entry.executionId !== void 0) {
@@ -229875,7 +229875,11 @@ var init_journal = __esm({
             } else {
               if (write.state !== "open" || write.executionId !== entry.executionId || write.askId !== entry.askId || write.attempt !== entry.attempt)
                 return;
-              write.state = entry.k === "question" ? "question" : "finished";
+              if (entry.k === "ask_finished") {
+                write.needsCorrection ||= entry.needsCorrection;
+                write.state = write.needsCorrection ? "interrupted" : "finished";
+              } else
+                write.state = entry.k === "question" ? "question" : "finished";
             }
           }
         } else if (entry.k === "outcome") {
@@ -235915,7 +235919,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     if (error2 === void 0)
                       break;
                     if (write)
-                      this.journal.append({ k: "ask_finished", key, ...write });
+                      this.journal.append({ k: "ask_finished", key, ...write, needsCorrection: true });
                     if (corrections++)
                       throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(reply.text, 800)}`);
                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -235964,13 +235968,11 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
       }
       async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
         let retries = 0;
-        const execute = async () => {
+        const execute = async (runtime) => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
           this.checkDispatch(generation);
-          this.activity.transition(activityId, "starting", "checking Codex launcher");
+          this.activity.transition(activityId, "starting", "starting Codex");
           this.notify();
-          this.checkDispatch(generation);
-          const runtime = await this.prepareRuntime();
           const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
           const attempt = async () => {
             if (this.quotaCheck)
@@ -236076,14 +236078,18 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             }
           }
         };
-        const launch = () => {
+        return this.dispatch(generation, async () => {
+          const runtime = await this.prepareRuntime();
           this.checkDispatch(generation);
-          return this.sharedAskPool.run(execute);
-        };
-        return this.dispatch(generation, () => this.askPool.run(() => {
-          this.checkDispatch(generation);
-          return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
-        }));
+          const launch = () => {
+            this.checkDispatch(generation);
+            return this.sharedAskPool.run(() => execute(runtime));
+          };
+          return this.askPool.run(() => {
+            this.checkDispatch(generation);
+            return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
+          });
+        });
       }
       prepareRuntime() {
         if (!this.runtimePromise) {
@@ -240421,13 +240427,20 @@ var init_schedules = __esm({
           const runId = occurrenceId(schedule);
           const previousId = schedule.lastOccurrence?.runId;
           if (previousId && previousId !== runId) {
-            const previous = this.findRun(previousId);
+            let previous = this.findRun(previousId);
+            const seen = /* @__PURE__ */ new Set();
+            while (previous?.meta.supersededBy) {
+              if (seen.has(previous.id))
+                throw new Error("Circular amendment history for scheduled run " + previousId);
+              seen.add(previous.id);
+              previous = this.engine.getRun(previous.meta.supersededBy);
+            }
             if (previous?.meta.pauseState)
-              return { scheduleId: id2, state: "busy", runId: previousId };
+              return { scheduleId: id2, state: "busy", runId: previous.id };
             if (previous && previous.meta.status === "running") {
               const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
               if (state !== "interrupted")
-                return { scheduleId: id2, state: "busy", runId: previousId };
+                return { scheduleId: id2, state: "busy", runId: previous.id };
             }
           }
           const plan = schedule.plan;

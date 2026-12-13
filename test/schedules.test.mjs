@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { rpcClient, rpcBody } from "./rpc.mjs";
-import { setupStub, workflowFixture } from "./helpers.mjs";
+import { setupStub, waitFor, workflowFixture } from "./helpers.mjs";
 import { Engine } from "../dist/engine.js";
 import { ScheduleStore } from "../dist/schedules.js";
 import { Store } from "../dist/store.js";
@@ -174,6 +174,16 @@ test("a paused occurrence parked at a hole defers the next tick across restarts"
   assert.equal(later.state, "busy");
   assert.equal(later.runId, first.runId);
   assert.equal(engine.listRuns().length, 1);
+  const successor = engine.amendRun(engine.getRun(first.runId), { name: "renamed gate" });
+  await waitFor(() => successor.meta.status === "waiting_holes");
+  assert.equal(successor.meta.pauseState, "paused");
+  const [afterAmendment] = await schedules.tick(now + 3_600_000);
+  assert.equal(afterAmendment.state, "busy");
+  assert.equal(afterAmendment.runId, successor.id);
+  assert.equal(engine.listRuns().length, 2);
+  successor.meta.supersededBy = first.runId;
+  successor.saveMeta();
+  assert.match((await schedules.tick(now + 3_600_000))[0].error, /Circular amendment/);
 });
 
 test("disabling a schedule survives CLI restarts and prevents a due launch", async (t) => {

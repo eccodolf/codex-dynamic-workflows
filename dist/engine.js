@@ -1134,7 +1134,7 @@ export class WfRun {
                                 if (error === undefined)
                                     break;
                                 if (write)
-                                    this.journal.append({ k: "ask_finished", key, ...write });
+                                    this.journal.append({ k: "ask_finished", key, ...write, needsCorrection: true });
                                 if (corrections++)
                                     throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(reply.text, 800)}`);
                                 this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -1171,13 +1171,11 @@ export class WfRun {
     }
     async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
         let retries = 0;
-        const execute = async () => {
+        const execute = async (runtime) => {
             const current = () => this.executing && !this.stopped && generation === this.execGeneration;
             this.checkDispatch(generation);
-            this.activity.transition(activityId, "starting", "checking Codex launcher");
+            this.activity.transition(activityId, "starting", "starting Codex");
             this.notify();
-            this.checkDispatch(generation);
-            const runtime = await this.prepareRuntime();
             const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
             const attempt = async () => {
                 if (this.quotaCheck)
@@ -1286,14 +1284,18 @@ export class WfRun {
                 }
             }
         };
-        const launch = () => {
+        return this.dispatch(generation, async () => {
+            const runtime = await this.prepareRuntime();
             this.checkDispatch(generation);
-            return this.sharedAskPool.run(execute);
-        };
-        return this.dispatch(generation, () => this.askPool.run(() => {
-            this.checkDispatch(generation);
-            return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
-        }));
+            const launch = () => {
+                this.checkDispatch(generation);
+                return this.sharedAskPool.run(() => execute(runtime));
+            };
+            return this.askPool.run(() => {
+                this.checkDispatch(generation);
+                return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
+            });
+        });
     }
     prepareRuntime() {
         if (!this.runtimePromise) {

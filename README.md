@@ -455,7 +455,8 @@ commands. Active work finishes normally. The run can finish if it needs no
 more work. Snapshots and CLI `list`, `status` and `watch` report `pauseState`
 as `pausing` while active processes finish, then `paused`. The usual `status`,
 questions and holes remain visible. You can answer a question or fill a hole
-without releasing the queue. An approved amendment inherits the pause.
+without releasing the queue. An approved amendment inherits the pause and
+continues to defer the next scheduled occurrence.
 
 Use `workflow_resume({ run_id })` to continue a live queue in place.
 Disconnecting from the service preserves the pause. A paused quota retry
@@ -480,9 +481,10 @@ reconstructs shared turns from saved prompts and results in a fresh Codex
 session before new work. Live turns on the same agent continue with `exec resume`.
 For a process-bound server, run `node dist/index.js` without arguments.
 
-If a writable Codex process fails or stops before its reply reaches the journal,
-`workflow_status` reports `writeOutcome: "unknown"`. Resume, quota recovery
-and amendment are blocked to avoid repeating an edit. Check the workspace
+If a writable Codex process fails or stops before a valid reply reaches the
+journal, `workflow_status` reports `writeOutcome: "unknown"`. This includes
+stopping while a typed correction is pending. Resume, quota recovery and
+amendment are blocked to avoid repeating an edit. Check the workspace
 diff and any external effects, including work by a surviving child process.
 Use `workflow_stop` if the interrupted run still shows as running. After review,
 `workflow_rerun` prepares a fresh draft for explicit approval. It repeats

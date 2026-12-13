@@ -309,6 +309,7 @@ Use `workflow_amend` when the script itself needs a correction.
   `workflow_resume` replays it from the journal. An escalation that was waiting when the
   process died is re-parked under its original id — it does not cost another ask.
 - When `writeOutcome` is `"unknown"`, a writable agent may already have changed files.
+  This includes stopping a writable ask before a typed correction settles.
   Check for a surviving worker, inspect the diff and verify external effects with the
   owner. Resume and amendment are blocked. Use `workflow_stop` if still running.
   After review, prepare a fresh draft with `workflow_rerun` only if repeating the

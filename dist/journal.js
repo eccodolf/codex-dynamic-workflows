@@ -130,7 +130,7 @@ export class Journal {
             const previous = this.writes.get(entry.key);
             if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
                 return;
-            this.writes.set(entry.key, { ...entry, state: "open" });
+            this.writes.set(entry.key, { ...entry, state: "open", needsCorrection: previous?.needsCorrection });
         }
         else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
             const write = entry.key && this.writes.get(entry.key);
@@ -146,7 +146,13 @@ export class Journal {
                     if (write.state !== "open" || write.executionId !== entry.executionId ||
                         write.askId !== entry.askId || write.attempt !== entry.attempt)
                         return;
-                    write.state = entry.k === "question" ? "question" : "finished";
+                    // A malformed reply may follow edits, even if the corrective turn fails to launch.
+                    if (entry.k === "ask_finished") {
+                        write.needsCorrection ||= entry.needsCorrection;
+                        write.state = write.needsCorrection ? "interrupted" : "finished";
+                    }
+                    else
+                        write.state = entry.k === "question" ? "question" : "finished";
                 }
             }
         }

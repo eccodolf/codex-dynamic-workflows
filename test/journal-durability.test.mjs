@@ -55,6 +55,18 @@ test("killing the host after an edit cannot dispatch the writer again", async (t
   assert.equal(fs.readFileSync(edits, "utf8"), "edit\n");
 });
 
+test("failure to launch a correction cannot clear a prior writable turn", (t) => {
+  const ws = makeWorkspace("wf-correction-journal");
+  const journal = new Journal(ws);
+  t.after(() => { journal.close(); fs.rmSync(ws, { recursive: true, force: true }); });
+  const marker = { key: "key", askId: "writer", executionId: "current" };
+  journal.append({ k: "ask_started", ...marker, attempt: 1 });
+  journal.append({ k: "ask_finished", ...marker, attempt: 1, needsCorrection: true });
+  journal.append({ k: "ask_started", ...marker, attempt: 2 });
+  journal.append({ k: "ask_finished", ...marker, attempt: 2 });
+  assert.ok(new Journal(ws, true).unfinishedWrite);
+});
+
 test("only the matching writable attempt can settle or enter the amendment cache", (t) => {
   const ws = makeWorkspace("wf-write-journal");
   const journal = new Journal(ws);

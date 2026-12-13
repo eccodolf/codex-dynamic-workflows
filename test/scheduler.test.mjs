@@ -67,6 +67,57 @@ test("pause drains active asks, yields slots and resumes the same live queue", a
   }
 });
 
+test("stopping at a paused writable correction cannot repeat the original edits", async () => {
+  const ws = makeWorkspace("wf-paused-correction");
+  const owner = new Engine(ws);
+  const run = owner.createRun({ name: "typed edit", sandbox: "workspace-write", script: workflowFixture(`
+    interface Verdict { approved: boolean; feedback: string }
+    return await agent("writer").ask<Verdict>("BADJSON WRITE_THEN_WAIT");
+  `) });
+  const edit = path.join(ws, "writes.txt");
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => fs.existsSync(edit));
+    run.pause();
+    fs.writeFileSync(path.join(ws, "release-reply"), "");
+    await waitFor(() => run.dispatchGate);
+    run.stop("stop before correction");
+    await execution;
+    const restored = new Engine(ws).getRun(run.id);
+    assert.equal(restored.snapshot().writeOutcome, "unknown");
+    assert.throws(() => restored.resume(), /unknown/);
+    assert.throws(() => owner.amendRun(restored, { name: "retry edit" }), /unknown/);
+    assert.equal(fs.readFileSync(edit, "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+    run.journal.close();
+    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("a slow launcher probe holds no agent permits when paused", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1, adaptiveModelSlots: true });
+  const run = limited.createRun({ name: "slow probe", script: workflowFixture('return await agent().ask("slow-probe");') });
+  let release;
+  run.prepareRuntime = () => new Promise(resolve => { release = resolve; });
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => release);
+    run.pause();
+    assert.equal(run.meta.pauseState, "paused");
+    assert.equal(limited.sharedAskPool.active, 0);
+    assert.equal(run.askPool.active, 0);
+    const other = limited.createRun({ name: "independent", script: workflowFixture('return await agent().ask("other-probe");') });
+    await other.startExecution();
+    assert.equal(other.meta.status, "completed");
+  } finally {
+    run.stop("cleanup");
+    release?.();
+    await execution;
+  }
+});
+
 test("a pause while waiting for the shared slot prevents launch and survives retuning", async () => {
   const limited = new Engine(workspace, { maxActiveAsks: 1 });
   const run = limited.createRun({ name: "shared pause", script: workflowFixture('return await agent().ask("shared-pause");') });
