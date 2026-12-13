@@ -91,6 +91,7 @@ test("tools/list exposes the workflow tool surface over MCP", async () => {
   assert.equal(new Set(names).size, names.length);
   assert.ok(names.includes("workflow_create"));
   assert.ok(names.includes("workflow_wait"));
+  assert.ok(names.includes("workflow_pause"));
   assert.ok(names.includes("workflow_list_models"));
   assert.ok(res.result.tools.every((t) => t.inputSchema && t.description));
 });

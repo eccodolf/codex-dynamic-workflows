@@ -12,6 +12,51 @@ export function projectKey(project) {
     catch { /* Historical projects can be offline. */ }
     return process.platform === "win32" ? key.toLowerCase() : key;
 }
+function modelKey({ models, model }) {
+    const ids = models ?? [model];
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim()))
+        return;
+    return JSON.stringify([...new Set(ids)].sort());
+}
+export function historicalEstimate(engine, meta) {
+    const models = modelKey(meta);
+    if (!models || !meta.scriptDigest)
+        return;
+    const project = projectKey(meta.workspace);
+    const durations = [], tokens = [];
+    let runs;
+    try {
+        runs = engine.listRuns();
+    }
+    catch {
+        return;
+    } // An offline history root must not block planning.
+    for (const { meta: run } of runs) {
+        if (run.status !== "completed" || run.id === meta.id || run.supersedes || run.replayedAsks ||
+            run.progress?.total === 0 || run.effectiveConcurrency === null ||
+            run.scriptDigest !== meta.scriptDigest || run.maxConcurrency !== meta.maxConcurrency ||
+            (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta.effectiveConcurrency ?? meta.maxConcurrency) ||
+            modelKey(run) !== models || typeof run.workspace !== "string" || !path.isAbsolute(run.workspace) ||
+            projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
+            continue;
+        const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+        const usage = run.progress?.usage;
+        if (!Number.isSafeInteger(elapsed) || elapsed < 0 || usage === undefined || !Number.isSafeInteger(usage) || usage < 0)
+            continue;
+        durations.push(elapsed);
+        tokens.push(usage);
+    }
+    const count = durations.length;
+    if (!count)
+        return;
+    durations.sort((a, b) => a - b);
+    tokens.sort((a, b) => a - b);
+    const p50 = Math.ceil(count * .5) - 1, p90 = Math.ceil(count * .9) - 1;
+    return {
+        count, p50Ms: durations[p50], p50Tokens: tokens[p50],
+        ...(count >= 10 ? { p90Ms: durations[p90], p90Tokens: tokens[p90] } : {}),
+    };
+}
 export function listRunPage(engine, filters = {}) {
     const project = filters.project;
     if (project !== undefined && (typeof project !== "string" || !path.isAbsolute(project))) {
@@ -47,6 +92,7 @@ export function listRunPage(engine, filters = {}) {
                 id,
                 name: meta.name,
                 status: meta.status,
+                pauseState: meta.pauseState,
                 workspace: meta.workspace,
                 readOnly,
                 execution: executionState(dir, meta.status, !!live, readOnly),

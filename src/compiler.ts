@@ -42,6 +42,7 @@ export interface CompileResult {
   resultSchemas: Record<string, ResultContract>;
   /** Every model id the script names: agent({ model }) literals and model() table values. */
   models: string[];
+  usesDefaultModel: boolean;
   /** Field shape of interface types, for runtime validation of typed ask results. */
   typeShape: Record<string, { required: string[]; optional: string[] }>;
 }
@@ -313,6 +314,7 @@ export function compileWorkflow(
   const typeDecls = new Map<string, string>();
   const typeShapes = new Map<string, { required: string[]; optional: string[] }>();
   const models = new Set<string>();
+  let usesDefaultModel = false;
   const constTables = new Map<string, ts.ObjectLiteralExpression>();
   const typeUses = new Set<string>();
 
@@ -446,7 +448,7 @@ export function compileWorkflow(
         if (ts.isStringLiteral(init)) models.add(init.text);
         else if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === "model") void 0;
         else diag(modelProp, 'the agent model is a string literal or model(key, table) — extract computed ids into a routing table');
-      }
+      } else usesDefaultModel = true;
     }
 
     // artifact ids are literals — what a run can publish is fixed at submit
@@ -618,6 +620,7 @@ export function compileWorkflow(
     resultSchemas,
     typeShape,
     models: [...models].sort(),
+    usesDefaultModel,
   };
 
   function diag(n: ts.Node, message: string): void {

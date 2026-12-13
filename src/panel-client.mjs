@@ -29,7 +29,7 @@ export function startPanel(environment, mount) {
   let savedAttempt = 0, currentTemplate;
   const savedFields = new Map();
   let linkedAgent = '', firstView = true, graphStamp = '', chartStamp = '', resultStamp = '', pendingStamp = '';
-  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
+  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch, ambiguousAttempt;
   let outputLoaded = false, outputTruncated = false, outputFailure = '', following = true;
   const outputIds = new Set(), agentRows = new Map();
   const params = new URLSearchParams(location.hash.slice(1));
@@ -48,11 +48,20 @@ export function startPanel(environment, mount) {
     if (s.status === 'waiting_holes' && s.execution === 'interrupted') return 'idle';
     return s.execution || (s.status === 'running' ? (s.monitor?.owned ? 'local' : 'unknown') : 'idle');
   }
+  function queueStatus(s, label) {
+    if (!s.pauseState) return label;
+    const queue = s.pauseState === 'pausing' ? 'Пауза очереди · Завершаются операции' : 'Очередь на паузе';
+    return label === statuses.running ? queue : label + ' · ' + queue;
+  }
   function runStatus(s) {
+    return queueStatus(s, executionStatus(s));
+  }
+  function executionStatus(s) {
     if (s.status !== 'running') return statuses[s.status] || s.status;
     const execution = visibleExecution(s);
     if (execution !== 'local') return executionNames[execution] || executionNames.unknown;
     if (!s.questions?.length) return statuses.running;
+    if (s.pauseState === 'paused') return 'Нужен ответ';
     return s.monitor?.agents?.some((item) => workingStates.has(item.state)) ? 'Выполняется · нужен ответ' : 'Нужен ответ';
   }
   function drawExecution(s) {
@@ -67,6 +76,8 @@ export function startPanel(environment, mount) {
     else if (execution === 'interrupted' || (s.status === 'stopped' && !s.stopReason?.startsWith('budget_exceeded'))) {
       message = 'В Codex можно возобновить этот запуск с сохранённых шагов.';
       prompt = 'Проверь состояние запуска ' + s.id + ' и дождись моего подтверждения перед workflow_resume.';
+    } else if (s.pauseState) {
+      message = 'Продолжить работу очереди можно в Codex.';
     } else if (s.status === 'awaiting_confirmation') {
       message = 'Подтвердите план запуска в Codex.';
       prompt = 'Покажи план запуска ' + s.id + ' и дождись моего подтверждения перед workflow_start.';
@@ -185,6 +196,7 @@ export function startPanel(environment, mount) {
     return seconds<60?seconds+' с':seconds<3600?Math.floor(seconds/60)+' мин '+seconds%60+' с':Math.floor(seconds/3600)+' ч '+Math.floor(seconds%3600/60)+' мин';
   }
   function effectiveState(item) {
+    if (item.state === 'retrying' && Number.isSafeInteger(item.endMs) && item.endMs >= 0) return 'retrying';
     return activeStates.has(item.state)&&(!online||!displayed?.monitor?.owned)?'unknown':agentStates[item.state]?item.state:'unknown';
   }
   function agentTiming(item) {
@@ -198,9 +210,14 @@ export function startPanel(environment, mount) {
     for(const item of displayed?.monitor?.agents||[]) { const row=agentRows.get(item.id);if(row)row.time.textContent=agentTiming(item); }
     drawAgentDetail();
   }
+  function selectedAttempt(monitor) {
+    const { askId, attempt, executionId } = ui.selection;
+    return attempt !== undefined && monitor?.attempts?.find(a => a.askId === askId && a.attempt === attempt && a.executionId === executionId);
+  }
   function drawAgentDetail() {
-    const item=(displayed?.monitor?.agents||[]).find((a)=>a.id===ui.selection.askId);
-    text('output-title',item?item.agent+' · запрос #'+item.seq:'Публичный вывод · '+(ui.matches()?'все агенты':'по фильтру'));
+    const attempt = selectedAttempt(displayed?.monitor);
+    const item=displayed?.monitor?.agents?.find(a => a.id === ui.selection.askId && (ui.selection.attempt === undefined || a.visitId === ui.selection.visitId));
+    text('output-title',item?item.agent+' · запрос #'+item.seq:attempt?'Запрос из истории':'Публичный вывод · '+(ui.matches()?'все агенты':'по фильтру'));
     $('agent-output-link').hidden = !item;
     $('detail-links').hidden = !item;
     setDetailLink('ask-permalink', item && runLink(run, { ask: item.id }));
@@ -208,6 +225,16 @@ export function startPanel(environment, mount) {
     const phase = item && displayed?.phaseGraph?.nodes?.find((node) => node.id === item.phase);
     setDetailLink('agent-phase-link', phase && runLink(run, { phase: phase.id, ask: item.id }));
     $('all-agents').setAttribute('aria-pressed',String(!ui.selection.askId));
+    if (ui.selection.attempt !== undefined && !attempt) {
+      text('agent-detail', 'Выбранной попытки №' + ui.selection.attempt + ' больше нет в снимке. Фильтр вывода сохранён.');
+      return;
+    }
+    if (attempt) {
+      text('agent-detail', [attempt.phase, 'попытка ' + attempt.attempt, ui.agentStates[effectiveState(attempt)], attempt.model,
+        attempt.tokens !== undefined && number(attempt.tokens) + ' токенов',
+        attempt.cachedTokens !== undefined && number(attempt.cachedTokens) + ' из кэша'].filter(Boolean).join(' · '));
+      return;
+    }
     if(!item){text('agent-detail','Сообщения, команды и результаты запросов. Тишина сама по себе не означает ошибку.');return;}
     if(item.history==='saved_result'){text('agent-detail','Сохранённый ответ из журнала. Исторический поток и время запуска недоступны.');return;}
     if(item.history==='replayed'){text('agent-detail','Ответ восстановлен из журнала без нового запуска CLI. Точное время завершения не записано.');return;}
@@ -223,6 +250,11 @@ export function startPanel(environment, mount) {
   }
   function drawAgents(s) {
     const monitor=s.monitor||{},agents=monitor.agents||[],target=$('agents');
+    ui.progress({
+      nodes:s.phaseGraph?.nodes, visits:s.phaseInstances, attempts:monitor.attempts?.map(a => ({...a, state:effectiveState(a)})),
+      calls:agents.map(a => ({askId:a.id, name:a.agent, phaseId:a.phase, visitId:a.visitId, attempt:a.attempt, replayed:a.history==='replayed', state:effectiveState(a)})),
+      usageBreakdown:s.usageBreakdown, estimatedUSD:s.estimatedUSD, truncated:monitor.attemptsDiscarded || monitor.agentsDiscarded,
+    });
     const count=(state)=>agents.filter((a)=>effectiveState(a)===state).length;
     text('monitor-summary',number(agents.length)+' запросов · '+number(count('running'))+' выполняется · '+number(count('queued'))+' в очереди'+(count('unknown')?' · '+number(count('unknown'))+' без подтверждения':''));
     const notes=[];
@@ -263,7 +295,7 @@ export function startPanel(environment, mount) {
       }
       const state=effectiveState(item);row.button.dataset.state=state;row.button.setAttribute('aria-pressed',String(ui.selection.askId===item.id));
       row.name.textContent=item.agent;row.state.textContent=agentStates[state];
-      row.caption.textContent=(item.phase||'Без фазы')+' · запрос #'+item.seq+(item.attempt?' · попытка '+item.attempt:'');
+      row.caption.textContent=(item.phase||'Без фазы')+' · запрос #'+item.seq+(item.attempt&&item.history!=='replayed'?' · попытка '+item.attempt:'');
       row.time.textContent=agentTiming(item);return row.button;
     });
     if(!buttons.length)target.replaceChildren(el('p',agents.length?'Нет запросов по выбранным фильтрам.':'Агентских запросов пока нет. Фазы и команды видны ниже.','empty'));
@@ -283,19 +315,25 @@ export function startPanel(environment, mount) {
   }
   function drawOutput() {
     const needle=$('output-search').value.toLocaleLowerCase('ru-RU'),kind=$('output-kind').value;
-    const {attempt} = ui.selection;
-    const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase,a.visitId)).map(a => [a.id,a.visitId]));
-    const scoped = outputRecords.filter(event =>
-      (!included || (included.has(event.askId) && included.get(event.askId) === event.visitId)) &&
-      (attempt === undefined || attempt === event.attempt));
+    const {attempt, visitId, askId, executionId} = ui.selection;
+    // Output omits executionId. Trimming an older attempt cannot disambiguate its events.
+    const sameAttempt = a => a && a.askId === askId && a.visitId === visitId && a.attempt === attempt;
+    const ambiguous = attempt !== undefined && (sameAttempt(ambiguousAttempt) ||
+      displayed.monitor?.attempts?.some(a => sameAttempt(a) && a.executionId !== executionId));
+    ambiguousAttempt = ambiguous ? ui.selection : undefined;
+    const included = attempt === undefined && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase,a.visitId)).map(a => [a.id,a.visitId]));
+    const scoped = ambiguous ? [] : outputRecords.filter(event => attempt === undefined
+      ? !included || (included.has(event.askId) && included.get(event.askId) === event.visitId)
+      : sameAttempt(event));
     const matching=scoped.filter((event)=>(kind==='all'||outputGroups[kind]?.includes(event.kind))&&(!needle||formatOutput(event).toLocaleLowerCase('ru-RU').includes(needle)));
     const shown=matching.slice(-1000),target=$('output'),scroll=target.scrollTop;
-    const value=shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
+    const value = ambiguous ? 'Нельзя разделить вывод попыток с одним номером из разных исполнений.'
+      : shown.length?shown.map(formatOutput).join('\n\n'):!outputLoaded?'Загрузка вывода…':outputRecords.length?'Нет событий по выбранному фильтру.':'Публичного вывода пока нет. Для старых записей доступны только сохранённые ответы.';
     if(target.textContent!==value){target.textContent=value;target.scrollTop=following?target.scrollHeight:scroll;}
     const counts = needle || kind !== 'all'
       ? 'Найдено ' + number(matching.length) + ' из ' + number(scoped.length) + ' сохранённых событий'
       : number(shown.length) + ' событий';
-    text('output-status',outputFailure||((paused?'Отображение на паузе. Исполнение не остановлено. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
+    text('output-status',outputFailure||((paused?'Отображение на паузе. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
   }
   async function loadOutput() {
     const epoch=outputEpoch,targetCursor=wantedCursor;
@@ -487,9 +525,9 @@ export function startPanel(environment, mount) {
       updateExportLinks();
       $('run-exports').hidden = false;
     }
-    const stamp=JSON.stringify([s.status,s.readOnly,s.result,s.reports,s.artifacts,s.artifactVersions]);if(resultStamp===stamp)return;resultStamp=stamp;
+    const stamp=JSON.stringify([s.status,s.pauseState,s.readOnly,s.result,s.reports,s.artifacts,s.artifactVersions]);if(resultStamp===stamp)return;resultStamp=stamp;
     text('result',s.result!==undefined?valueText(s.result):['completed','stopped','errored','superseded'].includes(s.status)?'Итог workflow в этой записи недоступен. Сохранённые ответы агентов — в консоли выше.':'Итог ещё не получен.');
-    text('result-state',s.readOnly?'История · только чтение':statuses[s.status]||s.status);
+    text('result-state',s.readOnly?'История · только чтение':queueStatus(s, statuses[s.status]||s.status));
     const artifacts=(s.artifacts||[]).map((item)=>{
       const card=el('article',undefined,'artifact-entry'+(item.primary?' primary':''));
       card.append(el('strong',(item.primary?'Основной материал · ':'')+(item.title||item.id)),el('code',item.path||'Путь не указан'),el('p',(item.kind||'Артефакт')+' · версия '+(item.version||1),'subtle'));
@@ -517,6 +555,7 @@ export function startPanel(environment, mount) {
     $('reports').replaceChildren(...(reports.length?reports:[el('p','Сообщений report() пока нет.','empty')]));
   }
   function usageText(s,field) {
+    if (s.usageBreakdown) return ui.usageValue(s.usageBreakdown, field);
     const agents=s.monitor?.agents||[],known=agents.filter((a)=>typeof a[field]==='number');
     if(!agents.length)return s.status==='completed'?'0':'—';
     if(!known.length)return '—';
@@ -537,9 +576,9 @@ export function startPanel(environment, mount) {
     $('run-lineage').hidden = !(s.lineage?.predecessor || s.lineage?.successor);
   }
   function historyRow(item) {
-    return ui.row(item, item.id === run, runLink(item.id),
+    return ui.row(item, item.id === run, runLink(item.id), queueStatus(item,
       item.status === 'running' && item.execution && item.execution !== 'local'
-        ? executionNames[item.execution] : statuses[item.status] || item.status);
+        ? executionNames[item.execution] : statuses[item.status] || item.status));
   }
   async function loadHistory(more = false) {
     if (!run || !token) return;
@@ -693,7 +732,7 @@ export function startPanel(environment, mount) {
   }
   function render(s) {
     last=s; if(paused)return;
-    if (historyFilters && s.progress && (s.status !== displayed?.status || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
+    if (historyFilters && s.progress && (s.status !== displayed?.status || s.pauseState !== displayed?.pauseState || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
       const current = $('history-runs').querySelector('.current');
       if (current) {
         const focused = current.contains(document.activeElement);
@@ -712,9 +751,10 @@ export function startPanel(environment, mount) {
     text('cli-runtime',s.codexRuntime?'Codex CLI '+s.codexRuntime.version+' · '+s.codexRuntime.source:'Версия CLI ещё не проверена');
     text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
     text('tokens',usageText(s,'tokens')+(s.budget?' / '+number(s.budget.cap):''));text('cached',usageText(s,'cachedTokens'));
+    ui.forecast(s.forecast, s.durationMs, s.progress?.usage);
     const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph, initial);}else if(ui.selection.phaseId)detail(graph);
-    if (ui.selection.askId && !(s.monitor?.agents || []).some((agent) => agent.id === ui.selection.askId)) ui.select();
-    else if (ui.selection.visitId || ui.selection.phaseId) drawOutput();
+    if (ui.selection.askId && ui.selection.attempt === undefined && !s.monitor?.agents?.some(agent => agent.id === ui.selection.askId)) ui.select();
+    else if (ui.selection.visitId || ui.selection.phaseId || ui.selection.attempt !== undefined) drawOutput();
     const charts=JSON.stringify(s.dashboards||[]);if(chartStamp!==charts){chartStamp=charts;$('charts').replaceChildren(...((s.dashboards||[]).length?s.dashboards.map(drawChart):[el('p','Пользовательские метрики не объявлены. Монитор агентов работает без artifact.chart.','empty')]));}
     drawLineage(s);drawExecution(s);drawOverview(s);drawAgents(s);drawResults(s);
     if (opened) {
@@ -770,7 +810,7 @@ export function startPanel(environment, mount) {
     if (target?.id === 'saved-section' && !savedAttempt) void loadSaved();
     target?.scrollIntoView();if(target?.id==='main'||target?.id==='output-title'||target?.id==='results-section'||target?.id==='history-section'||target?.id==='saved-section'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   });
-  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе · исполнение продолжается':online?'Связь с панелью · SSE':'Нет соединения');});
+  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе':online?'Связь с панелью · SSE':'Нет соединения');});
   $('agent-search').addEventListener('input',()=>{linkedAgent='';if(displayed)drawAgents(displayed);});
   stateFilter.addEventListener('change',()=>{if(displayed)drawAgents(displayed);});
   $('agent-phase-clear').addEventListener('click',()=>ui.select());

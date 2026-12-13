@@ -288,6 +288,7 @@ export function compileWorkflow(scriptPath, source, mode) {
     const typeDecls = new Map();
     const typeShapes = new Map();
     const models = new Set();
+    let usesDefaultModel = false;
     const constTables = new Map();
     const typeUses = new Set();
     // ---- parse (unwrapped, so positions match the file on disk) ----
@@ -426,6 +427,8 @@ export function compileWorkflow(scriptPath, source, mode) {
                 else
                     diag(modelProp, 'the agent model is a string literal or model(key, table) — extract computed ids into a routing table');
             }
+            else
+                usesDefaultModel = true;
         }
         // artifact ids are literals — what a run can publish is fixed at submit
         if (ts.isCallExpression(node) &&
@@ -597,6 +600,7 @@ export function compileWorkflow(scriptPath, source, mode) {
         resultSchemas,
         typeShape,
         models: [...models].sort(),
+        usesDefaultModel,
     };
     function diag(n, message) {
         const nodeSource = n.getSourceFile();

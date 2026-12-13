@@ -52,6 +52,7 @@ function watchRecord(run: WfRun) {
     id: run.id,
     name: run.meta.name.slice(0, 256),
     status: run.meta.status,
+    pauseState: run.meta.pauseState,
     execution: snapshot.execution,
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,

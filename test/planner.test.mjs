@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
+import { historicalEstimate } from "../dist/history.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
 import { planWorkflow, strategies } from "../dist/planner.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitRun } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor, waitRun } from "./helpers.mjs";
 
 function fixture(t) {
   const ws = makeWorkspace("wf-planner");
@@ -16,7 +17,7 @@ function fixture(t) {
   process.env.WF_STUB_LOG = stubLogPath(ws);
   t.after(async () => {
     await ctx.viewer?.close();
-    for (const key of ["CODEX_BIN", "WF_STUB_LOG"]) {
+    for (const key of ["CODEX_BIN", "WF_STUB_LOG", "CODEX_HOME"]) {
       if (old[key] === undefined) delete process.env[key];
       else process.env[key] = old[key];
     }
@@ -30,6 +31,128 @@ function fixture(t) {
   };
   return { ws, call, ok, ctx };
 }
+
+test("nearest ranks only use complete, comparable runs with independently sorted usage", () => {
+  const meta = { id:"draft", workspace:process.cwd(), model:"base", maxConcurrency:2, scriptDigest:"digest" };
+  const rows = [];
+  const sample = (target = meta) => historicalEstimate({ listRuns:() => rows }, target);
+  const add = (n, extras) => rows.push({ meta:{
+    ...meta, id:String(n), status:"completed", startedAt:new Date(0).toISOString(),
+    finishedAt:new Date(n * 1000).toISOString(), progress:{ total:1, usage:(11 - n) * 100 }, ...extras,
+  } });
+  for (const change of [
+    { workspace:path.join(meta.workspace, "other") }, { model:"different" }, { status:"stopped" },
+    { maxConcurrency:1 }, { scriptDigest:"changed" }, { models:["different"] }, { startedAt:"?" },
+    { progress:{ total:1 } }, { progress:{ total:1, usage:-1 } }, { replayedAsks:1 },
+    { finishedAt:undefined }, { supersedes:"other" }, { model:undefined }, { id:meta.id }, { models:[] },
+  ]) add(1, change);
+  assert.equal(sample(), undefined);
+  for (let i = 9; i > 0; i--) add(i);
+  assert.deepEqual(sample(), { count:9, p50Ms:5000, p50Tokens:600 });
+  add(10);
+  assert.deepEqual(sample(), { count:10, p50Ms:5000, p90Ms:9000, p50Tokens:500, p90Tokens:900 });
+  assert.equal(sample({ ...meta, model:undefined }), undefined);
+  assert.equal(historicalEstimate({ listRuns() { throw new Error("offline"); } }, meta), undefined);
+  add(1, { models:["critic"] });
+  add(1, { models:["critic", "base"] });
+  assert.deepEqual(sample({ ...meta, models:["base", "critic"] }), { count:1, p50Ms:1000, p50Tokens:1000 });
+});
+
+test("mixed-model history is frozen at preview, refreshed on configuration and preserved after restart", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const script = 'await Promise.all([agent("a").ask("a"),agent("b", { model:"critic" }).ask("b")]);';
+  const create = () => ok("workflow_create", { script, model:"base", max_concurrency:2 });
+  const first = await create();
+  assert.equal(first.summary.estimate.historical, undefined);
+  const start = async ({ run_id, confirmation }) => {
+    await ok("workflow_start", { run_id, confirmation });
+    const run = ctx.engine.getRun(run_id);
+    assert.equal(await waitRun(run), "completed", JSON.stringify(run.snapshot().error));
+    return run.snapshot();
+  };
+  const previous = await start(first);
+  const second = await create();
+  const expected = { count:1, p50Ms:previous.durationMs, p50Tokens:2468 };
+  assert.deepEqual(second.summary.estimate.historical, expected);
+  assert.deepEqual((await ok("workflow_rerun", { run_id:first.run_id })).summary.estimate.historical, expected);
+  const configure = max_concurrency => ok("workflow_configure_draft", { run_id:second.run_id, max_concurrency });
+  assert.equal((await configure(1)).summary.estimate.historical, undefined);
+  const revised = await configure(2);
+  assert.deepEqual(revised.summary.estimate.historical, expected);
+  await start(await create());
+  assert.deepEqual((await ok("workflow_draft", { run_id:second.run_id })).summary.estimate.historical, expected);
+  await start(revised);
+  const loaded = new Engine(ws).getRun(second.run_id).snapshot();
+  assert.deepEqual(loaded.forecast.historical, expected);
+  const stub = path.join(ws, ".stub", "codex-stub.mjs");
+  fs.writeFileSync(stub, fs.readFileSync(stub, "utf8").replace("emitUsage();", 'if (task !== "a") emitUsage();'));
+  const partial = await start(await create());
+  assert.equal(partial.forecast.historical.count, 3);
+  assert.equal((await create()).summary.estimate.historical.count, 3, "missing usage excludes the whole run");
+});
+
+test("after a server restart, the approved preview uses the new shared concurrency cap", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const options = { script:'await Promise.all([agent("a").ask("a"), agent("b").ask("b")]);', model:"base", max_concurrency:2 };
+  ctx.engine = new Engine(ws, { maxActiveAsks:2 });
+  const first = await ok("workflow_create", { ...options, auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  const draft = await ok("workflow_create", options);
+  assert.equal(draft.summary.estimate.minutes, 2);
+  assert.equal(draft.summary.estimate.historical.count, 1);
+  const { run_id } = draft;
+  ctx.engine = new Engine(ws, { maxActiveAsks:1 });
+  const preview = await ok("workflow_draft", { run_id });
+  assert.equal(preview.summary.estimate.minutes, 3);
+  const { snapshot } = await ok("workflow_start", { run_id, confirmation:preview.confirmation });
+  assert.equal(await waitRun(ctx.engine.getRun(run_id)), "completed");
+  assert.deepEqual(snapshot.forecast, { minutes:3, tokens:preview.summary.estimate.tokens });
+  assert.equal(preview.summary.estimate.historical, undefined);
+  const loaded = new Engine(ws).getRun(run_id);
+  assert.equal(loaded.meta.forecast.minutes, 3);
+  assert.equal((await ok("workflow_create", options)).summary.estimate.historical.count, 1);
+});
+
+test("a skipped branch without model calls cannot forecast a real ask", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const options = { script:'if (args.skip) return; await agent().ask("a");', model:"base" };
+  const first = await ok("workflow_create", { ...options, args:{ skip:true }, auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  assert.deepEqual(new Engine(ws).getRun(first.run_id).meta.models, []);
+  const draft = await ok("workflow_create", { ...options, args:{ skip:false } });
+  assert.equal(draft.summary.estimate.historical, undefined);
+});
+
+test("a run retuned in flight is excluded from subsequent forecasts", async t => {
+  const { ctx, ok } = fixture(t);
+  const options = { script:'await Promise.all([agent("a").ask("ESCALATE"), agent("b").ask("ESCALATE")]);', model:"base" };
+  const { run_id } = await ok("workflow_create", { ...options, max_concurrency:2, auto_confirm:true });
+  const run = ctx.engine.getRun(run_id);
+  await waitFor(() => run.questionsPending.size === 2);
+  await ok("workflow_retune", { run_id, max_concurrency:1 });
+  for (const id of run.questionsPending.keys()) run.answerQuestion(id, "96");
+  assert.equal(await waitRun(run), "completed");
+  assert.equal((await ok("workflow_create", { ...options, max_concurrency:1 })).summary.estimate.historical, undefined);
+});
+
+test("a changed default model invalidates the historical comparison", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  process.env.CODEX_HOME = ws;
+  const config = path.join(ws, "config.toml");
+  fs.writeFileSync(config, 'model = "base"');
+  const script = 'if (args.skip) return; await agent().ask("a");';
+  const first = await ok("workflow_create", { script, model:"base", auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  const draft = await ok("workflow_create", { script });
+  const { run_id } = draft;
+  assert.equal(draft.summary.estimate.historical.count, 1);
+  fs.writeFileSync(config, 'model = "new"');
+  const updated = await ok("workflow_draft", { run_id });
+  assert.equal(updated.summary.estimate.historical, undefined);
+  const started = await ok("workflow_start", { run_id, confirmation:updated.confirmation });
+  assert.equal(started.snapshot.forecast.historical, undefined);
+  assert.equal(await waitRun(ctx.engine.getRun(run_id)), "completed");
+});
 
 test("one static ask site costs five turns in a five-pass workflow, including at launch", async t => {
   const { ws, ok, ctx } = fixture(t);
@@ -58,6 +181,9 @@ test("one static ask site costs five turns in a five-pass workflow, including at
   assert.equal(revised.estimate.overBudget, false);
   assert.equal(revised.estimate.asks, 5);
   assert.deepEqual((await ok("workflow_amend", { run_id, script: script(1) })).estimate, one);
+  const amendment = await ok("workflow_amend", { run_id, max_tokens:50_000, confirmation:revised.confirmation });
+  assert.deepEqual(amendment.snapshot.forecast, { minutes:five.minutes, tokens:five.tokens });
+  assert.equal(await waitRun(ctx.engine.getRun(amendment.run_id)), "completed");
 });
 
 test("element access counts toward the token budget", async t => {
@@ -169,15 +295,99 @@ test("plan approval starts the reviewed script, narrowing all but the author to 
 });
 
 test("a negative independent verdict blocks completion and leaves its evidence", async t => {
-  const { ws, ok, ctx } = fixture(t);
-  const file = path.join(ws, ".stub", "codex-stub.mjs");
-  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('approved: true, feedback: "looks fine"', 'approved: false, feedback: "missing tests"'));
-  const { run_id, confirmation } = await ok("workflow_plan", { task: "Evaluate", strategy: "pipeline", items: ["a", "b"] });
+  const { ok, ctx } = fixture(t);
+  const { run_id, confirmation, script } = await ok("workflow_plan", { task: "REJECT_ALWAYS" });
+  assert.equal(script, planWorkflow("REJECT_ALWAYS", undefined, undefined, false, 1).script);
   await ok("workflow_start", { run_id, confirmation });
   const run = ctx.engine.getRun(run_id);
   assert.equal(await waitRun(run), "errored");
   assert.match(run.snapshot().error.message, /Verification failed: missing tests/);
   assert.equal(run.snapshot().reports.at(-1).item.approved, false);
+});
+
+test("one optional revision reuses the author and sends the revised result to a fresh verifier", async t => {
+  const { ws, ok, ctx, call } = fixture(t);
+  const { run_id, confirmation, summary } = await ok("workflow_plan", {
+    task: "REJECT_ONCE", sandbox: "workspace-write", max_verification_rounds: 2, max_tokens: 25_000,
+  });
+  assert.equal((await call("workflow_start", { run_id })).isError, true);
+  assert.equal(readStubCalls(ws).length, 0);
+  await ok("workflow_start", { run_id, confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "completed", run.snapshot().error?.message);
+  const roles = run.journal.all().filter(e => e.k === "ask").slice(1).map(e => e.agent);
+  assert.deepEqual(roles, ["author", "verifier-1", "author", "verifier-2"]);
+  assert.deepEqual(summary.plan.stages.slice(1).flatMap(s => s.roles), roles);
+  assert.deepEqual(summary.estimate.askRange, { min: 3, max: 5 });
+  assert.deepEqual(summary.estimate.waveRange, { min: 3, max: 5 });
+  assert.equal(summary.estimate.overBudget, true);
+  const calls = readStubCalls(ws);
+  assert.deepEqual(calls.map(c => c.resumed ? "resume" : c.args[2]),
+    ["read-only", "workspace-write", "read-only", "resume", "read-only"]);
+  assert.match(calls[3].prompt, /missing tests/);
+  const { result, reports } = run.snapshot();
+  assert.equal(result.result, "revised answer");
+  assert.equal(result.verification.approved, true);
+  assert.deepEqual(reports.map(r => [r.tag, r.item.approved]), [["verification", false], ["verification", true]]);
+});
+
+test("two rounds stop on approval, repeated feedback, missing evidence or the token cap", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  for (const [task, status, count, reason, max_tokens] of [
+    ["Evaluate", "completed", 3],
+    ["REJECT_ALWAYS", "errored", 5, /repeated.*missing tests/i],
+    ["EMPTY_FEEDBACK", "errored", 3, /Verification failed/],
+    ["REJECT_ONCE EMPTY_FEEDBACK", "errored", 5, /Verification failed/],
+    ["REJECT_ONCE", "stopped", 3, /budget_exceeded/, 3 * 1234],
+  ]) {
+    const before = readStubCalls(ws).length;
+    const { run_id, confirmation } = await ok("workflow_plan", { task, max_verification_rounds: 2, max_tokens });
+    await ok("workflow_start", { run_id, confirmation });
+    const run = ctx.engine.getRun(run_id);
+    assert.equal(await waitRun(run, ["completed", "errored", "stopped"]), status, task);
+    if (reason) assert.match(run.meta.stopReason ?? run.snapshot().error.message, reason);
+    const calls = readStubCalls(ws).slice(before);
+    assert.equal(calls.length, count);
+    assert.ok(calls.every(c => c.resumed || c.args[2] === "read-only"));
+    assert.equal(run.snapshot().reports.length, count === 5 ? 2 : 1);
+  }
+});
+
+test("a different objection to the revision exhausts both rounds and preserves both rejections", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const { run_id, confirmation } = await ok("workflow_plan", { task: "REJECT_ONCE REJECT_REVISION", max_verification_rounds: 2 });
+  await ok("workflow_start", { run_id, confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "errored");
+  assert.equal(readStubCalls(ws).length, 5);
+  const { error, reports } = run.snapshot();
+  assert.match(error.message, /Verification failed: missing documentation/);
+  assert.deepEqual(reports.map(r => [r.item.approved, r.item.feedback]), [[false, "missing tests"], [false, "missing documentation"]]);
+});
+
+test("pause after verification holds the revision until resume without replaying the first round", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const { run_id, confirmation } = await ok("workflow_plan", { task: "REJECT_ONCE", max_verification_rounds: 2 });
+  const run = ctx.engine.getRun(run_id);
+  const pauseOnVerdict = () => {
+    if (!run.snapshot().reports.length) return;
+    run.events.off("change", pauseOnVerdict);
+    run.pause();
+  };
+  run.events.on("change", pauseOnVerdict);
+  try {
+    await ok("workflow_start", { run_id, confirmation });
+    await waitFor(() => run.dispatchGate);
+    assert.equal(run.meta.pauseState, "paused");
+    assert.equal(readStubCalls(ws).length, 3);
+    await ok("workflow_resume", { run_id });
+    assert.equal(await waitRun(run), "completed");
+    assert.equal(readStubCalls(ws).length, 5);
+    assert.equal(run.snapshot().tokens, 5 * 1234);
+    assert.equal(run.snapshot().replayedAsks, 0);
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+  }
 });
 
 test("numbered tasks become separate scopes, reviewers tally votes and rank branches", async t => {
@@ -206,4 +416,9 @@ test("invalid plans are rejected before creating a draft", async t => {
   assert.throws(() => planWorkflow("test", undefined, ["a", ""]), /items/);
   const { call } = fixture(t);
   assert.equal((await call("workflow_plan", { task: "task", sandbox: "danger-full-access" })).isError, true);
+  for (const max_verification_rounds of [0, 3, 1.5, "2", null]) {
+    const r = await call("workflow_plan", { task: "task", max_verification_rounds });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /max_verification_rounds/);
+  }
 });

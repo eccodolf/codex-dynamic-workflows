@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ActivityStore } from "./activity.js";
-import { GRAPH, RUN_TABLE, THEME_BUTTON, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
+import { GRAPH, RUN_TABLE, THEME_BUTTON, TIMELINE, UI_CSS, mountWorkflowUI } from "./workflow-ui.mjs";
 import type { RunMeta, UsageBreakdown, WfRun } from "./engine.js";
 import type { PhaseGraph } from "./graph.js";
 import { shortHash, truncate } from "./util.js";
@@ -28,7 +28,8 @@ export const MCP_APP_TOOL = {
   },
 };
 
-type RunRow = Pick<RunMeta, "id" | "name" | "status" | "createdAt" | "progress" | "estimatedUSD">;
+type RunRow = Pick<RunMeta, "id" | "name" | "status" | "pauseState" | "createdAt" | "progress" | "estimatedUSD">;
+const pauseState = (meta: RunRow) => meta.pauseState === "pausing" || meta.pauseState === "paused" ? meta.pauseState : undefined;
 const number = (value?: number) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 function tableRow(meta: RunRow) {
@@ -36,7 +37,7 @@ function tableRow(meta: RunRow) {
   const stats: RunMeta["progress"] = progress && number(progress.total) !== undefined && number(progress.usage) !== undefined
     ? { total: progress.total, done: number(progress.done), failed: number(progress.failed), usage: progress.usage } : undefined;
   return {
-    run_id: id, name: truncate(name, 160), status,
+    run_id: id, name: truncate(name, 160), status, pauseState: pauseState(meta),
     createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : undefined,
     estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : undefined,
     progress: stats,
@@ -96,6 +97,7 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
   const agents = monitor.agents.slice(-48);
   const agentSummary = (agent: typeof agents[number] & { visitId?: string }) => ({
     name: truncate(agent.agent, 96), state: agent.state, attempt: agent.attempt,
+    replayed: agent.history === "replayed" || undefined,
     askId: inspectionId(agent.id), visitId: agent.visitId && inspectionId(agent.visitId),
   });
   const timeline = phases.map((phase) => ({
@@ -133,6 +135,7 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
     run_id: run.id,
     name: truncate(run.meta.name, 160),
     status: run.meta.status,
+    pauseState: pauseState(run.meta),
     execution: snapshot.execution,
     phases: counts(snapshot.phases),
     questions: counts(snapshot.questions),
@@ -146,9 +149,21 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
     runs.push(current);
   }
   if (run.meta.status === "running") current.progress ??= snapshot.progress as RunMeta["progress"];
+  const { forecast } = run.meta;
+  const sample = forecast?.historical;
+  const comparison = forecast && {
+    durationMs: number(snapshot.durationMs as number),
+    forecast: {
+      minutes: number(forecast.minutes), tokens: number(forecast.tokens),
+      historical: sample && {
+        count: number(sample.count), p50Ms: number(sample.p50Ms), p50Tokens: number(sample.p50Tokens),
+        p90Ms: number(sample.p90Ms), p90Tokens: number(sample.p90Tokens),
+      },
+    },
+  };
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data },
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data, ...comparison },
   };
 }
 
@@ -173,7 +188,7 @@ const bridge = `(() => {
     unknown: "Не подтверждено",
   };
   const phaseStates = {pending:"Ожидает", active:"В работе", settled:"Завершён", waiting:"Нужен ответ", stopped:"Остановлен"};
-  const agentStates = {queued:"В очереди", starting:"Запускается", running:"В работе", waiting_question:"Ждёт ответа", retrying:"Повторяет", completed:"Готово", errored:"Ошибка", stopped:"Остановлен", unknown:"Не подтверждено"};
+  const { agentStates } = ui;
   const element = (id) => document.getElementById(id);
   const set = (id, value) => { element(id).textContent = String(value); };
   const item = (tag, content, className) => {
@@ -195,28 +210,39 @@ const bridge = `(() => {
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let tableKey, diagramKey;
+  let tableKey, diagramKey, drawProgress;
   function drawGraph(summary) {
     const diagram = summary.diagram || { nodes:[], edges:[] };
     element("diagram").hidden = !diagram.nodes.length;
-    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated]);
+    const estimate = summary.runs.find(run => run.run_id === selected)?.estimatedUSD;
+    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated, summary.attempts, summary.usageBreakdown, estimate]);
     if (diagramKey === key) return;
     diagramKey = key;
     function detail() {
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + ui.agentStatus(a))].filter(Boolean).join(" · ")
         : "Выберите фазу для просмотра запросов.");
     }
+    const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
+    drawProgress = () => {
+      const inline = displayMode !== "fullscreen" || (!summary.attempts?.length && calls.some(call => !call.askId));
+      ui.progress({ ...diagram, calls, attempts:summary.attempts, estimatedUSD:estimate, usageBreakdown:summary.usageBreakdown,
+        truncated:summary.timelineTruncated, inline });
+      element("progress").hidden = !summary.timeline?.length && element("gantt").hidden && element("usage-breakdown").hidden;
+      element("timeline").hidden = !element("gantt").hidden;
+      element("timeline-limit").hidden = !summary.timelineTruncated || element("timeline").hidden;
+      if (!element("timeline").hidden) drawTimeline(summary);
+    };
     ui.graph(diagram, {
       runId: selected, truncated:summary.timelineTruncated, detail,
-      calls:(summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId }))),
+      calls,
       agentCount: count => "Агенты " + count,
-      select: () => { detail(); drawTimeline(summary); },
+      select: () => { detail(); drawProgress(); },
     });
     detail();
-    drawTimeline(summary);
+    drawProgress();
   }
   let displayMode = "inline";
   let availableModes = [];
@@ -231,6 +257,7 @@ const bridge = `(() => {
     }
     if (Array.isArray(context?.availableDisplayModes)) availableModes = context.availableDisplayModes;
     document.body.dataset.displayMode = displayMode;
+    drawProgress?.();
     modeButton.textContent = displayMode === "fullscreen" ? "Свернуть" : "Развернуть";
     modeButton.hidden = !availableModes.includes(otherMode());
   }
@@ -260,11 +287,14 @@ const bridge = `(() => {
     previousHeight = height;
     send({ method: "ui/notifications/size-changed", params: { height } });
   };
-  const statusLabel = (status) => Object.hasOwn(statuses, status) ? statuses[status] : "Статус неизвестен";
+  const statusLabel = ({ status, pauseState }) => {
+    const label = Object.hasOwn(statuses, status) ? statuses[status] : "Статус неизвестен";
+    if (!pauseState) return label;
+    const queue = pauseState === "pausing" ? "Пауза очереди · Завершаются операции" : "Очередь на паузе";
+    return status === "running" ? queue : label + " · " + queue;
+  };
   function drawTimeline(summary) {
     const stages = summary.timeline || [];
-    element("progress").hidden = !stages.length;
-    element("timeline-limit").hidden = !summary.timelineTruncated;
     const timeline = element("timeline");
     const focused = timeline.contains(document.activeElement) && document.activeElement.dataset.ask;
     const rows = stages.flatMap(phase => {
@@ -289,7 +319,7 @@ const bridge = `(() => {
         for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
           const entry = item("li", "");
-          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " · " + agentStates[state], "agent");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " · " + ui.agentStatus(agent), "agent");
           request.dataset.state = state;
           if (agent.askId && phase.phaseId) {
             request.type = "button";
@@ -326,7 +356,7 @@ const bridge = `(() => {
     if (key !== tableKey) {
       const focused = table.contains(document.activeElement) && document.activeElement.dataset.run;
       table.replaceChildren(...summary.runs.map(run =>
-        ui.row(run, run.run_id === selected, inspect, statusLabel(run.status))));
+        ui.row(run, run.run_id === selected, inspect, statusLabel(run))));
       if (focused) Array.from(table.querySelectorAll("button")).find(b => b.dataset.run === focused)?.focus({ preventScroll: true });
       tableKey = key;
     }
@@ -336,11 +366,12 @@ const bridge = `(() => {
     if (!selected) return;
     set("run-id", selected);
     set("run-name", summary.name);
-    set("message", statusLabel(summary.status));
+    set("message", statusLabel(summary));
     set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "Не подтверждено");
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");
     }
+    ui.forecast(summary.forecast, summary.durationMs, summary.runs.find(run => run.run_id === selected)?.progress?.usage);
     drawGraph(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
@@ -468,8 +499,9 @@ button:hover{background:var(--tint)}
 <dl><div><dt>Фазы</dt><dd id="phases"></dd></div><div><dt>Запросы агентам</dt><dd id="agents"></dd></div>
 <div><dt>Вопросы</dt><dd id="questions"></dd></div><div><dt>Продолжения</dt><dd id="continuations"></dd></div>
 <div><dt>Материалы</dt><dd id="artifacts"></dd></div></dl>
+<table id="forecast" aria-label="Прогноз и факт" hidden></table>
 <section id="diagram" hidden><h2>Граф фаз</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
-<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2><ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
+<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
 <p class="meta">Живой монитор и материалы доступны через <code>workflow_view</code>.</p></div></main>
 <script>${bridge}</script></body></html>`,
 };
