@@ -2,7 +2,7 @@ import ts from "typescript";
 import { shortHash } from "./util.js";
 
 export interface PhaseGraph {
-  nodes: { id: string; label: string; line: number; kind: "phase" | "hole"; branches?: string[] }[];
+  nodes: { id: string; label: string; line: number; kind: "phase" | "hole"; branches?: string[]; writeWaits?: string[] }[];
   edges: { from: string; to: string; kind: "data" | "control" | "stream" | "loop" }[];
   warnings: { line: number; message: string }[];
 }

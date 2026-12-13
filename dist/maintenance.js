@@ -2,6 +2,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { projectKey } from "./history.js";
 import { sha256 } from "./util.js";
+import { assertWriter, git, readPatch, writerPath } from "./worktrees.js";
+export function releaseCleanWriter(dir, workspace, patch) {
+    const cwd = writerPath(dir, patch.agent);
+    if (patch.files.length || !fs.existsSync(cwd))
+        return;
+    assertWriter(cwd, patch.baseHead);
+    if (readPatch(dir, patch).length || git(cwd, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]).length)
+        return;
+    git(workspace, ["worktree", "remove", cwd]);
+    fs.unlinkSync(cwd + ".owner");
+}
 const LOGS = ["live.log", "agent-output.jsonl"];
 const RETAINED_STATUSES = new Set(["completed", "errored", "superseded"]);
 function runLogs(dir) {

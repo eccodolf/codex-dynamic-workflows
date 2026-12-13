@@ -21,7 +21,7 @@ export class ModelSlots {
     return this.state(model).capacity;
   }
 
-  run<T>(model: string, task: () => Promise<T>): Promise<T> {
+  run<T>(model: string, task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const limit = this.state(model);
     return limit.pool.run(async () => {
       const reduction = limit.reduction;
@@ -39,7 +39,7 @@ export class ModelSlots {
         }
         throw error;
       }
-    });
+    }, signal);
   }
 
   private state(model: string): ModelLimit {

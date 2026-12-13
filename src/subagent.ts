@@ -8,6 +8,7 @@ import { CodexEventStream, type PublicCodexEvent } from "./codex-events.js";
 import { killProcessTree } from "./util.js";
 import { resolveCodexLaunch, prepareCodexRuntime, type CodexRuntime, type LaunchOptions } from "./launcher.js";
 import { classifyModelFailure, ModelTurnError } from "./model-failure.js";
+import { worktreeEnv } from "./worktrees.js";
 export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 
 export interface AskRequest {
@@ -15,6 +16,7 @@ export interface AskRequest {
   /** Public available-event output, not necessarily token-level deltas. */
   onEvent?: (event: PublicCodexEvent) => void;
   cwd: string;
+  isolatedWrites?: string[];
   prompt: string;
   /** Persona frozen at agent creation. */
   system?: string;
@@ -74,6 +76,9 @@ export function buildPrompt(req: AskRequest): string {
   const parts: string[] = [];
   if (req.system) parts.push(`${req.system}\n`);
   parts.push(CONTRACT);
+  if (req.isolatedWrites) {
+    parts.push("Work only in this detached checkout. Leave changes uncommitted. Do not switch branches or push. Allowed paths: " + JSON.stringify(req.isolatedWrites));
+  }
   parts.push(`TASK:\n${req.prompt}`);
   if (req.typeText) {
     parts.push(
@@ -188,7 +193,9 @@ export async function codexAsk(
     };
     let child: ChildProcess;
     try {
-      child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+      child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], {
+        cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites ? worktreeEnv() : undefined,
+      });
     } catch (err) {
       removeOutput();
       reject(new Error(`codex exec failed to start: ${(err as Error).message}`));

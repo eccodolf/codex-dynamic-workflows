@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 
-export function writeFileAtomic(file: string, value: string): void {
+export function writeFileAtomic(file: string, value: string | Buffer): void {
   const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
   const fd = openSync(temporary, "wx", 0o600);
   try {
@@ -108,12 +108,23 @@ export class Pool {
     }
   }
 
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    await new Promise<void>((ready) => {
+  async run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        this.queue.splice(this.queue.indexOf(ready), 1);
+        reject(signal!.reason);
+      };
+      const ready = () => {
+        signal?.removeEventListener("abort", cancel);
+        resolve();
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
       this.queue.push(ready);
       this.wake();
     });
     try {
+      signal?.throwIfAborted();
       return await task();
     } finally {
       this.active--;
