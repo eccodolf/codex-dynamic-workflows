@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 
-export function writeFileAtomic(file: string, value: string): void {
+export function writeFileAtomic(file: string, value: string | Buffer): void {
   const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
   const fd = openSync(temporary, "wx", 0o600);
   try {

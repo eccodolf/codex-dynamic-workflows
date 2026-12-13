@@ -3,6 +3,17 @@ import * as path from "node:path";
 import { type Engine } from "./engine.js";
 import { projectKey } from "./history.js";
 import { sha256 } from "./util.js";
+import { assertVisibleIndex, assertWriter, git, readPatch, writerPath, type WriterPatch } from "./worktrees.js";
+
+export function releaseCleanWriter(dir: string, workspace: string, patch: WriterPatch): void {
+  const cwd = writerPath(dir, patch.agent);
+  if (patch.files.length || !fs.existsSync(cwd)) return;
+  assertWriter(cwd, patch.baseHead);
+  assertVisibleIndex(cwd);
+  if (readPatch(dir, patch).length || git(cwd, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]).length) return;
+  git(workspace, ["worktree", "remove", cwd]);
+  fs.unlinkSync(cwd + ".owner");
+}
 
 const LOGS = ["live.log", "agent-output.jsonl"] as const;
 const RETAINED_STATUSES = new Set(["completed", "errored", "superseded"]);

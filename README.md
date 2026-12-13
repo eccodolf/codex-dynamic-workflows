@@ -601,6 +601,29 @@ path is busy. A clarification releases the reservation until the next turn.
 Declarations coordinate scheduling only. They grant no permissions, provide
 no filesystem isolation and cannot coordinate other engines or external edits.
 
+### Isolated writers
+
+Pass `isolation: "worktree"` to `workflow_create` with `sandbox: "workspace-write"`
+to prepare changes without editing the project checkout. Start at a clean Git
+root with workflow history outside the project. Git index entries marked
+`assume-unchanged` or `skip-worktree` can hide edits, so isolation stops
+and retains the checkout when it detects either flag. Review `settings.baseHead`,
+`summary.writes` and the script, then pass the current confirmation to
+`workflow_start`. Isolation disables `world.run` and ignores `auto_confirm`.
+Each writer keeps its own detached worktree at the approved commit. Writers
+can run concurrently even on the same path. Read-only agents, `files` and
+`git` still inspect the original project.
+
+`workflow_status` lists private local `patches` with the agent, base commit,
+SHA-256 digest, files, declared paths and any scope violations. Undeclared
+writers cover the whole tree. A patch includes additions, deletions and binary
+changes. Git ignores untracked files matched by ignore rules. Standard exports
+and published reports omit the patches. No patch is applied automatically.
+Check the retained worktrees beside the run's `script.ts` after a failure.
+Only clean writer checkouts with verified exports are removed on completion.
+An amendment keeps the base and can restore compatible edits. A rerun prepares
+a fresh draft against the current clean HEAD.
+
 Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
 quota recovery for approved runs with `sandbox: "read-only"` and
 `world_commands: "deny"`. When Codex reports a usage limit, the server checks

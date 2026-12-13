@@ -2,8 +2,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { WfRun } from "./engine.js";
 import type { JournalEntry } from "./journal.js";
+import { patchPath } from "./worktrees.js";
 
 type ArtifactEntry = Extract<JournalEntry, { k: "artifact" }>;
+
+// Only local run status exposes these paths. Reports and publication consume journal artifacts.
+export function privatePatches(run: WfRun) {
+  return run.meta.patches?.map(patch => ({ ...patch, path: patchPath(run.dir, patch) }));
+}
 
 export function publishedArtifacts(run: WfRun): ArtifactEntry[] {
   return run.journal.all().filter((entry) => entry.k === "artifact");

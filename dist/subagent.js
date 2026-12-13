@@ -7,6 +7,7 @@ import { CodexEventStream } from "./codex-events.js";
 import { killProcessTree } from "./util.js";
 import { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 import { classifyModelFailure, ModelTurnError } from "./model-failure.js";
+import { worktreeEnv } from "./worktrees.js";
 export { resolveCodexLaunch, prepareCodexRuntime } from "./launcher.js";
 /** A generous default: a real subagent turn can run long; only a true stall should trip it. */
 export const DEFAULT_ASK_TIMEOUT_MS = 30 * 60_000;
@@ -41,6 +42,9 @@ export function buildPrompt(req) {
     if (req.system)
         parts.push(`${req.system}\n`);
     parts.push(CONTRACT);
+    if (req.isolatedWrites) {
+        parts.push("Work only in this detached checkout. Leave changes uncommitted. Do not switch branches or push. Allowed paths: " + JSON.stringify(req.isolatedWrites));
+    }
     parts.push(`TASK:\n${req.prompt}`);
     if (req.typeText) {
         parts.push(`Reply with ONLY valid JSON conforming to this TypeScript type — no prose, no markdown fences. The JSDoc comments describe what each field means:\n${req.typeText}`);
@@ -140,7 +144,9 @@ export async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS
         };
         let child;
         try {
-            child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], { cwd: req.cwd, shell: false, windowsHide: true });
+            child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], {
+                cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites ? worktreeEnv() : undefined,
+            });
         }
         catch (err) {
             removeOutput();
