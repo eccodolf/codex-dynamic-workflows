@@ -110,36 +110,35 @@ const REALM_BOOTSTRAP = String.raw`
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
     path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
-    mark(name) {
-      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, this.branchId);
-      this.branchId = undefined;
+    mark(name, branchId) {
+      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
     },
-    branch(id, incoming = true) {
+    branch(id) {
       if (this.id) wf.trace?.(this.id, id);
-      if (incoming) this.branchId = id;
-      return true;
+      return id;
     },
-    choose(id, value, yes, no) {
-      this.branch(id + (value ? "-then" : "-else"), value ? yes : no);
+    choose(id, value) {
+      this.branch(id + (value ? "-then" : "-else"));
       return value;
     },
     loop(loop) {
-      let iteration = 0, current, control;
-      const finish = (reason) => {
-        if (current?.id) wf.trace?.(current.id, undefined, reason);
-      };
+      let iteration = 0, current, control, lastVisit;
       return {
         next() {
-          if (control) finish(control);
+          if (current?.id) {
+            lastVisit = current.id;
+            if (control) wf.trace?.(lastVisit, undefined, control);
+          }
           control = undefined;
           current = frame(this.parent, [...path, { loop, iteration: ++iteration }], current?.previous);
           return current;
         },
         parent: this,
-        control(reason) { control = reason; },
+        control(reason, value) { control = reason; return value; },
         end(reason) {
           if (current) {
-            finish(reason === "error" ? reason : control ?? reason);
+            const visit = current.id ?? lastVisit;
+            if (visit) wf.trace?.(visit, undefined, reason === "error" ? reason : control ?? reason);
             if (current.previous) this.parent.previous = current.previous;
             current = undefined;
           }
@@ -155,7 +154,7 @@ const REALM_BOOTSTRAP = String.raw`
   checkLoop.frame = frame;
   Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, cursor = frame()) => cursor.mark(name);
+  globalThis.phase = (name, cursor = frame(), branchId) => cursor.mark(name, branchId);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
@@ -171,14 +170,14 @@ const REALM_BOOTSTRAP = String.raw`
     if (optionalMethod && method == null) return undefined;
     return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase, visitId] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body, bindings, parent) => {
+  globalThis.hole = (name, prompt, body, bindings, parent, branchId) => {
     const cursor = frame(parent);
     if (body !== undefined) {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return P.resolve(cursor).then(body);
     }
     return wrap(wf.hole(name, prompt, bindings), (resume) => {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return resume(cursor);
     });
   };

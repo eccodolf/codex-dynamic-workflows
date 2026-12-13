@@ -229092,10 +229092,15 @@ function buildExecSource(source, holeBindings = {}) {
   const sites = analyzePhases(source).sites;
   const worldSites = worldReplaySites(sf);
   const traced = /* @__PURE__ */ new Set();
+  const captures = /* @__PURE__ */ new Set();
   function collect(node2) {
     if (import_typescript4.default.isCallExpression(node2) && import_typescript4.default.isIdentifier(node2.expression) && (node2.expression.text === "phase" || node2.expression.text === "hole")) {
       for (let p = node2.parent; p && !traced.has(p); p = p.parent)
         traced.add(p);
+    } else if (import_typescript4.default.isCallExpression(node2) && sites.get(node2.getStart(sf))?.phase) {
+      const owner = import_typescript4.default.findAncestor(node2, import_typescript4.default.isFunctionLike);
+      if (owner)
+        captures.add(owner);
     }
     node2.forEachChild(collect);
   }
@@ -229104,6 +229109,17 @@ function buildExecSource(source, holeBindings = {}) {
     const f = import_typescript4.default.factory;
     const check = f.createIdentifier("__wfCheckLoop");
     const loops = /* @__PURE__ */ new Map();
+    const arms = /* @__PURE__ */ new Map();
+    const branchOf = (node2) => {
+      for (let p = node2.parent; p; p = p.parent) {
+        const arm = arms.get(p);
+        if (arm)
+          return arm;
+        if (import_typescript4.default.isCallExpression(p) && import_typescript4.default.isIdentifier(p.expression) && p.expression.text === "hole")
+          break;
+      }
+      return f.createVoidZero();
+    };
     let cursor = f.createUniqueName("__wfVisit");
     let trackBranches = traced.has(root);
     const call = (obj, method, ...args) => f.createCallExpression(f.createPropertyAccessExpression(obj, method), void 0, args);
@@ -229125,7 +229141,7 @@ function buildExecSource(source, holeBindings = {}) {
     const scoped = (owner, body) => {
       const parent = cursor, prior = trackBranches;
       trackBranches = traced.has(owner);
-      if (trackBranches)
+      if (trackBranches || captures.has(owner))
         cursor = f.createUniqueName("__wfVisit");
       const result3 = body(parent);
       cursor = parent;
@@ -229168,6 +229184,18 @@ function buildExecSource(source, holeBindings = {}) {
         if (import_typescript4.default.isIterationStatement(body, false))
           return iteration(body, labels);
       }
+      if (import_typescript4.default.isReturnStatement(node2)) {
+        const result3 = import_typescript4.default.visitEachChild(node2, visit, context);
+        let value = result3.expression;
+        for (let p = node2.parent; p && !import_typescript4.default.isFunctionLike(p); p = p.parent) {
+          if (!import_typescript4.default.isIterationStatement(p, false))
+            continue;
+          const state = loops.get(p);
+          if (state)
+            value = call(state, "control", f.createStringLiteral("return"), value ?? f.createVoidZero());
+        }
+        return f.updateReturnStatement(result3, value);
+      }
       if (import_typescript4.default.isBreakStatement(node2) || import_typescript4.default.isContinueStatement(node2)) {
         const jumps = [];
         for (let p = node2.parent; p && !import_typescript4.default.isFunctionLike(p); p = p.parent) {
@@ -229194,7 +229222,7 @@ function buildExecSource(source, holeBindings = {}) {
             return visit(child);
           return scoped(node2, (parent) => {
             const body = visit(child);
-            if (!trackBranches)
+            if (cursor === parent)
               return body;
             const block = import_typescript4.default.isBlock(body) ? body : f.createBlock([f.createReturnStatement(body)], true);
             return f.updateBlock(block, withFrame(block.statements, parent));
@@ -229202,13 +229230,18 @@ function buildExecSource(source, holeBindings = {}) {
         }, context);
       }
       if (trackBranches && import_typescript4.default.isIfStatement(node2)) {
+        const id2 = "if-" + node2.getStart(sf);
+        arms.set(node2.thenStatement, f.createStringLiteral(id2 + "-then"));
+        if (node2.elseStatement)
+          arms.set(node2.elseStatement, f.createStringLiteral(id2 + "-else"));
         const updated = import_typescript4.default.visitEachChild(node2, visit, context);
-        const condition = call(cursor, "choose", f.createStringLiteral("if-" + node2.getStart(sf)), updated.expression, traced.has(node2.thenStatement) ? f.createTrue() : f.createFalse(), node2.elseStatement && traced.has(node2.elseStatement) ? f.createTrue() : f.createFalse());
+        const condition = call(cursor, "choose", f.createStringLiteral(id2), updated.expression);
         return f.updateIfStatement(updated, condition, updated.thenStatement, updated.elseStatement);
       }
       if (trackBranches && import_typescript4.default.isSwitchStatement(node2)) {
-        const updated = import_typescript4.default.visitEachChild(node2, visit, context);
         const matched = f.createUniqueName("__wfMatched");
+        arms.set(node2.caseBlock, matched);
+        const updated = import_typescript4.default.visitEachChild(node2, visit, context);
         const clauses = updated.caseBlock.clauses.map((clause, index) => {
           const arm = import_typescript4.default.isCaseClause(clause) ? "case-" + (index + 1) : "default";
           const branch = call(cursor, "branch", f.createStringLiteral("switch-" + node2.getStart(sf) + "-" + arm));
@@ -229229,7 +229262,7 @@ function buildExecSource(source, holeBindings = {}) {
           ]);
         }
         if (import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "phase" && node2.arguments.length === 1) {
-          return f.updateCallExpression(node2, node2.expression, void 0, [...node2.arguments, cursor]);
+          return f.updateCallExpression(node2, node2.expression, void 0, [...node2.arguments, cursor, branchOf(node2)]);
         }
         const bindings = holeBindings[node2.getStart(sf)];
         if (bindings || import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "hole") {
@@ -229239,7 +229272,8 @@ function buildExecSource(source, holeBindings = {}) {
           return f.updateCallExpression(node2, node2.expression, void 0, [
             ...args2,
             bindings ? holeScope(bindings) : f.createVoidZero(),
-            cursor
+            cursor,
+            branchOf(node2)
           ]);
         }
         const isAsk = import_typescript4.default.isPropertyAccessExpression(node2.expression) && node2.expression.name.text === "ask" && node2.arguments.length === 1 && (!(node2.flags & import_typescript4.default.NodeFlags.OptionalChain) || !!node2.questionDotToken || !!node2.expression.questionDotToken);
@@ -234628,36 +234662,35 @@ var init_engine = __esm({
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
     path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
-    mark(name) {
-      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, this.branchId);
-      this.branchId = undefined;
+    mark(name, branchId) {
+      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
     },
-    branch(id, incoming = true) {
+    branch(id) {
       if (this.id) wf.trace?.(this.id, id);
-      if (incoming) this.branchId = id;
-      return true;
+      return id;
     },
-    choose(id, value, yes, no) {
-      this.branch(id + (value ? "-then" : "-else"), value ? yes : no);
+    choose(id, value) {
+      this.branch(id + (value ? "-then" : "-else"));
       return value;
     },
     loop(loop) {
-      let iteration = 0, current, control;
-      const finish = (reason) => {
-        if (current?.id) wf.trace?.(current.id, undefined, reason);
-      };
+      let iteration = 0, current, control, lastVisit;
       return {
         next() {
-          if (control) finish(control);
+          if (current?.id) {
+            lastVisit = current.id;
+            if (control) wf.trace?.(lastVisit, undefined, control);
+          }
           control = undefined;
           current = frame(this.parent, [...path, { loop, iteration: ++iteration }], current?.previous);
           return current;
         },
         parent: this,
-        control(reason) { control = reason; },
+        control(reason, value) { control = reason; return value; },
         end(reason) {
           if (current) {
-            finish(reason === "error" ? reason : control ?? reason);
+            const visit = current.id ?? lastVisit;
+            if (visit) wf.trace?.(visit, undefined, reason === "error" ? reason : control ?? reason);
             if (current.previous) this.parent.previous = current.previous;
             current = undefined;
           }
@@ -234673,7 +234706,7 @@ var init_engine = __esm({
   checkLoop.frame = frame;
   Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, cursor = frame()) => cursor.mark(name);
+  globalThis.phase = (name, cursor = frame(), branchId) => cursor.mark(name, branchId);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
@@ -234689,14 +234722,14 @@ var init_engine = __esm({
     if (optionalMethod && method == null) return undefined;
     return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase, visitId] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body, bindings, parent) => {
+  globalThis.hole = (name, prompt, body, bindings, parent, branchId) => {
     const cursor = frame(parent);
     if (body !== undefined) {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return P.resolve(cursor).then(body);
     }
     return wrap(wf.hole(name, prompt, bindings), (resume) => {
-      cursor.mark(name);
+      cursor.mark(name, branchId);
       return resume(cursor);
     });
   };

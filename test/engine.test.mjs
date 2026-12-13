@@ -95,6 +95,32 @@ for (let i = 0; i < 2; i++) {
   assert.equal(visits[2].previousVisitId, visits[1].visitId);
 });
 
+test("a branch leading into a loop belongs to its inner visit and never leaks out", async () => {
+  const run = await runScript(`
+if (true) { for (let i = 0; i < 0; i++) phase("Skipped"); }
+phase("After");
+phase("Check");
+if (true) { for (let i = 0; i < 1; i++) phase("In"); }
+phase("Out");`);
+  const [after, , inside, outside] = run.snapshot().phaseInstances;
+  assert.match(inside.branchId, /^if-\d+-then$/);
+  assert.equal(outside.branchId, undefined);
+  assert.equal(after.branchId, undefined);
+});
+
+test("a return from finally overrides the pending loop break", async () => {
+  const run = await runScript('while (true) { phase("X"); try { break; } finally { return 1; } }');
+  assert.equal(run.snapshot().result, 1);
+  assert.equal(run.snapshot().phaseInstances[0].exitReason, "return");
+});
+
+test("a final pass without a marker still records the loop exit", async () => {
+  const run = await runScript('for (let i = 0; i < 2; i++) { if (i === 0) phase("X"); if (i === 1) break; }');
+  const visits = run.snapshot().phaseInstances;
+  assert.equal(visits.length, 1);
+  assert.equal(visits[0].exitReason, "break");
+});
+
 test("an exception leaving the tracked loop preserves the original error", async () => {
   const run = await runScript('while (true) { phase("Fail"); throw new Error("expected error"); }');
   assert.equal(run.snapshot().phaseInstances[0].exitReason, "error");
