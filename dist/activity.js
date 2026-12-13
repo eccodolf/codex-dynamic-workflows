@@ -127,11 +127,14 @@ export class ActivityStore {
     }
     processExited(id, attempt) {
         const active = this.ownedAsks.get(id);
-        if (!active?.current || active.current.attempt !== attempt)
+        // A timeout may start the retry before the previous process closes.
+        const row = active?.current?.attempt === attempt ? active.current : this.attempts.findLast(item => item.executionId === this.executionId && item.askId === id && item.attempt === attempt);
+        if (!row)
             return;
-        active.item.pid = undefined;
-        if (active.current.startMs !== undefined)
-            active.current.endMs ??= this.elapsed();
+        if (active?.current === row)
+            active.item.pid = undefined;
+        if (row.startMs !== undefined)
+            row.endMs ??= this.elapsed();
         this.flush();
     }
     complete(id, value) {
@@ -246,10 +249,30 @@ export class ActivityStore {
         if (this.readOnly)
             return;
         try {
-            fs.writeFileSync(path.join(this.dir, "activity.json"), JSON.stringify({
+            const serialize = () => JSON.stringify({
                 version: 1, cursor: this.cursor, agents: [...this.agents.values()], agentsDiscarded: this.agentsDiscarded,
                 attempts: this.attempts, attemptsDiscarded: this.attemptsDiscarded,
-            }), { mode: 0o600 });
+            });
+            let body = serialize();
+            let excess = Buffer.byteLength(body) - LIMITS.bytes;
+            if (excess > 0) {
+                while (excess > 0) {
+                    let oldest;
+                    if (this.attempts.length > this.agents.size) {
+                        oldest = this.attempts.shift();
+                        this.attemptsDiscarded++;
+                    }
+                    else {
+                        oldest = this.agents.values().next().value;
+                        this.agents.delete(oldest.id);
+                        this.agentsDiscarded++;
+                    }
+                    // Reserve one byte for a possible extra digit in the discard count.
+                    excess -= Buffer.byteLength(JSON.stringify(oldest)) - 1;
+                }
+                body = serialize();
+            }
+            fs.writeFileSync(path.join(this.dir, "activity.json"), body, { mode: 0o600 });
             this.lastSaved = Date.now();
         }
         catch (error) {

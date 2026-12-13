@@ -186,6 +186,15 @@ test("monitor persistence errors do not fail work, and a failed CLI exit is visi
   assert.equal(bad.progress().usage, 42);
 });
 
+test("unphased failures and settled answers share a single usage group", t => {
+  const { engine } = fixture(t), run = prepared(engine, "return 1;");
+  run.journal.append({ k: "usage", askId: "failed", attempt: 1, tokens: 3 });
+  run.journal.append({ k: "usage", askId: askActivityId("done"), attempt: 1, tokens: 4 });
+  run.journal.append({ k: "ask", key: "done", agent: "worker", phase: "", seq: 1, prompt: "?", result: "!", tokens: 4 });
+  run.journal.append({ k: "ask", key: "legacy", agent: "old", phase: "", seq: 1, prompt: "?", result: "!", tokens: 1 });
+  assert.deepEqual(run.snapshot().usageBreakdown.byPhase, [{ phase: undefined, tokens: 8 }]);
+});
+
 test("journal usage survives a stale activity file and an older ask without timing", t => {
   const { engine, ws } = fixture(t), run = prepared(engine, "return 1;");
   const identity = { askId: "active", executionId: "exec", attempt: 1 };

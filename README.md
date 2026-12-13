@@ -215,7 +215,9 @@ including the observed PID, CLI version, requested model, lexical phase and time
 last public CLI event. A reloaded active record is `unknown`, not proof of a live process.
 Usage remains unknown until the CLI reports it. Quiet time is not fabricated progress.
 
-`monitor.attempts` retains the last 1,000 attempts, including read-only turns.
+`monitor.attempts` retains up to 1,000 recent attempts, including read-only turns.
+Cards and attempts share a 2 MiB metadata limit. The `agentsDiscarded` and
+`attemptsDiscarded` counters report how many older rows were dropped.
 Match them by `executionId`, `askId` and `attempt`. The offsets `queuedMs`,
 `startMs` and `endMs` measure milliseconds from the original run start. A missing
 offset means that event was not observed. Work ends at process exit, so time

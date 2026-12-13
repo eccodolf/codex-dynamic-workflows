@@ -42,10 +42,14 @@ test("usage stays unknown until observed, counts each attempt once and rejects s
   const usage={kind:"usage",text:"usage",tokens:42,cachedTokens:10};
   store.observe(request.id,first,usage);store.observe(request.id,first,usage);
   assert.equal(store.snapshot(true).agents[0].tokens,42);
+  store.transition(request.id, "retrying", "timeout");
   const second=store.beginAttempt(request.id,"0.173.0");
   store.transition(request.id,"running","started",{pid:456});
   store.processExited(request.id,first);
   assert.equal(store.snapshot(true).agents[0].pid,456);
+  const [timedOut, retry] = new ActivityStore(dir, true).snapshot(false).attempts;
+  assert.ok(timedOut.endMs >= timedOut.startMs);
+  assert.equal(retry.endMs, undefined);
   store.observe(request.id,first,{kind:"message",text:"late old attempt"});
   store.observe(request.id,second,usage);
   assert.equal(store.snapshot(true).agents[0].tokens,84);
@@ -139,6 +143,24 @@ test("a missing output file is marked incomplete when metadata records earlier o
   assert.equal(store.snapshot(false).truncated,true);
   assert.equal(store.output().truncated,true);
   assert.equal(store.output().events.length,0);
+});
+
+test("UTF-8 metadata stays within its read limit and preserves the newest cards and attempts", t => {
+  const dir = fixture(t), store = new ActivityStore(dir);
+  for (let i = 0; i < 4; i++) {
+    const id = "ask-" + i;
+    store.queue({ ...request, id, phase: "Я".repeat(200000) });
+    store.beginAttempt(id, "1");
+    store.complete(id, "done");
+  }
+  const saved = new ActivityStore(dir, true).snapshot(false);
+  assert.ok(fs.statSync(path.join(dir, "activity.json")).size <= saved.limits.bytes);
+  assert.equal(saved.storageError, undefined);
+  assert.equal(saved.truncated, true);
+  assert.equal(saved.agents.length + saved.agentsDiscarded, 4);
+  assert.equal(saved.attempts.length + saved.attemptsDiscarded, 4);
+  assert.equal(saved.agents.at(-1).id, "ask-3");
+  assert.equal(saved.attempts.at(-1).askId, "ask-3");
 });
 
 test("large local histories and metadata are bounded on read and marked as incomplete",(t)=>{

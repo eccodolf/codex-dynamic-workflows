@@ -278,12 +278,13 @@ function attemptKey({ executionId, askId, attempt }) {
 function usageBy(rows, key) {
     const groups = new Map();
     for (const row of rows) {
-        const group = groups.get(row[key]) ?? { [key]: row[key] };
+        const id = row[key] || undefined;
+        const group = groups.get(id) ?? { [key]: id };
         if (row.tokens !== undefined)
             group.tokens = (group.tokens ?? 0) + row.tokens;
         if (row.cachedTokens !== undefined)
             group.cachedTokens = (group.cachedTokens ?? 0) + row.cachedTokens;
-        groups.set(row[key], group);
+        groups.set(id, group);
     }
     return [...groups.values()];
 }

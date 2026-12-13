@@ -229901,11 +229901,13 @@ var init_activity = __esm({
       }
       processExited(id2, attempt) {
         const active = this.ownedAsks.get(id2);
-        if (!active?.current || active.current.attempt !== attempt)
+        const row = active?.current?.attempt === attempt ? active.current : this.attempts.findLast((item) => item.executionId === this.executionId && item.askId === id2 && item.attempt === attempt);
+        if (!row)
           return;
-        active.item.pid = void 0;
-        if (active.current.startMs !== void 0)
-          active.current.endMs ??= this.elapsed();
+        if (active?.current === row)
+          active.item.pid = void 0;
+        if (row.startMs !== void 0)
+          row.endMs ??= this.elapsed();
         this.flush();
       }
       complete(id2, value) {
@@ -230024,14 +230026,32 @@ var init_activity = __esm({
         if (this.readOnly)
           return;
         try {
-          fs3.writeFileSync(path3.join(this.dir, "activity.json"), JSON.stringify({
+          const serialize = () => JSON.stringify({
             version: 1,
             cursor: this.cursor,
             agents: [...this.agents.values()],
             agentsDiscarded: this.agentsDiscarded,
             attempts: this.attempts,
             attemptsDiscarded: this.attemptsDiscarded
-          }), { mode: 384 });
+          });
+          let body = serialize();
+          let excess = Buffer.byteLength(body) - LIMITS.bytes;
+          if (excess > 0) {
+            while (excess > 0) {
+              let oldest;
+              if (this.attempts.length > this.agents.size) {
+                oldest = this.attempts.shift();
+                this.attemptsDiscarded++;
+              } else {
+                oldest = this.agents.values().next().value;
+                this.agents.delete(oldest.id);
+                this.agentsDiscarded++;
+              }
+              excess -= Buffer.byteLength(JSON.stringify(oldest)) - 1;
+            }
+            body = serialize();
+          }
+          fs3.writeFileSync(path3.join(this.dir, "activity.json"), body, { mode: 384 });
           this.lastSaved = Date.now();
         } catch (error2) {
           this.persistenceError(error2);
@@ -234596,12 +234616,13 @@ function attemptKey({ executionId, askId, attempt }) {
 function usageBy(rows, key) {
   const groups = /* @__PURE__ */ new Map();
   for (const row of rows) {
-    const group = groups.get(row[key]) ?? { [key]: row[key] };
+    const id2 = row[key] || void 0;
+    const group = groups.get(id2) ?? { [key]: id2 };
     if (row.tokens !== void 0)
       group.tokens = (group.tokens ?? 0) + row.tokens;
     if (row.cachedTokens !== void 0)
       group.cachedTokens = (group.cachedTokens ?? 0) + row.cachedTokens;
-    groups.set(row[key], group);
+    groups.set(id2, group);
   }
   return [...groups.values()];
 }
