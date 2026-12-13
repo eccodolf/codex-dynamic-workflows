@@ -353,6 +353,18 @@ test("two rounds stop on approval, repeated feedback, missing evidence or the to
   }
 });
 
+test("a different objection to the revision exhausts both rounds and preserves both rejections", async t => {
+  const { ws, ok, ctx } = fixture(t);
+  const { run_id, confirmation } = await ok("workflow_plan", { task: "REJECT_ONCE REJECT_REVISION", max_verification_rounds: 2 });
+  await ok("workflow_start", { run_id, confirmation });
+  const run = ctx.engine.getRun(run_id);
+  assert.equal(await waitRun(run), "errored");
+  assert.equal(readStubCalls(ws).length, 5);
+  const { error, reports } = run.snapshot();
+  assert.match(error.message, /Verification failed: missing documentation/);
+  assert.deepEqual(reports.map(r => [r.item.approved, r.item.feedback]), [[false, "missing tests"], [false, "missing documentation"]]);
+});
+
 test("pause after verification holds the revision until resume without replaying the first round", async t => {
   const { ws, ok, ctx } = fixture(t);
   const { run_id, confirmation } = await ok("workflow_plan", { task: "REJECT_ONCE", max_verification_rounds: 2 });
