@@ -73,6 +73,7 @@ export function inspectionResult(run, recent) {
     const agents = monitor.agents.slice(-48);
     const agentSummary = (agent) => ({
         name: truncate(agent.agent, 96), state: agent.state, attempt: agent.attempt,
+        replayed: agent.history === "replayed" || undefined,
         askId: inspectionId(agent.id), visitId: agent.visitId && inspectionId(agent.visitId),
     });
     const timeline = phases.map((phase) => ({
@@ -185,7 +186,7 @@ const bridge = `(() => {
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + agentStates[a.state])].filter(Boolean).join(" · ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + ui.agentStatus(a))].filter(Boolean).join(" · ")
         : "Выберите фазу для просмотра запросов.");
     }
     const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
@@ -277,7 +278,7 @@ const bridge = `(() => {
         for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
           const entry = item("li", "");
-          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " · " + agentStates[state], "agent");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " · " + ui.agentStatus(agent), "agent");
           request.dataset.state = state;
           if (agent.askId && phase.phaseId) {
             request.type = "button";

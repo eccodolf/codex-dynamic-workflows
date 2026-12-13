@@ -290,6 +290,17 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   assert.equal(document.querySelectorAll("#history-runs tr").length, 2);
   document.getElementById("theme-toggle").click();
   assert.equal(document.documentElement.dataset.theme, "light");
+  Object.assign(agents[0], { history:"replayed", attempt:2, visitId:"PRIVATE_REPLAY" });
+  snapshot.phaseInstances[1].visitId = "PRIVATE_REPLAY";
+  show(other);
+  document.querySelector("#passes button:nth-child(3)").click();
+  assert.match(document.getElementById("timeline").textContent, /восстановлен/i);
+  post({ method:"ui/notifications/host-context-changed", params:{ displayMode:"fullscreen" } });
+  const replay = document.querySelector("#gantt .gantt-row");
+  assert.match(replay.textContent, /восстановлен/i);
+  assert.doesNotMatch(replay.textContent, /№/);
+  assert.equal(replay.querySelector("rect"), null);
+  post({ method:"ui/notifications/host-context-changed", params:{ displayMode:"inline" } });
   snapshot.phaseGraph.nodes.push(...Array.from({ length:20 }, (_, i) => ({ id:String(i), label:String(i) })));
   snapshot.phaseInstances.push(...Array.from({ length:129 }, (_, i) => ({
     name:"Review", visitId:"PRIVATE_" + i, loop:10, iteration:i + 3, previousVisitId:"PRIVATE_" + (i - 1),

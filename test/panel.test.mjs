@@ -109,6 +109,56 @@ test("parallel attempts share a clock, keep queue time separate and select one r
   assert.equal(chart.dataset.spanMs, "3000");
 });
 
+test("a replayed answer has no new CLI attempt and completed retries remain recorded offline", async t => {
+  const state = snapshot();
+  state.status = "completed";
+  state.monitor.owned = false;
+  state.phaseInstances = [
+    { name:"Work", visitId:"before", historical:true, loop:1, iteration:1 },
+    { name:"Work", visitId:"now", loop:1, iteration:1 },
+  ];
+  Object.assign(state.monitor.agents[0], { visitId:"now", state:"completed", attempt:2, history:"replayed" });
+  state.monitor.attempts = [1,2].map(attempt => ({
+    askId:A, executionId:"before", phase:"Work", visitId:"before", attempt,
+    state:attempt === 1 ? "retrying" : "completed", startMs:100 * attempt, endMs:100 * attempt + 10,
+  }));
+  const app = mount(t, { snapshot:state });
+  await waitFor(() => app.streams.length > 0);
+  const rows = () => [...app.document.querySelectorAll('#gantt [data-ask="' + A + '"]')];
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /восстановлен/i);
+  assert.doesNotMatch(rows()[0].textContent, /№/);
+  assert.equal(rows()[0].querySelector("rect"), null);
+  app.click("#graph-reset");
+  assert.deepEqual(rows().filter(row => row.querySelector("rect")).map(row => row.dataset.attempt), ["1","2"]);
+  assert.match(rows()[0].textContent, /повтор/i);
+  rows()[0].click();
+  assert.match(app.document.getElementById("agent-detail").textContent, /повтор/i);
+});
+
+test("discarding a selected attempt keeps the console and clipboard scoped until explicit reset", async t => {
+  const state = snapshot();
+  state.monitor.attempts = [{ askId:A, executionId:"run", phase:"Work", attempt:1, state:"completed" }];
+  const app = mount(t, { snapshot:state });
+  await app.ready();
+  app.click('#gantt [data-ask="' + A + '"]');
+  await app.flush();
+  state.monitor.attempts = [];
+  state.monitor.attemptsDiscarded = 1;
+  state.monitor.agents.shift();
+  app.emit(state);
+  await app.flush();
+  app.click("#copy-output");
+  await app.flush();
+  assert.match(app.copied[0], /Public progress/);
+  assert.doesNotMatch(app.copied[0], /checker final answer/);
+  assert.match(app.document.getElementById("agent-detail").textContent, /попытк.*нет в снимке/i);
+  assert.equal(app.document.getElementById("all-agents").getAttribute("aria-pressed"), "false");
+  app.click("#all-agents");
+  await app.flush();
+  assert.match(app.document.getElementById("output").textContent, /checker final answer/);
+});
+
 test("timeline filters by visit while spend uses journal totals beyond the retained attempts", async t => {
   const state = snapshot();
   state.phaseInstances = ["a","b","c"].map((visitId, i) => ({ name:"Work", visitId, loop:1, iteration:i+1 }));

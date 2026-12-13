@@ -200,7 +200,9 @@ axis. The thinner segment shows queue time and the thicker one shows work.
 Only measured intervals get bars. A pass or phase selection filters the rows
 and rescales the axis to the visible intervals. Select a row with a click,
 Enter or Space to highlight its phase and filter the web console to that
-attempt. Inline Desktop keeps the compact phase list.
+attempt. If that attempt disappears from a later snapshot, the console keeps
+its filter until you change the selection. Inline Desktop keeps the compact
+phase list. A replayed answer has its own label and no new CLI attempt number.
 
 The summary below the chart compares the run's planned API cost in USD with
 observed token usage. Expand it to see totals by phase, visit and model.

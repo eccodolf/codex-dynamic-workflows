@@ -277,7 +277,9 @@ Use `workflow_amend` when the script itself needs a correction.
   The web viewer and fullscreen Desktop filter the attempt timeline with that
   same selection. Queue and work intervals share one clock. Overlap counts once
   toward elapsed time. Missing bars mean no measured interval. Selecting a row
-  also filters web output to that attempt. The spend summary covers the whole
+  also filters web output to that attempt. In `workflow_inspect`, a request
+  marked `replayed: true` reused a saved answer. Its attempt count refers to
+  earlier executions. The spend summary covers the whole
   run. Keep its USD plan estimate separate from measured tokens.
   Desktop uses opaque IDs and limits the snapshot to 16 phases, 48 requests and
   128 visits. Check `timelineTruncated` before drawing conclusions about missing

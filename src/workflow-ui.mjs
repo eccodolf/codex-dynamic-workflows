@@ -532,7 +532,9 @@ export function mountWorkflowUI(document, window) {
     render();
   }
   const agentStates = { queued:"В очереди", starting:"Запускается", running:"В работе", waiting_question:"Ждёт ответа",
-    retrying:"Повторяет", completed:"Готово", errored:"Ошибка", stopped:"Остановлен", unknown:"Не подтверждено" };
+    retrying:"Назначен повтор", completed:"Готово", errored:"Ошибка", stopped:"Остановлен", unknown:"Не подтверждено" };
+  const agentStatus = item => item.replayed ? "Ответ восстановлен" :
+    Object.hasOwn(agentStates, item.state) ? agentStates[item.state] : agentStates.unknown;
   const duration = ms => ms < 1000 ? ms + " мс" : (ms / 1000).toLocaleString("ru-RU") + " с";
   function drawTimeline(container, attempts, selection, onSelect) {
     const focused = container.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -570,15 +572,15 @@ export function mountWorkflowUI(document, window) {
       button.type = "button";
       button.dataset.key = JSON.stringify([askId, visitId, executionId, attempt]);
       button.dataset.ask = askId;
-      button.dataset.attempt = String(attempt || 0);
+      if (!item.replayed) button.dataset.attempt = String(attempt || 0);
       button.dataset.state = state;
       button.setAttribute("aria-pressed", String(selection.askId === askId && selection.visitId === visitId &&
         (selection.attempt === undefined || (selection.attempt === attempt && selection.executionId === executionId))));
       button.addEventListener("click", () => onSelect({ phaseId:phase || "", visitId, askId, executionId, attempt:executionId ? attempt : undefined }));
-      const name = el("span", item.name + (attempt ? " · №" + attempt : ""));
+      const name = el("span", item.name + (attempt && !item.replayed ? " · №" + attempt : ""));
       name.append(el("small", item.label));
       const track = svg("svg", { class:"gantt-track", "aria-hidden":true });
-      const status = el("span", Object.hasOwn(agentStates, state) ? agentStates[state] : agentStates.unknown, "gantt-status");
+      const status = el("span", agentStatus(item), "gantt-status");
       for (const { from, to, kind, label } of intervals) {
         if (to > from) track.append(svg("rect", {
           class:"gantt-" + kind, x:(from - first) / spanMs * 100 + "%", width:(to - from) / spanMs * 100 + "%",
@@ -586,7 +588,7 @@ export function mountWorkflowUI(document, window) {
         }));
         status.append(el("small", label + " " + duration(to - from)));
       }
-      if (!intervals.length) status.append(el("small", "Время неизвестно"));
+      if (!intervals.length) status.append(el("small", item.replayed ? "Без запуска CLI" : "Время неизвестно"));
       button.append(name, track, status);
       return button;
     });
@@ -639,7 +641,7 @@ export function mountWorkflowUI(document, window) {
     for (const [i, v] of visits.entries()) {
       if (!v.visitId) continue;
       const index = v.loopPath?.map(p => p.iteration).join(".") || v.iteration;
-      visitNames.set(v.visitId, [labels.get(v.name), index && "проход " + index, "№" + (i + 1)].filter(Boolean).join(" · "));
+      visitNames.set(v.visitId, [labels.get(v.name), index && "проход " + index, "вызов " + (i + 1)].filter(Boolean).join(" · "));
     }
     const label = (phase, visitId) => visitNames.get(visitId) || labels.get(phase) || "Фаза не указана";
     const byAsk = new Map(calls.map(c => [c.askId, c])), seen = new Set();
@@ -660,5 +662,5 @@ export function mountWorkflowUI(document, window) {
     if (truncated) container.append(el("div", "Снимок неполный. Показаны сохранённые попытки.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, graph, select, matches, progress, usageValue, agentStates, get selection() { return selection; } };
+  return { row, graph, select, matches, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
 }

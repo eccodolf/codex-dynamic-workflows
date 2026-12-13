@@ -237834,12 +237834,13 @@ function mountWorkflowUI(document, window) {
     starting: "\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F",
     running: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",
     waiting_question: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430",
-    retrying: "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u0442",
+    retrying: "\u041D\u0430\u0437\u043D\u0430\u0447\u0435\u043D \u043F\u043E\u0432\u0442\u043E\u0440",
     completed: "\u0413\u043E\u0442\u043E\u0432\u043E",
     errored: "\u041E\u0448\u0438\u0431\u043A\u0430",
     stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D",
     unknown: "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E"
   };
+  const agentStatus = (item) => item.replayed ? "\u041E\u0442\u0432\u0435\u0442 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D" : Object.hasOwn(agentStates, item.state) ? agentStates[item.state] : agentStates.unknown;
   const duration3 = (ms) => ms < 1e3 ? ms + " \u043C\u0441" : (ms / 1e3).toLocaleString("ru-RU") + " \u0441";
   function drawTimeline(container, attempts, selection2, onSelect2) {
     const focused = container.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -237880,14 +237881,15 @@ function mountWorkflowUI(document, window) {
       button.type = "button";
       button.dataset.key = JSON.stringify([askId, visitId, executionId, attempt]);
       button.dataset.ask = askId;
-      button.dataset.attempt = String(attempt || 0);
+      if (!item.replayed)
+        button.dataset.attempt = String(attempt || 0);
       button.dataset.state = state;
       button.setAttribute("aria-pressed", String(selection2.askId === askId && selection2.visitId === visitId && (selection2.attempt === void 0 || selection2.attempt === attempt && selection2.executionId === executionId)));
       button.addEventListener("click", () => onSelect2({ phaseId: phase || "", visitId, askId, executionId, attempt: executionId ? attempt : void 0 }));
-      const name = el("span", item.name + (attempt ? " \xB7 \u2116" + attempt : ""));
+      const name = el("span", item.name + (attempt && !item.replayed ? " \xB7 \u2116" + attempt : ""));
       name.append(el("small", item.label));
       const track = svg("svg", { class: "gantt-track", "aria-hidden": true });
-      const status2 = el("span", Object.hasOwn(agentStates, state) ? agentStates[state] : agentStates.unknown, "gantt-status");
+      const status2 = el("span", agentStatus(item), "gantt-status");
       for (const { from, to, kind, label } of intervals) {
         if (to > from)
           track.append(svg("rect", {
@@ -237901,7 +237903,7 @@ function mountWorkflowUI(document, window) {
         status2.append(el("small", label + " " + duration3(to - from)));
       }
       if (!intervals.length)
-        status2.append(el("small", "\u0412\u0440\u0435\u043C\u044F \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E"));
+        status2.append(el("small", item.replayed ? "\u0411\u0435\u0437 \u0437\u0430\u043F\u0443\u0441\u043A\u0430 CLI" : "\u0412\u0440\u0435\u043C\u044F \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E"));
       button.append(name, track, status2);
       return button;
     });
@@ -237955,7 +237957,7 @@ function mountWorkflowUI(document, window) {
       if (!v.visitId)
         continue;
       const index = v.loopPath?.map((p) => p.iteration).join(".") || v.iteration;
-      visitNames.set(v.visitId, [labels.get(v.name), index && "\u043F\u0440\u043E\u0445\u043E\u0434 " + index, "\u2116" + (i + 1)].filter(Boolean).join(" \xB7 "));
+      visitNames.set(v.visitId, [labels.get(v.name), index && "\u043F\u0440\u043E\u0445\u043E\u0434 " + index, "\u0432\u044B\u0437\u043E\u0432 " + (i + 1)].filter(Boolean).join(" \xB7 "));
     }
     const label = (phase, visitId) => visitNames.get(visitId) || labels.get(phase) || "\u0424\u0430\u0437\u0430 \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D\u0430";
     const byAsk = new Map(calls.map((c) => [c.askId, c])), seen = /* @__PURE__ */ new Set();
@@ -237980,7 +237982,7 @@ function mountWorkflowUI(document, window) {
       container.append(el("div", "\u0421\u043D\u0438\u043C\u043E\u043A \u043D\u0435\u043F\u043E\u043B\u043D\u044B\u0439. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, graph, select: select2, matches, progress, usageValue, agentStates, get selection() {
+  return { row, graph, select: select2, matches, progress, usageValue, agentStates, agentStatus, get selection() {
     return selection;
   } };
 }
@@ -238420,6 +238422,8 @@ function startPanel(environment, mount) {
     return seconds < 60 ? seconds + " \u0441" : seconds < 3600 ? Math.floor(seconds / 60) + " \u043C\u0438\u043D " + seconds % 60 + " \u0441" : Math.floor(seconds / 3600) + " \u0447 " + Math.floor(seconds % 3600 / 60) + " \u043C\u0438\u043D";
   }
   function effectiveState(item) {
+    if (item.state === "retrying" && Number.isSafeInteger(item.endMs) && item.endMs >= 0)
+      return "retrying";
     return activeStates.has(item.state) && (!online || !displayed?.monitor?.owned) ? "unknown" : agentStates[item.state] ? item.state : "unknown";
   }
   function agentTiming(item) {
@@ -238447,7 +238451,7 @@ function startPanel(environment, mount) {
   }
   function drawAgentDetail() {
     const attempt = selectedAttempt(displayed?.monitor);
-    const item = displayed?.monitor?.agents?.find((a) => a.id === ui.selection.askId && (!attempt || a.visitId === attempt.visitId));
+    const item = displayed?.monitor?.agents?.find((a) => a.id === ui.selection.askId && (ui.selection.attempt === void 0 || a.visitId === ui.selection.visitId));
     text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : attempt ? "\u0417\u0430\u043F\u0440\u043E\u0441 \u0438\u0437 \u0438\u0441\u0442\u043E\u0440\u0438\u0438" : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 " + (ui.matches() ? "\u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B" : "\u043F\u043E \u0444\u0438\u043B\u044C\u0442\u0440\u0443"));
     $("agent-output-link").hidden = !item;
     $("detail-links").hidden = !item;
@@ -238456,11 +238460,15 @@ function startPanel(environment, mount) {
     const phase = item && displayed?.phaseGraph?.nodes?.find((node2) => node2.id === item.phase);
     setDetailLink("agent-phase-link", phase && runLink(run, { phase: phase.id, ask: item.id }));
     $("all-agents").setAttribute("aria-pressed", String(!ui.selection.askId));
+    if (ui.selection.attempt !== void 0 && !attempt) {
+      text("agent-detail", "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043F\u043E\u043F\u044B\u0442\u043A\u0438 \u2116" + ui.selection.attempt + " \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0435\u0442 \u0432 \u0441\u043D\u0438\u043C\u043A\u0435. \u0424\u0438\u043B\u044C\u0442\u0440 \u0432\u044B\u0432\u043E\u0434\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.");
+      return;
+    }
     if (attempt) {
       text("agent-detail", [
         attempt.phase,
         "\u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + attempt.attempt,
-        agentStates[effectiveState(attempt)],
+        ui.agentStates[effectiveState(attempt)],
         attempt.model,
         attempt.tokens !== void 0 && number4(attempt.tokens) + " \u0442\u043E\u043A\u0435\u043D\u043E\u0432",
         attempt.cachedTokens !== void 0 && number4(attempt.cachedTokens) + " \u0438\u0437 \u043A\u044D\u0448\u0430"
@@ -238499,7 +238507,7 @@ function startPanel(environment, mount) {
       nodes: s.phaseGraph?.nodes,
       visits: s.phaseInstances,
       attempts: monitor.attempts?.map((a) => ({ ...a, state: effectiveState(a) })),
-      calls: agents.map((a) => ({ askId: a.id, name: a.agent, phaseId: a.phase, visitId: a.visitId, attempt: a.attempt, state: effectiveState(a) })),
+      calls: agents.map((a) => ({ askId: a.id, name: a.agent, phaseId: a.phase, visitId: a.visitId, attempt: a.attempt, replayed: a.history === "replayed", state: effectiveState(a) })),
       usageBreakdown: s.usageBreakdown,
       estimatedUSD: s.estimatedUSD,
       truncated: monitor.attemptsDiscarded || monitor.agentsDiscarded
@@ -238564,7 +238572,7 @@ function startPanel(environment, mount) {
       row.button.setAttribute("aria-pressed", String(ui.selection.askId === item.id));
       row.name.textContent = item.agent;
       row.state.textContent = agentStates[state];
-      row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
+      row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt && item.history !== "replayed" ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
       row.time.textContent = agentTiming(item);
       return row.button;
     });
@@ -238594,7 +238602,7 @@ function startPanel(environment, mount) {
   function drawOutput() {
     const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
     const { attempt, visitId, askId, executionId } = ui.selection;
-    const ambiguous = attempt !== void 0 && displayed.monitor.attempts.some((a) => a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
+    const ambiguous = attempt !== void 0 && displayed.monitor?.attempts?.some((a) => a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
     const included = attempt === void 0 && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
     const scoped = ambiguous ? [] : outputRecords.filter((event) => attempt === void 0 ? !included || included.has(event.askId) && included.get(event.askId) === event.visitId : event.askId === askId && event.visitId === visitId && event.attempt === attempt);
     const matching = scoped.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
@@ -239097,9 +239105,9 @@ function startPanel(environment, mount) {
       drawGraph(graph, initial);
     } else if (ui.selection.phaseId)
       detail(graph);
-    if (ui.selection.askId && !(ui.selection.attempt === void 0 ? s.monitor?.agents?.some((agent) => agent.id === ui.selection.askId) : selectedAttempt(s.monitor)))
+    if (ui.selection.askId && ui.selection.attempt === void 0 && !s.monitor?.agents?.some((agent) => agent.id === ui.selection.askId))
       ui.select();
-    else if (ui.selection.visitId || ui.selection.phaseId)
+    else if (ui.selection.visitId || ui.selection.phaseId || ui.selection.attempt !== void 0)
       drawOutput();
     const charts = JSON.stringify(s.dashboards || []);
     if (chartStamp !== charts) {
@@ -239958,6 +239966,7 @@ function inspectionResult(run, recent) {
     name: truncate(agent.agent, 96),
     state: agent.state,
     attempt: agent.attempt,
+    replayed: agent.history === "replayed" || void 0,
     askId: inspectionId(agent.id),
     visitId: agent.visitId && inspectionId(agent.visitId)
   });
@@ -240102,7 +240111,7 @@ var init_mcp_app = __esm({
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + agentStates[a.state])].filter(Boolean).join(" \xB7 ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + ui.agentStatus(a))].filter(Boolean).join(" \xB7 ")
         : "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0437\u0443 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.");
     }
     const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
@@ -240194,7 +240203,7 @@ var init_mcp_app = __esm({
         for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
           const entry = item("li", "");
-          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " \xB7 " + agentStates[state], "agent");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " \xB7 " + ui.agentStatus(agent), "agent");
           request.dataset.state = state;
           if (agent.askId && phase.phaseId) {
             request.type = "button";

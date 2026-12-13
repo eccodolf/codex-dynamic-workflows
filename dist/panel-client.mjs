@@ -242,6 +242,8 @@ export function startPanel(environment, mount) {
         return seconds < 60 ? seconds + ' с' : seconds < 3600 ? Math.floor(seconds / 60) + ' мин ' + seconds % 60 + ' с' : Math.floor(seconds / 3600) + ' ч ' + Math.floor(seconds % 3600 / 60) + ' мин';
     }
     function effectiveState(item) {
+        if (item.state === 'retrying' && Number.isSafeInteger(item.endMs) && item.endMs >= 0)
+            return 'retrying';
         return activeStates.has(item.state) && (!online || !displayed?.monitor?.owned) ? 'unknown' : agentStates[item.state] ? item.state : 'unknown';
     }
     function agentTiming(item) {
@@ -269,7 +271,7 @@ export function startPanel(environment, mount) {
     }
     function drawAgentDetail() {
         const attempt = selectedAttempt(displayed?.monitor);
-        const item = displayed?.monitor?.agents?.find(a => a.id === ui.selection.askId && (!attempt || a.visitId === attempt.visitId));
+        const item = displayed?.monitor?.agents?.find(a => a.id === ui.selection.askId && (ui.selection.attempt === undefined || a.visitId === ui.selection.visitId));
         text('output-title', item ? item.agent + ' · запрос #' + item.seq : attempt ? 'Запрос из истории' : 'Публичный вывод · ' + (ui.matches() ? 'все агенты' : 'по фильтру'));
         $('agent-output-link').hidden = !item;
         $('detail-links').hidden = !item;
@@ -278,8 +280,12 @@ export function startPanel(environment, mount) {
         const phase = item && displayed?.phaseGraph?.nodes?.find((node) => node.id === item.phase);
         setDetailLink('agent-phase-link', phase && runLink(run, { phase: phase.id, ask: item.id }));
         $('all-agents').setAttribute('aria-pressed', String(!ui.selection.askId));
+        if (ui.selection.attempt !== undefined && !attempt) {
+            text('agent-detail', 'Выбранной попытки №' + ui.selection.attempt + ' больше нет в снимке. Фильтр вывода сохранён.');
+            return;
+        }
         if (attempt) {
-            text('agent-detail', [attempt.phase, 'попытка ' + attempt.attempt, agentStates[effectiveState(attempt)], attempt.model,
+            text('agent-detail', [attempt.phase, 'попытка ' + attempt.attempt, ui.agentStates[effectiveState(attempt)], attempt.model,
                 attempt.tokens !== undefined && number(attempt.tokens) + ' токенов',
                 attempt.cachedTokens !== undefined && number(attempt.cachedTokens) + ' из кэша'].filter(Boolean).join(' · '));
             return;
@@ -314,7 +320,7 @@ export function startPanel(environment, mount) {
         const monitor = s.monitor || {}, agents = monitor.agents || [], target = $('agents');
         ui.progress({
             nodes: s.phaseGraph?.nodes, visits: s.phaseInstances, attempts: monitor.attempts?.map(a => ({ ...a, state: effectiveState(a) })),
-            calls: agents.map(a => ({ askId: a.id, name: a.agent, phaseId: a.phase, visitId: a.visitId, attempt: a.attempt, state: effectiveState(a) })),
+            calls: agents.map(a => ({ askId: a.id, name: a.agent, phaseId: a.phase, visitId: a.visitId, attempt: a.attempt, replayed: a.history === 'replayed', state: effectiveState(a) })),
             usageBreakdown: s.usageBreakdown, estimatedUSD: s.estimatedUSD, truncated: monitor.attemptsDiscarded || monitor.agentsDiscarded,
         });
         const count = (state) => agents.filter((a) => effectiveState(a) === state).length;
@@ -377,7 +383,7 @@ export function startPanel(environment, mount) {
             row.button.setAttribute('aria-pressed', String(ui.selection.askId === item.id));
             row.name.textContent = item.agent;
             row.state.textContent = agentStates[state];
-            row.caption.textContent = (item.phase || 'Без фазы') + ' · запрос #' + item.seq + (item.attempt ? ' · попытка ' + item.attempt : '');
+            row.caption.textContent = (item.phase || 'Без фазы') + ' · запрос #' + item.seq + (item.attempt && item.history !== 'replayed' ? ' · попытка ' + item.attempt : '');
             row.time.textContent = agentTiming(item);
             return row.button;
         });
@@ -408,7 +414,7 @@ export function startPanel(environment, mount) {
         const needle = $('output-search').value.toLocaleLowerCase('ru-RU'), kind = $('output-kind').value;
         const { attempt, visitId, askId, executionId } = ui.selection;
         // Output records omit executionId. A reused attempt number may identify two different processes.
-        const ambiguous = attempt !== undefined && displayed.monitor.attempts.some(a => a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
+        const ambiguous = attempt !== undefined && displayed.monitor?.attempts?.some(a => a.askId === askId && a.visitId === visitId && a.attempt === attempt && a.executionId !== executionId);
         const included = attempt === undefined && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter(a => ui.matches(a.phase, a.visitId)).map(a => [a.id, a.visitId]));
         const scoped = ambiguous ? [] : outputRecords.filter(event => attempt === undefined
             ? !included || (included.has(event.askId) && included.get(event.askId) === event.visitId)
@@ -933,10 +939,9 @@ export function startPanel(environment, mount) {
         }
         else if (ui.selection.phaseId)
             detail(graph);
-        if (ui.selection.askId && !(ui.selection.attempt === undefined
-            ? s.monitor?.agents?.some(agent => agent.id === ui.selection.askId) : selectedAttempt(s.monitor)))
+        if (ui.selection.askId && ui.selection.attempt === undefined && !s.monitor?.agents?.some(agent => agent.id === ui.selection.askId))
             ui.select();
-        else if (ui.selection.visitId || ui.selection.phaseId)
+        else if (ui.selection.visitId || ui.selection.phaseId || ui.selection.attempt !== undefined)
             drawOutput();
         const charts = JSON.stringify(s.dashboards || []);
         if (chartStamp !== charts) {
