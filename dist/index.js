@@ -243744,7 +243744,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.9.0";
+var version2 = false ? "development" : "0.9.1";
 var workspace = path23.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
