@@ -571,7 +571,9 @@ no filesystem isolation and cannot coordinate other engines or external edits.
 
 Pass `isolation: "worktree"` to `workflow_create` with `sandbox: "workspace-write"`
 to prepare changes without editing the project checkout. Start at a clean Git
-root with workflow history outside the project. Review `settings.baseHead`,
+root with workflow history outside the project. Git index entries marked
+`assume-unchanged` or `skip-worktree` can hide edits, so isolation stops
+and retains the checkout when it detects either flag. Review `settings.baseHead`,
 `summary.writes` and the script, then pass the current confirmation to
 `workflow_start`. Isolation disables `world.run` and ignores `auto_confirm`.
 Each writer keeps its own detached worktree at the approved commit. Writers

@@ -234445,9 +234445,15 @@ function git2(cwd, args, index, input) {
     maxBuffer: 64 * 1024 * 1024
   });
 }
+function assertVisibleIndex(cwd, index) {
+  if (/(?:^|\0)[a-zS] /.test(git2(cwd, ["ls-files", "-v", "-z"], index).toString())) {
+    throw new Error("Cannot verify a Git index with assume-unchanged or skip-worktree entries. Inspect the checkout manually.");
+  }
+}
 function assertCleanBase(workspace2, expected) {
   if (!fs7.existsSync(path8.join(workspace2, ".git")))
     throw new Error("Worktree isolation requires a Git checkout root.");
+  assertVisibleIndex(workspace2);
   const status2 = git2(workspace2, ["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignore-submodules=none"]).toString();
   const head = /^# branch\.oid ([a-f0-9]+)$/m.exec(status2)?.[1];
   if (!head || expected && expected !== head)
@@ -234497,6 +234503,7 @@ function collectPatch(dir, cwd, agent, baseHead, writes) {
   const source = git2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs7.copyFileSync(source, index, fs7.constants.COPYFILE_EXCL);
   try {
+    assertVisibleIndex(cwd, index);
     git2(cwd, ["add", "-A", "--", "."], index);
     const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
     const data = git2(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
@@ -234531,16 +234538,17 @@ function writerCheckout(dir, workspace2, agent, baseHead, previous) {
   privateDir(dir, "worktrees");
   const cwd = writerPath(dir, agent);
   const data = previous && readPatch(dir, previous);
-  if (fs7.lstatSync(cwd, { throwIfNoEntry: false })) {
+  const existing = fs7.lstatSync(cwd, { throwIfNoEntry: false });
+  if (existing) {
     assertWriter(cwd, baseHead);
-    if (!previous || collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest) {
-      throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
-    }
   } else {
     git2(workspace2, ["worktree", "add", "--detach", cwd, baseHead]);
     fs7.writeFileSync(cwd + ".owner", fs7.readFileSync(path8.join(cwd, ".git")), { flag: "wx", mode: 384 });
     if (data?.length)
-      git2(cwd, ["apply", "--binary", "-"], void 0, data);
+      git2(cwd, ["apply", "--binary", "--whitespace=nowarn", "-"], void 0, data);
+  }
+  if (existing && !previous || previous && collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest) {
+    throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
   }
   return cwd;
 }
@@ -235171,6 +235179,7 @@ function releaseCleanWriter(dir, workspace2, patch) {
   if (patch.files.length || !fs9.existsSync(cwd))
     return;
   assertWriter(cwd, patch.baseHead);
+  assertVisibleIndex(cwd);
   if (readPatch(dir, patch).length || git2(cwd, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]).length)
     return;
   git2(workspace2, ["worktree", "remove", cwd]);
@@ -235359,13 +235368,13 @@ function committedAmendment(dir) {
   }
   return commit;
 }
+function isCommittedSuccessor(dir, meta2) {
+  return !!meta2.supersedes && RUN_ID.test(meta2.supersedes) && committedAmendment(path13.join(path13.dirname(dir), meta2.supersedes))?.id === meta2.id;
+}
 function loadRunMeta(dir, serializedMeta) {
   const meta2 = JSON.parse(serializedMeta);
   if (meta2.amendmentCandidate) {
-    if (!meta2.supersedes || !RUN_ID.test(meta2.supersedes))
-      return;
-    const commit = committedAmendment(path13.join(path13.dirname(dir), meta2.supersedes));
-    if (commit?.id !== meta2.id)
+    if (!isCommittedSuccessor(dir, meta2))
       return;
     delete meta2.amendmentCandidate;
   }
@@ -236143,15 +236152,16 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       }
       resume() {
         this.withOwnership(() => {
-          if (this.meta.plan && !this.meta.startedAt)
-            throw new Error("An unstarted plan requires an approved draft.");
-          if (this.meta.rerunOf && !this.meta.startedAt)
-            throw new Error("An unstarted rerun requires an approved draft.");
-          if (this.meta.isolation) {
-            if (!this.meta.startedAt)
+          if (!this.meta.startedAt && !isCommittedSuccessor(this.dir, this.meta)) {
+            if (this.meta.plan)
+              throw new Error("An unstarted plan requires an approved draft.");
+            if (this.meta.rerunOf)
+              throw new Error("An unstarted rerun requires an approved draft.");
+            if (this.meta.isolation)
               throw new Error("An isolated run requires an approved draft.");
-            assertCleanBase(this.meta.workspace, this.meta.baseHead);
           }
+          if (this.meta.isolation)
+            assertCleanBase(this.meta.workspace, this.meta.baseHead);
           if (this.executing && this.meta.pauseState && !this.stopped) {
             this.setPauseState();
             return;

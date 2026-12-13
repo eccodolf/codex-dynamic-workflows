@@ -38,8 +38,16 @@ export function git(cwd: string, args: string[], index?: string, input?: Buffer)
   });
 }
 
+export function assertVisibleIndex(cwd: string, index?: string): void {
+  // ls-files -v uses lowercase for assume-unchanged and S for skip-worktree.
+  if (/(?:^|\0)[a-zS] /.test(git(cwd, ["ls-files", "-v", "-z"], index).toString())) {
+    throw new Error("Cannot verify a Git index with assume-unchanged or skip-worktree entries. Inspect the checkout manually.");
+  }
+}
+
 export function assertCleanBase(workspace: string, expected?: string): string {
   if (!fs.existsSync(path.join(workspace, ".git"))) throw new Error("Worktree isolation requires a Git checkout root.");
+  assertVisibleIndex(workspace);
   const status = git(workspace, ["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignore-submodules=none"]).toString();
   const head = /^# branch\.oid ([a-f0-9]+)$/m.exec(status)?.[1];
   if (!head || (expected && expected !== head)) throw new Error("Git HEAD is missing or changed since preparation. Prepare a new draft.");
@@ -88,6 +96,7 @@ export function collectPatch(dir: string, cwd: string, agent: string, baseHead: 
   const source = git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs.copyFileSync(source, index, fs.constants.COPYFILE_EXCL);
   try {
+    assertVisibleIndex(cwd, index);
     git(cwd, ["add", "-A", "--", "."], index);
     const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
     const data = git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
@@ -127,15 +136,16 @@ export function writerCheckout(dir: string, workspace: string, agent: string, ba
   privateDir(dir, "worktrees");
   const cwd = writerPath(dir, agent);
   const data = previous && readPatch(dir, previous);
-  if (fs.lstatSync(cwd, { throwIfNoEntry: false })) {
+  const existing = fs.lstatSync(cwd, { throwIfNoEntry: false });
+  if (existing) {
     assertWriter(cwd, baseHead);
-    if (!previous || collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest) {
-      throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
-    }
   } else {
     git(workspace, ["worktree", "add", "--detach", cwd, baseHead]);
     fs.writeFileSync(cwd + ".owner", fs.readFileSync(path.join(cwd, ".git")), { flag: "wx", mode: 0o600 });
-    if (data?.length) git(cwd, ["apply", "--binary", "-"], undefined, data);
+    if (data?.length) git(cwd, ["apply", "--binary", "--whitespace=nowarn", "-"], undefined, data);
+  }
+  if ((existing && !previous) || (previous && collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest)) {
+    throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
   }
   return cwd;
 }

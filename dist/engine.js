@@ -196,13 +196,14 @@ function committedAmendment(dir) {
     }
     return commit;
 }
+function isCommittedSuccessor(dir, meta) {
+    return !!meta.supersedes && RUN_ID.test(meta.supersedes) &&
+        committedAmendment(path.join(path.dirname(dir), meta.supersedes))?.id === meta.id;
+}
 function loadRunMeta(dir, serializedMeta) {
     const meta = JSON.parse(serializedMeta);
     if (meta.amendmentCandidate) {
-        if (!meta.supersedes || !RUN_ID.test(meta.supersedes))
-            return;
-        const commit = committedAmendment(path.join(path.dirname(dir), meta.supersedes));
-        if (commit?.id !== meta.id)
+        if (!isCommittedSuccessor(dir, meta))
             return;
         delete meta.amendmentCandidate;
     }
@@ -778,15 +779,16 @@ export class WfRun {
     }
     resume() {
         this.withOwnership(() => {
-            if (this.meta.plan && !this.meta.startedAt)
-                throw new Error("An unstarted plan requires an approved draft.");
-            if (this.meta.rerunOf && !this.meta.startedAt)
-                throw new Error("An unstarted rerun requires an approved draft.");
-            if (this.meta.isolation) {
-                if (!this.meta.startedAt)
+            if (!this.meta.startedAt && !isCommittedSuccessor(this.dir, this.meta)) {
+                if (this.meta.plan)
+                    throw new Error("An unstarted plan requires an approved draft.");
+                if (this.meta.rerunOf)
+                    throw new Error("An unstarted rerun requires an approved draft.");
+                if (this.meta.isolation)
                     throw new Error("An isolated run requires an approved draft.");
-                assertCleanBase(this.meta.workspace, this.meta.baseHead);
             }
+            if (this.meta.isolation)
+                assertCleanBase(this.meta.workspace, this.meta.baseHead);
             if (this.executing && this.meta.pauseState && !this.stopped) {
                 this.setPauseState();
                 return;
