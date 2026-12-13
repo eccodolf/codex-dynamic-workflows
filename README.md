@@ -211,6 +211,20 @@ Select a pass such as **2.1** to filter requests and web output. Select a phase 
 inspect individual visits, or a request to highlight its node. **Сбросить фильтр**
 restores the full list. The project history stays visible throughout.
 
+The web viewer and fullscreen Desktop show each agent attempt on a shared time
+axis. The thinner segment shows queue time and the thicker one shows work.
+Only measured intervals get bars. A pass or phase selection filters the rows
+and rescales the axis to the visible intervals. Select a row with a click,
+Enter or Space to highlight its phase and filter the web console to that
+attempt. If that attempt disappears from a later snapshot, the console keeps
+its filter until you change the selection. Inline Desktop keeps the compact
+phase list. A replayed answer has its own label and no new CLI attempt number.
+
+The summary below the chart compares the run's planned API cost in USD with
+observed token usage. Expand it to see totals by phase, visit and model.
+Totals cover the whole run even when the visible rows are filtered or limited.
+Cached tokens count toward the total once.
+
 Desktop shows up to 16 phases, 48 recent requests and 128 recent visits.
 It marks incomplete snapshots. Older journals may lack the links needed to
 attribute a request to a pass. Use the web viewer for the full visit list.

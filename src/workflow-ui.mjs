@@ -22,6 +22,10 @@ export const GRAPH = `<div class="graph-board">
 <div class="pass-footer" hidden><div id="route" aria-live="polite"></div><button id="next-pass" type="button"></button></div>
 </div>`;
 
+export const TIMELINE = `<div id="gantt" role="group" aria-label="Время запросов" hidden></div>
+<div id="usage-breakdown" hidden><div id="usage-total"></div>
+<details><summary>Расход по фазам, вызовам и моделям</summary><div id="usage-groups"></div></details></div>`;
+
 export const UI_CSS = `
 :root{color-scheme:dark;--bg:#191b20;--surface:#1d1f24;--fg:#e7eaf0;--muted:#aeb7c5;--border:#373c45;--edge:#606979;--dots:#303640;--accent:#acb7ff;--success:#76d7ac;--warn:#ffb26b;--danger:#ff909a;
 --success-bg:color-mix(in srgb,var(--success) 8%,var(--surface));--warn-bg:color-mix(in srgb,var(--warn) 9%,var(--surface));--danger-bg:color-mix(in srgb,var(--danger) 9%,var(--surface));--tint:color-mix(in srgb,var(--accent) 9%,var(--surface))}
@@ -106,6 +110,44 @@ export const UI_CSS = `
 #route strong{display:block;margin-bottom:3px}
 #route span{color:var(--muted)}
 .pass-footer button{color:var(--surface);background:var(--fg);border:none;padding-inline:16px}
+#gantt,#usage-breakdown{font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#gantt{margin-block:12px;max-height:430px;overflow:auto;border:1px solid var(--border);border-radius:10px;scrollbar-width:thin}
+.gantt-header{position:sticky;top:0;z-index:1;background:var(--surface);color:var(--muted)}
+.gantt-title,#usage-total{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.gantt-title{padding:10px 14px;font-size:12px}
+.gantt-title strong{color:var(--fg);font-size:14px;margin-right:auto}
+.gantt-title .queue::before,.gantt-title .work::before{content:"";display:inline-block;width:14px;height:7px;margin-right:6px;border-radius:2px;background:var(--warn)}
+.gantt-title .work::before{height:11px;background:var(--success);vertical-align:-1px}
+.gantt-row,.gantt-axis{display:grid;grid-template-columns:24% minmax(0,1fr) 21%;gap:14px;align-items:center;padding:8px 14px}
+.gantt-axis{background:var(--bg);font-size:11.5px}
+.gantt-axis span:nth-child(2){display:flex;justify-content:space-between}
+.gantt-axis span:last-child,.gantt-row>span:last-child{text-align:right}
+.gantt-row{width:100%;border:0;border-top:1px solid var(--border);border-radius:0;text-align:left;font:inherit;color:var(--fg);scroll-margin-top:96px}
+.gantt-row:hover,.gantt-row[aria-pressed=true]{background:var(--tint)}
+.gantt-row[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+.gantt-row:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.gantt-row small{display:block;color:var(--muted);font-size:12px}
+.gantt-track{width:100%;height:36px;background:linear-gradient(to right,var(--border) 1px,transparent 1px) 0 0/25% 100%;box-shadow:inset -1px 0 var(--border)}
+.gantt-queue{fill:var(--warn)}
+.gantt-work{fill:var(--success)}
+.gantt-row[data-state=errored] .gantt-status{color:var(--danger)}
+.gantt-row[data-state=completed] .gantt-status{color:var(--success)}
+.gantt-empty{padding:10px 14px;color:var(--muted)}
+#usage-total{color:var(--muted)}
+#usage-total strong{color:var(--fg);font-weight:600}
+#usage-breakdown summary{color:var(--accent);font-size:13px;cursor:pointer;padding:8px 0}
+#usage-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:start;max-height:320px;overflow:auto}
+#usage-groups table{table-layout:auto;font-size:12px;border-collapse:collapse}
+#usage-groups th,#usage-groups td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--border)}
+#usage-groups tr>:first-child{text-align:left}
+#usage-groups th{color:var(--muted)}
+@media(max-width:720px){
+  .gantt-row{grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px;scroll-margin-top:130px}
+  .gantt-row .gantt-track{grid-row:2;grid-column:1/-1;height:24px;min-height:0}
+  .gantt-axis{display:block;padding:6px 10px}
+  .gantt-axis>span:first-child,.gantt-axis>span:last-child{display:none}
+  .gantt-title{padding:8px 10px;gap:6px 12px}
+}
 @media(max-width:550px){
   .run-table thead{position:absolute;clip-path:inset(100%)}
   .run-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border);padding:10px}
@@ -523,5 +565,136 @@ export function mountWorkflowUI(document, window) {
     redraw = render;
     render();
   }
-  return { row, forecast, graph, select, matches, get selection() { return selection; } };
+  const agentStates = { queued:"В очереди", starting:"Запускается", running:"В работе", waiting_question:"Ждёт ответа",
+    retrying:"Назначен повтор", completed:"Готово", errored:"Ошибка", stopped:"Остановлен", unknown:"Не подтверждено" };
+  const agentStatus = item => item.replayed ? "Ответ восстановлен" :
+    Object.hasOwn(agentStates, item.state) ? agentStates[item.state] : agentStates.unknown;
+  const duration = ms => ms < 1000 ? ms + " мс" : (ms / 1000).toLocaleString("ru-RU") + " с";
+  function drawTimeline(container, attempts, selection, onSelect) {
+    const focused = container.contains(document.activeElement) && document.activeElement.dataset.key;
+    const valid = ms => Number.isSafeInteger(ms) && ms >= 0;
+    let first = Infinity, last = 0;
+    const rows = attempts.map(item => {
+      const { queuedMs, startMs, endMs } = item;
+      const intervals = [];
+      function interval(from, to, kind, label) {
+        if (!valid(from) || !valid(to) || to < from) return;
+        first = Math.min(first, from);
+        last = Math.max(last, to);
+        intervals.push({ from, to, kind, label });
+      }
+      interval(queuedMs, startMs, "queue", "Очередь");
+      interval(startMs, endMs, "work", "Работа");
+      return { item, intervals };
+    });
+    const spanMs = last - first;
+    if (spanMs >= 0) container.dataset.spanMs = String(spanMs);
+    else delete container.dataset.spanMs;
+    const header = el("div", undefined, "gantt-header"), title = el("div", undefined, "gantt-title");
+    title.append(el("strong", "Время запросов"));
+    header.append(title);
+    if (spanMs > 0) {
+      title.append(el("span", "Очередь", "queue"), el("span", "Работа", "work"), el("span", "Интервал " + duration(spanMs)));
+      const axis = el("div", undefined, "gantt-axis"), ticks = el("span");
+      ticks.append(el("span", duration(first)), el("span", duration(Math.round(first + spanMs / 2))), el("span", duration(last)));
+      axis.append(el("span", "Агент · запуск CLI"), ticks, el("span", "Состояние и время"));
+      header.append(axis);
+    }
+    const buttons = rows.map(({ item, intervals }) => {
+      const { askId, visitId, executionId, attempt, phase, state } = item;
+      const button = el("button", undefined, "gantt-row");
+      button.type = "button";
+      button.dataset.key = JSON.stringify([askId, visitId, executionId, attempt]);
+      button.dataset.ask = askId;
+      if (!item.replayed) button.dataset.attempt = String(attempt || 0);
+      button.dataset.state = state;
+      button.setAttribute("aria-pressed", String(selection.askId === askId && selection.visitId === visitId &&
+        (selection.attempt === undefined || (selection.attempt === attempt && selection.executionId === executionId))));
+      button.addEventListener("click", () => onSelect({ phaseId:phase || "", visitId, askId, executionId, attempt:executionId ? attempt : undefined }));
+      const name = el("span", item.name + (attempt && !item.replayed ? " · №" + attempt : ""));
+      name.append(el("small", item.label));
+      const track = svg("svg", { class:"gantt-track", "aria-hidden":true });
+      const status = el("span", agentStatus(item), "gantt-status");
+      for (const { from, to, kind, label } of intervals) {
+        if (to > from) track.append(svg("rect", {
+          class:"gantt-" + kind, x:(from - first) / spanMs * 100 + "%", width:(to - from) / spanMs * 100 + "%",
+          y:kind === "queue" ? "38%" : "30%", height:kind === "queue" ? "24%" : "40%", rx:2,
+        }));
+        status.append(el("small", label + " " + duration(to - from)));
+      }
+      if (!intervals.length) status.append(el("small", item.replayed ? "Без запуска CLI" : "Время неизвестно"));
+      button.append(name, track, status);
+      return button;
+    });
+    container.replaceChildren(header, ...buttons);
+    if (!buttons.length) container.append(el("div", "В снимке нет запросов по выбранному фильтру.", "gantt-empty"));
+    if (focused) buttons.find(button => button.dataset.key === focused)?.focus({ preventScroll:true });
+  }
+
+  const amount = value => Number.isFinite(value) ? value.toLocaleString("ru-RU") : "—";
+  function usageValue(usage, field) {
+    const observed = usage?.[field] || usage?.byModel?.some(group => Number.isFinite(group[field]));
+    return observed ? amount(usage[field]) : "—";
+  }
+  function drawUsage(usage, estimate, labels, visits) {
+    const target = $("usage-breakdown");
+    target.hidden = !usage && !Number.isFinite(estimate);
+    if (target.hidden) return;
+    $("usage-total").replaceChildren(el("strong", "Весь запуск"),
+      el("span", "План по тарифу API GPT-5.4  " + (Number.isFinite(estimate) ? "$" + estimate.toFixed(4) : "—")),
+      el("span", "Учтено токенов  " + usageValue(usage, "tokens")), el("span", "Из них в кэше  " + usageValue(usage, "cachedTokens")));
+    const groups = $("usage-groups");
+    groups.replaceChildren();
+    function table(title, rows, label) {
+      if (!rows?.length) return;
+      const table = el("table"), heading = el("tr");
+      heading.append(el("th", title), el("th", "Токены"), el("th", "Кэш"));
+      table.append(heading);
+      for (const row of rows) {
+        const tr = el("tr");
+        tr.append(el("td", label(row) || "Нет данных"), el("td", amount(row.tokens)), el("td", amount(row.cachedTokens)));
+        table.append(tr);
+      }
+      groups.append(table);
+    }
+    table("Фаза", usage?.byPhase, row => labels.get(row.phase));
+    table("Вызов", usage?.byVisit, row => visits.get(row.visitId));
+    table("Модель", usage?.byModel, row => row.model);
+    groups.parentElement.hidden = !groups.children.length;
+  }
+
+  let progressKey;
+  function progress({ nodes = [], visits = [], calls, attempts = [], usageBreakdown, estimatedUSD, truncated, inline }) {
+    if (inline) {
+      progressKey = undefined;
+      $("gantt").hidden = $("usage-breakdown").hidden = true;
+      return;
+    }
+    const labels = new Map(nodes.map(n => [n.id, n.label]));
+    const visitNames = new Map();
+    for (const [i, v] of visits.entries()) {
+      if (!v.visitId) continue;
+      const index = v.loopPath?.map(p => p.iteration).join(".") || v.iteration;
+      visitNames.set(v.visitId, [labels.get(v.name), index && "проход " + index, "вызов " + (i + 1)].filter(Boolean).join(" · "));
+    }
+    const label = (phase, visitId) => visitNames.get(visitId) || labels.get(phase) || "Фаза не указана";
+    const byAsk = new Map(calls.map(c => [c.askId, c])), seen = new Set();
+    const rows = attempts.filter(a => matches(a.phase, a.visitId)).map(a => {
+      const call = byAsk.get(a.askId);
+      if (call && call.visitId === a.visitId) seen.add(a.askId);
+      return { ...a, name:call?.name || "Запрос", label:label(a.phase, a.visitId) };
+    });
+    for (const call of calls) {
+      if (!seen.has(call.askId) && matches(call.phaseId, call.visitId)) rows.push({ ...call, phase:call.phaseId, label:label(call.phaseId, call.visitId) });
+    }
+    const key = JSON.stringify([rows, selection, usageBreakdown, estimatedUSD, truncated, [...labels], [...visitNames]]);
+    if (key === progressKey) return;
+    progressKey = key;
+    const container = $("gantt");
+    container.hidden = !calls.length && !attempts.length;
+    drawTimeline(container, rows, selection, select);
+    if (truncated) container.append(el("div", "Снимок неполный. Показаны сохранённые попытки.", "gantt-empty"));
+    drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
+  }
+  return { row, forecast, graph, select, matches, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
 }
