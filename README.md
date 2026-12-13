@@ -362,6 +362,32 @@ the workspace. Pass `args.base` to include changes since a Git ref, or omit it
 to inspect working tree changes. The example uses read-only reviewers and runs
 the test gate only when `args.runTests` is true.
 
+## Compare proposals in a tournament
+
+The `treesearch` planner ranks proposals by score. For head-to-head comparisons,
+pass [the tournament example](examples/tournament.ts) to `workflow_create`.
+Replace both paths with absolute paths on your machine.
+
+```json
+{
+  "workspace": "/path/to/project",
+  "path": "/path/to/codex-dynamic-workflows/examples/tournament.ts",
+  "sandbox": "read-only",
+  "world_commands": "deny",
+  "args": {
+    "task": "Reduce build time without losing test coverage",
+    "items": ["Cache dependencies", "Split test suites", "Reuse build outputs"]
+  }
+}
+```
+
+Review the draft. After approval, pass its `run_id` and `confirmation` to
+`workflow_start`. Each item gets a read-only agent. Input order sets the
+seeds, starting at 1. Judges compare adjacent proposals in parallel using the
+same rubric. An unpaired seed advances automatically. Each `bracket` report
+shows the matches, winners, reasons and any bye. A fresh read-only verifier
+must approve the winning proposal before the run succeeds.
+
 ## Manage runs without a model
 
 Run these commands from the installed plugin folder.

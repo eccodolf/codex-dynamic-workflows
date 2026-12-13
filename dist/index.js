@@ -240274,7 +240274,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v7.html",
+      uri: "ui://codex-dynamic-workflows/run/v8.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -240571,7 +240571,7 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "7.0.0" },
+      appInfo: { name: "Project workflows", version: "8.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
@@ -244821,7 +244821,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.10.0";
+var version2 = false ? "development" : "0.11.0";
 var workspace = path23.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
