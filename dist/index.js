@@ -229245,19 +229245,21 @@ var init_transform = __esm({
 
 // dist/planner.js
 function select(task, count2) {
+  if (/\b(consensus|votes?|voting)\b|консенсус|голосова(н|ть)|голосуй/i.test(task))
+    return ["consensus", "The task calls for a vote or consensus."];
+  if (new RegExp("\\b(compare|comparing|comparisons?)\\b|alternativ|trade.off|tree search|(?<!\\p{L})(\u0441\u0440\u0430\u0432\u043D|\u0432\u0430\u0440\u0438\u0430\u043D\u0442|\u0430\u043B\u044C\u0442\u0435\u0440\u043D\u0430\u0442\u0438\u0432)", "iu").test(task))
+    return ["treesearch", "The task calls for comparing alternatives."];
+  if (/hybrid|гибрид/i.test(task))
+    return ["hybrid", "The task specifies a hybrid approach."];
   const multiple = count2 > 1 || /\b(each|every|across|parallel)\b|кажд|все файлы|параллел/i.test(task);
   const changes = /\b(implement|refactor|fix|migrate|rewrite)\b|измен|исправ|доработ|реализ|мигр|рефактор/i.test(task);
-  if (/hybrid|гибрид/i.test(task) || multiple && changes)
-    return "hybrid";
-  if (/alternativ|trade.off|вариант|альтернатив|tree search/i.test(task))
-    return "treesearch";
-  if (/consensus|vote|консенсус|голосован/i.test(task))
-    return "consensus";
+  if (multiple && changes)
+    return ["hybrid", "Changes span multiple scopes and need a combined review."];
   if (multiple)
-    return "mapreduce";
+    return ["mapreduce", "Multiple scopes can be investigated in parallel."];
   if (changes || /challenge|critic|adversarial|оспор|критик/i.test(task))
-    return "adversarial";
-  return "pipeline";
+    return ["adversarial", "The requested change or critique calls for an independent challenge."];
+  return ["pipeline", "A single task can proceed from research to a result."];
 }
 function planWorkflow(task, strategy, items, writable = false) {
   if (typeof task !== "string" || !task.trim())
@@ -229266,10 +229268,10 @@ function planWorkflow(task, strategy, items, writable = false) {
     throw new Error("Supply 2 to 32 non-empty items.");
   const bullets = Array.from(task.matchAll(/^\s*(?:[-*•]|\d+[.)])\s+([^\n]+)/gm), (m) => m[1].trim()).filter(Boolean);
   const parts = items ?? (bullets.length >= 2 && bullets.length <= 32 ? bullets : []);
-  const method = strategy === void 0 ? select(task, parts.length) : strategies.find((s) => s === strategy);
+  const [method, reason] = strategy === void 0 ? select(task, parts.length) : [strategies.find((s) => s === strategy), "The strategy was specified explicitly."];
   if (!method)
     throw new Error("Unknown orchestration strategy.");
-  const plan = { strategy: method, stages: [] };
+  const plan = { strategy: method, reason, stages: [] };
   const lines = [
     "interface Verdict { approved: boolean; feedback: string }",
     "const task = " + JSON.stringify(task) + ";"
@@ -240427,7 +240429,7 @@ var init_tools = __esm({
             task: str("The goal and acceptance criteria in the user's own language."),
             workspace: workspaceField,
             name: str("Optional short run label."),
-            strategy: { type: "string", enum: strategies, description: "Omit for automatic selection." },
+            strategy: { type: "string", enum: strategies, description: "Override automatic selection. See summary.plan.reason for the rationale." },
             items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
             sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
             model: str("Optional Codex model."),

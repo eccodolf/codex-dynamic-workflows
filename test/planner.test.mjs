@@ -31,6 +31,31 @@ function fixture(t) {
   return { ws, call, ok, ctx };
 }
 
+test("comparison takes precedence over changes across scopes", () => {
+  const items = ["A", "B"];
+  assert.equal(planWorkflow("Сравни варианты реализации", undefined, items).plan.strategy, "treesearch");
+  assert.equal(planWorkflow("Compare ways to refactor", undefined, items).plan.strategy, "treesearch");
+  assert.equal(planWorkflow("Сравни подходы к миграции", undefined, items).plan.strategy, "treesearch");
+  assert.equal(planWorkflow("Исправь каждый модуль", undefined, items).plan.strategy, "hybrid");
+  assert.equal(planWorkflow("Исправь инварианты в каждом модуле", undefined, items).plan.strategy, "hybrid");
+});
+
+test("voting takes precedence over changes across scopes and mentions of alternatives", () => {
+  const items = ["A", "B"];
+  assert.equal(planWorkflow("Проведи голосование по изменениям", undefined, items).plan.strategy, "consensus");
+  assert.equal(planWorkflow("Проголосовать за изменения", undefined, items).plan.strategy, "consensus");
+  assert.equal(planWorkflow("Vote on which alternative to implement", undefined, items).plan.strategy, "consensus");
+  assert.equal(planWorkflow("Hold a round of voting on the fix", undefined, items).plan.strategy, "consensus");
+});
+
+test("an explicit strategy overrides the task and the draft explains that choice", async t => {
+  const { ws, ok } = fixture(t);
+  const draft = await ok("workflow_plan", { task: "Сравни варианты реализации", items: ["A", "B"], strategy: "pipeline" });
+  assert.equal(draft.summary.plan.strategy, "pipeline");
+  assert.match(draft.summary.plan.reason, /explicit/i);
+  assert.equal(readStubCalls(ws).length, 0);
+});
+
 test("all six plans compile to runnable drafts with verification and weighted parallel estimates", async t => {
   const { ws, ok } = fixture(t);
   const tasks = ["Review each module", "Summarize", "Исправь ошибку", "Reach consensus", "Compare alternatives", "Fix every module"];
@@ -40,6 +65,7 @@ test("all six plans compile to runnable drafts with verification and weighted pa
     assert.equal(draft.status, "awaiting_confirmation");
     const { plan, estimate, roles } = draft.summary;
     assert.equal(plan.strategy, strategies[i]);
+    assert.match(plan.reason, /\S/);
     assert.deepEqual(plan.stages.flatMap(s => s.roles), roles);
     assert.equal(estimate.asks, roles.length);
     assert.equal(estimate.waves, plan.stages.reduce((n, s) => n + Math.ceil(s.roles.length / 2), 0));
