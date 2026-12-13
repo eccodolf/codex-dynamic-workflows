@@ -423,15 +423,18 @@ reconstructs shared turns from saved prompts and results in a fresh Codex
 session before new work. Live turns on the same agent continue with `exec resume`.
 For a process-bound server, run `node dist/index.js` without arguments.
 
-If a writable Codex turn was interrupted before its reply reached the journal,
+If a writable Codex process fails or stops before its reply reaches the journal,
 `workflow_status` reports `writeOutcome: "unknown"`. Resume, quota recovery
 and amendment are blocked to avoid repeating an edit. Check the workspace
 diff and any external effects, including work by a surviving child process.
 Use `workflow_stop` if the interrupted run still shows as running. After review,
 `workflow_rerun` prepares a fresh draft for explicit approval. It repeats
 the whole script, so remove any already applied work from a new draft if needed.
-Saved questions reopen under their original IDs. Runs created before writable
-attempts were recorded retain their previous replay behavior.
+Only read-only turns automatically retry transient connection failures.
+Saved questions reopen under their original IDs. Resolve a writable agent's
+question in the original run and let its ask settle before amending.
+Older journals without writable attempt markers retain their previous
+replay behavior.
 
 Public progress refreshes the 30-minute idle timer. Set
 `CODEX_WF_MAX_TURN_MS` to impose a separate wall-clock deadline per turn

@@ -235359,7 +235359,6 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
           if (!current())
             throw new Error("Run stopped before Codex launch.");
-          let observedEffects = false;
           const attempt = async () => {
             if (this.quotaCheck)
               await this.quotaCheck;
@@ -235391,8 +235390,6 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               onEvent: (event) => {
                 if (!current())
                   return;
-                if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool")
-                  observedEffects = true;
                 if (event.kind === "usage") {
                   this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, tokens: event.tokens, cachedTokens: event.cachedTokens });
                 }
@@ -235424,7 +235421,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 }
               });
             }).catch((error2) => {
-              if (write && current() && (!launched || error2 instanceof ModelTurnError && !observedEffects)) {
+              if (write && current() && !launched) {
                 this.journal.append({ k: "ask_finished", key, ...write });
               }
               throw error2;
@@ -235441,7 +235438,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               const failure2 = error2 instanceof ModelTurnError ? error2.failure : void 0;
               const stalled = isAskTimeout(error2);
               const retryable = stalled || failure2?.category === "transient";
-              if (retries === 0 && retryable && current() && (sandbox === "read-only" || !stalled && !observedEffects)) {
+              if (retries === 0 && retryable && current() && sandbox === "read-only") {
                 const reason = stalled ? "Codex turn timed out" : "transient model connection";
                 this.live(`ask ${agent}: ${reason}; retrying once`);
                 this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: void 0 });
@@ -236078,7 +236075,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           name: this.meta.name,
           status: this.meta.status,
           stopReason: this.meta.stopReason,
-          modelFailure: this.meta.modelFailure,
+          modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
           quotaResumeAt: this.meta.quotaResumeAt,
           quotaAutoResumes: this.meta.quotaAutoResumes,
           logsPruned: this.meta.logsPruned ?? false,
@@ -236253,6 +236250,9 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           if (old.meta.supersededBy)
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
           old.assertCanReplay();
+          if (old.journal.all().some((e) => e.k === "question" && e.executionId && e.key && !old.journal.get(e.key))) {
+            throw new Error("Resolve the writable agent's clarification in this run and let the ask finish before amending.");
+          }
           const id2 = newId("wf");
           const dir = path9.join(this.runsDir(), id2);
           fs8.mkdirSync(dir, { recursive: true });
