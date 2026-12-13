@@ -272,6 +272,11 @@ Use `workflow_amend` when the script itself needs a correction.
   surface graph warnings about opaque calls or mutations. Treat the link as a private
   session capability and do not publish it outside the user's local session.
 
+- In the web viewer and `workflow_inspect`, **План** shows inferred dependencies
+  and **Факт** shows recorded transitions. Select a loop pass to see its requests.
+  Desktop uses opaque IDs and limits the snapshot to 16 phases, 48 requests and
+  128 visits. Check `timelineTruncated` before drawing conclusions about missing
+  steps. Older runs can lack visit links. Never infer a transition from timing.
 
 - `workflow_create` compiles first. **Diagnostics mean nothing ran** — they name the draft
   file; `Edit` that file and resubmit with `path` instead of pasting the script again.

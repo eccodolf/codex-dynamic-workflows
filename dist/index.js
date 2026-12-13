@@ -237377,69 +237377,131 @@ function mountWorkflowUI(document, window) {
   };
   const target = $("graph"), tabs = $("passes"), next = $("next-pass");
   const states = { pending: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442", active: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435", settled: "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u0430", waiting: "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442", stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E" };
-  const kinds = { data: "\u0434\u0430\u043D\u043D\u044B\u0435", control: "\u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0435", stream: "\u043F\u043E\u0442\u043E\u043A", loop: "\u043F\u043E\u0432\u0442\u043E\u0440", visit: "\u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0432\u044B\u0437\u043E\u0432\u043E\u0432" };
-  let runId, chosen, redraw, width;
+  const kinds = { data: "\u0434\u0430\u043D\u043D\u044B\u0435", control: "\u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0435", stream: "\u043F\u043E\u0442\u043E\u043A", loop: "\u043F\u043E\u0432\u0442\u043E\u0440", visit: "\u043F\u0435\u0440\u0435\u0445\u043E\u0434" };
+  const reasons = { continue: "\u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043F\u0440\u043E\u0445\u043E\u0434", break: "\u0432\u044B\u0445\u043E\u0434 \u0438\u0437 \u0446\u0438\u043A\u043B\u0430", condition: "\u0443\u0441\u043B\u043E\u0432\u0438\u0435 \u0446\u0438\u043A\u043B\u0430", return: "\u0432\u043E\u0437\u0432\u0440\u0430\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0430", error: "\u043E\u0448\u0438\u0431\u043A\u0430" };
+  let runId, chosen, actual, redraw, width, onSelect, scope;
+  let selection = { phaseId: "" };
+  function matches(phaseId, visitId) {
+    return (!selection.phaseId || selection.phaseId === phaseId) && (!scope || scope.has(visitId));
+  }
+  function select2(value = { phaseId: "" }, focusGraph = false) {
+    selection = value;
+    chosen = "all";
+    if (!redraw)
+      return;
+    redraw();
+    onSelect();
+    if (focusGraph) {
+      const current = target.querySelector(".selected");
+      current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      current?.focus({ preventScroll: true });
+    }
+  }
   if (window.ResizeObserver)
     new window.ResizeObserver(() => {
       if (redraw && width !== target.clientWidth)
         redraw();
     }).observe(target);
   function graph(data, options) {
-    const { nodes, visits = [] } = data;
+    const { nodes } = data;
+    const visits = (data.visits || []).filter((v) => !v.historical);
     if (runId !== options.runId) {
       runId = options.runId;
-      chosen = void 0;
+      selection = options.initial || { phaseId: "" };
+      chosen = options.initial ? "all" : void 0;
+      actual = void 0;
     }
+    onSelect = options.select;
     const byId = new Map(nodes.map((n) => [n.id, n]));
-    const passes = /* @__PURE__ */ new Map(), loops = /* @__PURE__ */ new Set();
+    const byVisit = /* @__PURE__ */ new Map(), passes = /* @__PURE__ */ new Map(), passOf = /* @__PURE__ */ new Map(), loops = /* @__PURE__ */ new Map();
     for (const v of visits) {
-      if (v.historical || !Number.isInteger(v.iteration) || !byId.has(v.name))
+      if (!byId.has(v.name))
         continue;
-      const key = v.loop + "-" + v.iteration;
+      if (v.visitId)
+        byVisit.set(v.visitId, v);
+      const path24 = v.loopPath?.length ? v.loopPath : Number.isInteger(v.iteration) ? [v] : [];
+      if (!path24.length)
+        continue;
+      const loop = path24.map((p) => p.loop).join(".");
+      const index = path24.map((p) => p.iteration).join(".");
+      const key = loop + "/" + index;
+      if (!loops.has(loop))
+        loops.set(loop, loops.size + 1);
       if (!passes.has(key))
-        passes.set(key, { key, loop: v.loop, index: v.iteration, phases: [] });
-      passes.get(key).phases.push(v.name);
-      loops.add(v.loop);
+        passes.set(key, { key, loop, index, path: path24, visits: [] });
+      const round = passes.get(key);
+      round.visits.push(v);
+      if (v.visitId)
+        passOf.set(v.visitId, round);
     }
     const rounds = [...passes.values()];
-    const latest = rounds.at(-1);
-    rounds.sort((a, b) => a.loop - b.loop || a.index - b.index);
-    const edges = data.edges.filter((e) => byId.has(e.from) && byId.has(e.to));
-    const addEdge = (from, to, kind) => {
-      if (!edges.some((e) => e.from === from && e.to === to && e.kind === "loop" === (kind === "loop")))
-        edges.push({ from, to, kind });
-    };
-    const connected = new Set(edges.filter((e) => e.kind !== "loop").flatMap((e) => [e.from, e.to]));
-    const previous = /* @__PURE__ */ new Map();
-    for (const round of rounds) {
-      const prev = previous.get(round.loop);
-      if (prev) {
-        prev.next = round;
-        addEdge(prev.phases.at(-1), round.phases[0], "loop");
-      }
-      round.phases.forEach((phase, i) => {
-        const from = round.phases[i - 1];
-        if (i && phase !== from && (!connected.has(phase) || !connected.has(from)))
-          addEdge(from, phase, "visit");
-      });
-      previous.set(round.loop, round);
+    const latest = rounds.findLast((r) => r.visits[0].visitId);
+    const planned = data.edges.filter((e) => byId.has(e.from) && byId.has(e.to));
+    const transitions = [], roots = /* @__PURE__ */ new Map();
+    for (const v of byVisit.values()) {
+      const from = byVisit.get(v.previousVisitId);
+      const a = passOf.get(v.previousVisitId), b = passOf.get(v.visitId);
+      roots.set(v.visitId, a === b && roots.get(v.previousVisitId) || v.visitId);
+      if (!from)
+        continue;
+      const repeat2 = a && b && a.path.some((step, i) => step.loop === b.path[i]?.loop && step.iteration < b.path[i].iteration);
+      if (repeat2)
+        a.turn = from.name;
+      transitions.push({ from: from.name, to: v.name, kind: repeat2 ? "loop" : "visit", a, b, root: roots.get(from.visitId) });
     }
-    const loopNumbers = new Map([...loops].map((id2, i) => [id2, i + 1]));
-    const passName = (round) => (loops.size > 1 ? "\u0426\u0438\u043A\u043B " + loopNumbers.get(round.loop) + " \xB7 " : "") + "\u041F\u043E\u043F\u044B\u0442\u043A\u0430 " + round.index;
+    const passName = (r) => (loops.size > 1 ? "\u0426\u0438\u043A\u043B " + loops.get(r.loop) + " \xB7 " : "") + "\u041F\u043E\u043F\u044B\u0442\u043A\u0430 " + r.index;
+    const legacy = visits.some((v) => !v.visitId);
+    const plan = $("graph-plan"), fact = $("graph-actual"), reset = $("graph-reset");
+    plan.onclick = () => {
+      actual = false;
+      render();
+    };
+    fact.onclick = () => {
+      actual = true;
+      render();
+    };
+    reset.onclick = () => {
+      select2();
+      (fact.getAttribute("aria-pressed") === "true" ? fact : plan).focus();
+    };
     function selectPass(key) {
       chosen = key;
+      selection = { phaseId: "", visitId: passes.get(key)?.visits[0].visitId };
       render();
+      onSelect();
       const button = tabs.querySelector('[aria-pressed="true"]');
       button?.focus({ preventScroll: true });
       button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
     function render() {
-      const round = chosen === "all" ? void 0 : passes.get(chosen) ?? latest;
-      const active = round && new Set(round.phases);
-      const turn = round?.next && round.phases.at(-1);
+      const round = chosen === void 0 ? latest : selection.visitId ? passOf.get(selection.visitId) : passes.get(chosen);
+      if (chosen === void 0)
+        selection = { phaseId: "", visitId: round?.visits[0].visitId };
+      scope = round ? new Set(round.visits.map((v) => v.visitId).filter(Boolean)) : void 0;
+      if (selection.visitId && (selection.phaseId || !round))
+        scope = /* @__PURE__ */ new Set([selection.visitId]);
+      const focus = byVisit.get(selection.visitId);
+      const root2 = selection.visitId && (selection.phaseId || selection.askId || !round) ? roots.get(selection.visitId) ?? selection.visitId : void 0;
+      const route = (round?.visits || (focus ? [focus] : [])).filter((v) => !root2 || roots.get(v.visitId) === root2);
+      const active = round && new Set(route.map((v) => v.name));
+      const observed = actual ?? !!byVisit.size;
+      const recorded = transitions.filter((e) => (!root2 || e.root === root2) && (!round || e.a === round && (e.b === round || e.kind === "loop")));
+      const repeat2 = round && recorded.find((e) => e.kind === "loop");
+      const turn = repeat2?.from;
+      const edges = observed ? [...new Map(recorded.map((e) => [JSON.stringify([e.from, e.to, e.kind]), e])).values()] : planned;
+      plan.setAttribute("aria-pressed", String(!observed));
+      fact.setAttribute("aria-pressed", String(observed));
+      reset.hidden = !round && !selection.phaseId && !selection.askId && !selection.visitId;
+      $("graph-note").textContent = [
+        observed ? "\u041F\u0435\u0440\u0435\u0445\u043E\u0434\u044B \u043F\u043E \u0436\u0443\u0440\u043D\u0430\u043B\u0443." : "\u0417\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0438 \u043F\u043E \u043A\u043E\u0434\u0443.",
+        options.truncated ? "\u0421\u043D\u0438\u043C\u043E\u043A \u043D\u0435\u043F\u043E\u043B\u043D\u044B\u0439." : "",
+        legacy ? "\u0412 \u0441\u0442\u0430\u0440\u043E\u043C \u0436\u0443\u0440\u043D\u0430\u043B\u0435 \u0441\u0432\u044F\u0437\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0441 \u043F\u0440\u043E\u0445\u043E\u0434\u0430\u043C\u0438 \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u044B." : "",
+        selection.visitId && !byVisit.has(selection.visitId) ? "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0445\u043E\u0434\u0430 \u043D\u0435\u0442 \u0432 \u0441\u043D\u0438\u043C\u043A\u0435." : ""
+      ].filter(Boolean).join(" ");
       const tab = (label, key, end, last2) => {
         const button = el("button", label);
         button.type = "button";
+        button.dataset.pass = key;
         button.setAttribute("aria-pressed", String(key === (round?.key ?? "all")));
         button.addEventListener("click", () => selectPass(key));
         if (end)
@@ -237448,16 +237510,46 @@ function mountWorkflowUI(document, window) {
       };
       tabs.hidden = !rounds.length;
       const scroll = tabs.scrollLeft;
-      const focusedTab = tabs.contains(document.activeElement);
-      tabs.replaceChildren(tab("\u0412\u0441\u0435 \u0444\u0430\u0437\u044B", "all"), ...rounds.map((r) => tab(passName(r), r.key, byId.get(r.phases.at(-1)).label.slice(0, 22) + (r.next ? " \u21A9" : ""), !r.next)));
+      const focusedTab = tabs.contains(document.activeElement) && document.activeElement.dataset.pass;
+      tabs.replaceChildren(tab("\u0412\u0441\u0435 \u0444\u0430\u0437\u044B", "all"), ...rounds.map((r) => {
+        const returning = r === round ? turn : r.turn;
+        const last2 = r === round ? route.at(-1) : r.visits.at(-1);
+        return tab(passName(r), r.key, byId.get(returning ?? last2.name).label.slice(0, 22) + (returning ? " \u21A9" : ""), !returning);
+      }));
       tabs.scrollLeft = chosen ? scroll : tabs.scrollWidth;
       if (focusedTab)
-        tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-      next.parentElement.hidden = !round;
-      if (round) {
-        $("route").replaceChildren(el("strong", passName(round) + (round.next ? " \xB7 \u043F\u043E\u0432\u0442\u043E\u0440 \u043F\u043E\u0441\u043B\u0435 \xAB" + byId.get(turn).label + "\xBB" : "")), el("span", round.phases.map((id2) => byId.get(id2).label).join(" \u2192 ")));
-        next.textContent = round.next ? "\u041A \u043F\u043E\u043F\u044B\u0442\u043A\u0435 " + round.next.index + " \u2192" : "\u0412\u0441\u0435 \u0444\u0430\u0437\u044B";
-        next.onclick = () => selectPass(round.next?.key ?? "all");
+        Array.from(tabs.children).find((button) => button.dataset.pass === focusedTab)?.focus({ preventScroll: true });
+      const choices = $("visit-choices");
+      const siblings = (round?.visits ?? visits).filter((v) => v.visitId && v.name === selection.phaseId);
+      const focusedVisit = choices.contains(document.activeElement) && document.activeElement.dataset.visit;
+      choices.hidden = siblings.length < 2;
+      choices.replaceChildren(...choices.hidden ? [] : siblings.map((v, index) => {
+        const button = el("button", "\u0412\u044B\u0437\u043E\u0432 " + (index + 1));
+        button.type = "button";
+        button.dataset.visit = v.visitId;
+        button.setAttribute("aria-pressed", String(focus === v));
+        button.addEventListener("click", () => select2({ phaseId: v.name, visitId: v.visitId }));
+        return button;
+      }));
+      if (focusedVisit)
+        Array.from(choices.children).find((b) => b.dataset.visit === focusedVisit)?.focus({ preventScroll: true });
+      next.parentElement.hidden = !round && !focus;
+      if (next.parentElement.hidden)
+        $("route").replaceChildren();
+      if (round || focus) {
+        const path24 = route.map((v, i, items) => {
+          const branch = v.branchId?.replace(/^(if|switch)-\d+-/, "");
+          const parent = byVisit.get(v.parentVisitId);
+          const label = [
+            (parent ? byId.get(parent.name).label + " \u203A " : "") + byId.get(v.name).label,
+            branch && "\u0432\u0435\u0442\u0432\u044C " + branch,
+            v.exitReason && reasons[v.exitReason] + " (" + v.exitReason + ")"
+          ].filter(Boolean).join(" \xB7 ");
+          return (i === 0 ? "" : v.previousVisitId && items[i - 1].visitId === v.previousVisitId ? " \u2192 " : " \xB7 ") + label;
+        });
+        $("route").replaceChildren(el("strong", round ? passName(round) + (turn ? " \xB7 \u043F\u043E\u0432\u0442\u043E\u0440 \u043F\u043E\u0441\u043B\u0435 \xAB" + byId.get(turn).label + "\xBB" : "") : "\u0412\u044B\u0437\u043E\u0432 \u0444\u0430\u0437\u044B"), el("span", path24.join("")));
+        next.textContent = repeat2 ? "\u041A \u043F\u043E\u043F\u044B\u0442\u043A\u0435 " + repeat2.b.index + " \u2192" : "\u0412\u0441\u0435 \u0444\u0430\u0437\u044B";
+        next.onclick = () => selectPass(repeat2?.b.key ?? "all");
       }
       width = target.clientWidth;
       if (!nodes.length) {
@@ -237466,7 +237558,8 @@ function mountWorkflowUI(document, window) {
       }
       const focused = target.contains(document.activeElement) ? document.activeElement.getAttribute("data-phase") : null;
       const rank = new Map(nodes.map((n) => [n.id, 0])), degree = new Map(rank);
-      const forward = edges.filter((e) => e.kind !== "loop" && e.from !== e.to);
+      const layout = planned.some((e) => e.kind !== "loop") ? planned : edges;
+      const forward = layout.filter((e) => e.kind !== "loop" && e.from !== e.to);
       for (const e of forward)
         degree.set(e.to, degree.get(e.to) + 1);
       const queue = nodes.filter((n) => !degree.get(n.id)).map((n) => n.id);
@@ -237493,7 +237586,8 @@ function mountWorkflowUI(document, window) {
       const lanes = Math.max(...rows.values());
       const vertical = narrow && levels > 1;
       const w = vertical ? Math.max(150, Math.min(200, width - 98)) : Math.max(158, Math.min(210, Math.floor((width || 960) / levels) - 66));
-      const h = 74, dx = w + (vertical ? 28 : 64), dy = vertical ? 119 : 108;
+      const gap = Math.floor(((width || 960) - 72 - levels * w) / Math.max(1, levels - 1));
+      const h = 74, dx = w + (vertical ? 28 : Math.max(34, Math.min(64, gap))), dy = vertical ? 119 : 108;
       const count2 = /* @__PURE__ */ new Map();
       for (const n of nodes) {
         const level = rank.get(n.id), i = count2.get(level) || 0;
@@ -237508,7 +237602,7 @@ function mountWorkflowUI(document, window) {
         height: bottom + (feedback && !vertical ? 78 : 32),
         class: "phase-svg",
         role: "group",
-        "aria-label": "\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u0444\u0430\u0437"
+        "aria-label": observed ? "\u041F\u0435\u0440\u0435\u0445\u043E\u0434\u044B \u043C\u0435\u0436\u0434\u0443 \u0444\u0430\u0437\u0430\u043C\u0438" : "\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u0444\u0430\u0437"
       });
       const defs = svg("defs", {});
       for (const color of ["edge", "success", "accent"]) {
@@ -237520,9 +237614,7 @@ function mountWorkflowUI(document, window) {
       for (const e of edges) {
         const a = pos.get(e.from), b = pos.get(e.to);
         const loop = e.kind === "loop";
-        const traced = round ? loop ? round.next?.phases[0] === e.to && round.phases.at(-1) === e.from : round.phases.some((id2, i) => id2 === e.to && round.phases[i - 1] === e.from) : byId.get(e.from).state !== "pending" && byId.get(e.to).state !== "pending";
-        if (loop && turn && !traced)
-          continue;
+        const traced = observed;
         const color = !traced ? "edge" : loop ? "accent" : "success";
         const point = (x2, y2) => vertical ? y2 + " " + x2 : x2 + " " + y2;
         const x = vertical ? a.y : a.x, y = vertical ? a.x : a.y;
@@ -237553,18 +237645,21 @@ function mountWorkflowUI(document, window) {
       }
       let restore;
       for (const n of nodes) {
-        const p = pos.get(n.id), count3 = n.agentCount || 0;
-        const skipped = active && !active.has(n.id);
-        const state = skipped ? "pending" : round?.next ? "settled" : n.state;
-        const tone = n.id === turn ? " returning" : round && n.id === round.phases[0] ? " entry" : "";
-        const status2 = skipped ? "\u0412\u043D\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438" : n.id === turn ? "\u041F\u043E\u0432\u0442\u043E\u0440" : active && state === "settled" ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : states[state] || states.pending;
+        const p = pos.get(n.id);
+        const count3 = scope ? new Set((options.calls || []).filter((a) => a.phaseId === n.id && scope.has(a.visitId)).map((a) => a.name)).size : n.agentCount || 0;
+        const outside = active && !active.has(n.id);
+        const skipped = outside && !options.truncated && !legacy && !round.visits.some((v) => v.name === n.id) && (turn || route.some((v) => v.exitReason)) && rounds.some((r) => r.loop === round.loop && r.visits.some((v) => v.name === n.id));
+        const state = outside ? "pending" : repeat2 ? "settled" : n.state;
+        const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
+        const status2 = skipped ? "\u041F\u0440\u043E\u043F\u0443\u0441\u043A" : outside ? options.truncated ? "\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445" : "\u0412\u043D\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438" : n.id === turn ? "\u041F\u043E\u0432\u0442\u043E\u0440" : active && state === "settled" ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : states[state] || states.pending;
         const hint = n.hint, batch2 = count3 > 1 ? options.agentCount(count3) : "";
         const title = [n.label, batch2, hint].filter(Boolean).join("\n");
         const group = svg("g", {
           transform: "translate(" + p.x + "," + p.y + ")",
-          class: "phase-node " + state + tone + (options.selected === n.id ? " selected" : ""),
+          class: "phase-node " + state + tone + (selection.phaseId === n.id ? " selected" : ""),
           tabindex: 0,
           role: "button",
+          "aria-pressed": selection.phaseId === n.id,
           "aria-label": title + " \xB7 " + status2,
           "data-phase": n.id
         });
@@ -237592,17 +237687,18 @@ function mountWorkflowUI(document, window) {
         }
         if (batch2)
           group.append(svg("text", { x: w - 13, y: 54, "text-anchor": "end", class: "node-status" }, w < 185 ? "\xD7" + count3 : batch2));
-        const select2 = () => {
-          options.selected = n.id;
-          for (const g of drawing.querySelectorAll("[data-phase]"))
-            g.classList.toggle("selected", g.dataset.phase === n.id);
-          options.select(n);
+        const choose = () => {
+          const hits = (round?.visits ?? visits).filter((v) => v.name === n.id);
+          selection = { phaseId: n.id, visitId: hits.length === 1 ? hits[0].visitId : void 0 };
+          chosen = round?.key ?? "all";
+          render();
+          onSelect();
         };
-        group.addEventListener("click", select2);
+        group.addEventListener("click", choose);
         group.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            select2();
+            choose();
           }
         });
         drawing.append(group);
@@ -237616,7 +237712,9 @@ function mountWorkflowUI(document, window) {
     redraw = render;
     render();
   }
-  return { row, graph };
+  return { row, graph, select: select2, matches, get selection() {
+    return selection;
+  } };
 }
 var THEME_BUTTON, RUN_TABLE, GRAPH, UI_CSS;
 var init_workflow_ui = __esm({
@@ -237634,8 +237732,13 @@ var init_workflow_ui = __esm({
 <th scope="col">\u0421\u043E\u0437\u0434\u0430\u043D</th></tr></thead><tbody id="history-runs"></tbody></table></div>
 <p class="table-note">\u041F\u043B\u0430\u043D \u0432 USD \u0440\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u043D \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4. \u0421\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0432 Codex \u043C\u043E\u0436\u0435\u0442 \u043E\u0442\u043B\u0438\u0447\u0430\u0442\u044C\u0441\u044F.</p>`;
     GRAPH = `<div class="graph-board">
+<div class="graph-toolbar">
+<div role="group" aria-label="\u0420\u0435\u0436\u0438\u043C \u0433\u0440\u0430\u0444\u0430"><button id="graph-plan" type="button">\u041F\u043B\u0430\u043D</button><button id="graph-actual" type="button">\u0424\u0430\u043A\u0442</button></div>
+<span id="graph-note" role="status"></span><button id="graph-reset" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440</button>
+</div>
 <div id="passes" role="group" aria-label="\u041F\u0440\u043E\u0445\u043E\u0434\u044B \u0446\u0438\u043A\u043B\u0430" hidden></div>
 <div id="graph" class="graph-wrap" aria-label="\u0413\u0440\u0430\u0444 \u0444\u0430\u0437"></div>
+<div id="visit-choices" class="graph-toolbar" role="group" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u0444\u0430\u0437\u044B" hidden></div>
 <div class="pass-footer" hidden><div id="route" aria-live="polite"></div><button id="next-pass" type="button"></button></div>
 </div>`;
     UI_CSS = `
@@ -237681,6 +237784,12 @@ var init_workflow_ui = __esm({
 .run-table progress::-webkit-progress-value{background:var(--success)}
 .table-note{margin:8px 0 12px}
 .graph-board{margin-block:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.graph-toolbar,.graph-toolbar [role=group]{display:flex;align-items:center;gap:6px}
+.graph-toolbar{padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
+.graph-toolbar button{min-height:36px;font-size:13px;padding:6px 12px}
+.graph-toolbar [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--tint)}
+#graph-note{flex:1 1 150px;color:var(--muted);font-size:12px;margin-inline:6px}
+#visit-choices{flex-wrap:nowrap;overflow:auto;white-space:nowrap;border:0;border-top:1px solid var(--border)}
 .graph-wrap{overflow:auto;max-height:65vh;background:radial-gradient(var(--dots) .85px,transparent 1px) 0 0/15px 15px var(--bg)}
 .phase-svg{display:block;margin-inline:auto;max-width:none}
 .phase-svg .edge{stroke:var(--edge);stroke-width:1.7;fill:none;stroke-dasharray:4 4}
@@ -237703,7 +237812,7 @@ var init_workflow_ui = __esm({
 #passes button:first-child{flex:0 0 auto}
 #passes button{display:flex;align-items:center;justify-content:space-between;gap:14px;flex:1}
 #passes span{font-size:12px;color:var(--warn)}
-#passes span.last{color:var(--success)}
+#passes span.last{color:var(--muted)}
 #passes [aria-pressed=true],#passes button:hover{border-color:var(--accent);background:var(--tint)}
 #passes [aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
 .pass-footer{justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--border);font-size:13px}
@@ -237780,12 +237889,12 @@ function startPanel(environment, mount) {
   const stateOptions = Array.from(stateFilter.querySelectorAll("option"), (option) => [option, option.textContent]);
   const outputKinds = { message: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435", command: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430", stdout: "stdout", stderr: "stderr", file_change: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F", tool: "\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442", plan: "\u041F\u043B\u0430\u043D", warning: "\u041F\u0440\u0435\u0434\u0443\u043F\u0440\u0435\u0436\u0434\u0435\u043D\u0438\u0435", error: "\u041E\u0448\u0438\u0431\u043A\u0430", usage: "Usage", result: "\u0418\u0442\u043E\u0433", session: "\u0421\u0435\u0441\u0441\u0438\u044F", turn: "\u0425\u043E\u0434", lifecycle: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435" };
   const outputGroups = { message: ["message"], command: ["command", "stdout"], stderr: ["stderr", "warning", "error"], result: ["result"], tool: ["file_change", "tool", "plan"], lifecycle: ["lifecycle", "session", "turn", "usage"] };
-  let last, displayed, paused = false, selected = "", stream, online = false;
+  let last, displayed, paused = false, stream, online = false;
   let pendingConnection, clock;
   let historyAttempt = 0, historyCursor, historyFilters, recoveryPrompt = "";
   let savedAttempt = 0, currentTemplate;
   const savedFields = /* @__PURE__ */ new Map();
-  let selectedAsk = "", phaseFilter = "", linkedAgent = "", firstView = true, graphStamp = "", chartStamp = "", resultStamp = "", pendingStamp = "";
+  let linkedAgent = "", firstView = true, graphStamp = "", chartStamp = "", resultStamp = "", pendingStamp = "";
   let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
   let outputLoaded = false, outputTruncated = false, outputFailure = "", following = true;
   const outputIds = /* @__PURE__ */ new Set(), agentRows = /* @__PURE__ */ new Map();
@@ -237890,40 +237999,46 @@ function startPanel(environment, mount) {
         agents.set(phase, /* @__PURE__ */ new Set());
       agents.get(phase).add(agent);
     }
-    return { ...graph, visits: s.phaseInstances, nodes: graph.nodes.map((n) => ({ ...n, hint: branchHint(n), agentCount: agents.get(n.id)?.size || 0 })) };
+    const calls = (s.monitor?.agents || []).map((a) => ({ phaseId: a.phase, visitId: a.visitId, name: a.agent }));
+    return { ...graph, calls, visits: s.phaseInstances, nodes: graph.nodes.map((n) => ({ ...n, hint: branchHint(n), agentCount: agents.get(n.id)?.size || 0 })) };
   }
   function detail(graph) {
-    const n = (graph.nodes || []).find((v) => v.id === selected);
+    const n = (graph.nodes || []).find((v) => v.id === ui.selection.phaseId);
     setDetailLink("phase-permalink", n && runLink(run, { phase: n.id }));
-    const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id) : [];
+    const visits = n ? (displayed?.phaseInstances || []).filter((item) => item.name === n.id && ui.matches(item.name, item.visitId)) : [];
     $("phase-instances").hidden = !visits.length;
-    list("phase-instances", visits.map((item, index) => "\u0412\u044B\u0437\u043E\u0432 " + (index + 1) + (item.iteration ? " \xB7 \u043F\u0440\u043E\u0445\u043E\u0434 " + item.iteration : "") + " \xB7 " + (item.historical ? "\u0418\u0437 \u0438\u0441\u0442\u043E\u0440\u0438\u0438" : "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F \u043F\u043E\u043F\u044B\u0442\u043A\u0430")));
+    list("phase-instances", visits.map((item, index) => "\u0412\u044B\u0437\u043E\u0432 " + (index + 1) + (item.iteration ? " \xB7 \u043F\u0440\u043E\u0445\u043E\u0434 " + (item.loopPath?.map((p) => p.iteration).join(".") || item.iteration) : "") + " \xB7 " + (item.historical ? "\u0418\u0437 \u0438\u0441\u0442\u043E\u0440\u0438\u0438" : "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F \u043F\u043E\u043F\u044B\u0442\u043A\u0430")));
     if (!n) {
       text("phase-detail", "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.");
       return;
     }
+    const scoped = !ui.matches(n.id);
+    const calls = graph.calls.filter((a) => ui.matches(a.phaseId, a.visitId));
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
     text("phase-detail", [
-      n.label + " \u2014 " + (states[n.state] || n.state),
-      agentCount(n.agentCount),
-      quantity(n.asks, "\u0437\u0430\u043F\u0440\u043E\u0441", "\u0437\u0430\u043F\u0440\u043E\u0441\u0430", "\u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432"),
-      quantity(n.worldRuns, "\u043A\u043E\u043C\u0430\u043D\u0434\u0430", "\u043A\u043E\u043C\u0430\u043D\u0434\u044B", "\u043A\u043E\u043C\u0430\u043D\u0434"),
+      scoped ? n.label : n.label + " \u2014 " + (states[n.state] || n.state),
+      agentCount(new Set(calls.map((a) => a.name)).size),
+      quantity(scoped ? calls.length : n.asks, "\u0437\u0430\u043F\u0440\u043E\u0441", "\u0437\u0430\u043F\u0440\u043E\u0441\u0430", "\u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432"),
+      !scoped && quantity(n.worldRuns, "\u043A\u043E\u043C\u0430\u043D\u0434\u0430", "\u043A\u043E\u043C\u0430\u043D\u0434\u044B", "\u043A\u043E\u043C\u0430\u043D\u0434"),
       inputs.length ? "\u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043E\u0442 " + inputs.join(", ") : "\u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439 \u043D\u0435\u0442",
       branchHint(n)
     ].filter(Boolean).join(" \xB7 "));
   }
-  function drawGraph(graph) {
+  function drawGraph(graph, initial) {
     const { nodes, edges } = graph;
     text("phase-count", quantity(nodes.length, "\u0444\u0430\u0437\u0430", "\u0444\u0430\u0437\u044B", "\u0444\u0430\u0437") + " \xB7 " + quantity(edges.length, "\u0441\u0432\u044F\u0437\u044C", "\u0441\u0432\u044F\u0437\u0438", "\u0441\u0432\u044F\u0437\u0435\u0439"));
     ui.graph(graph, {
       runId: run,
-      selected,
+      initial,
+      calls: graph.calls,
       agentCount,
       detail: () => detail(graph),
-      select: (node2) => {
-        selected = node2.id;
+      select: () => {
         detail(graph);
-        filterPhase(node2.id);
+        resetOutput();
+        drawAgents(displayed);
+        drawOutput();
+        void loadOutput();
       }
     });
     list("edges", edges.map((e) => e.from + " \u2192 " + e.to + " \xB7 " + (kinds[e.kind] || e.kind)));
@@ -238018,15 +238133,15 @@ function startPanel(environment, mount) {
     drawAgentDetail();
   }
   function drawAgentDetail() {
-    const item = (displayed?.monitor?.agents || []).find((a) => a.id === selectedAsk);
-    text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 \u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B");
+    const item = (displayed?.monitor?.agents || []).find((a) => a.id === ui.selection.askId);
+    text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 " + (ui.matches() ? "\u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B" : "\u043F\u043E \u0444\u0438\u043B\u044C\u0442\u0440\u0443"));
     $("agent-output-link").hidden = !item;
     $("detail-links").hidden = !item;
     setDetailLink("ask-permalink", item && runLink(run, { ask: item.id }));
     setDetailLink("agent-permalink", item && runLink(run, { agent: item.agent }));
     const phase = item && displayed?.phaseGraph?.nodes?.find((node2) => node2.id === item.phase);
     setDetailLink("agent-phase-link", phase && runLink(run, { phase: phase.id, ask: item.id }));
-    $("all-agents").setAttribute("aria-pressed", String(!selectedAsk));
+    $("all-agents").setAttribute("aria-pressed", String(!ui.selection.askId));
     if (!item) {
       text("agent-detail", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u044B \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u0422\u0438\u0448\u0438\u043D\u0430 \u0441\u0430\u043C\u0430 \u043F\u043E \u0441\u0435\u0431\u0435 \u043D\u0435 \u043E\u0437\u043D\u0430\u0447\u0430\u0435\u0442 \u043E\u0448\u0438\u0431\u043A\u0443.");
       return;
@@ -238072,7 +238187,7 @@ function startPanel(environment, mount) {
       notes.push("\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0438 \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u0438: " + monitor.storageError + " \u0420\u0430\u0431\u043E\u0442\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043E\u0442 \u044D\u0442\u043E\u0433\u043E \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442\u0441\u044F.");
     text("monitor-note", notes.join(" ") || "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F CLI \u043F\u043E\u044F\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u043F\u043E \u043C\u0435\u0440\u0435 \u0433\u043E\u0442\u043E\u0432\u043D\u043E\u0441\u0442\u0438, \u043D\u0435 \u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u043F\u043E \u0442\u043E\u043A\u0435\u043D\u0430\u043C.");
     const query = $("agent-search").value.trim().toLocaleLowerCase("ru-RU");
-    const matching = agents.filter((a) => (!phaseFilter || a.phase === phaseFilter) && (!linkedAgent || a.agent === linkedAgent) && (!query || (a.agent + " " + (a.phase || "")).toLocaleLowerCase("ru-RU").includes(query)));
+    const matching = agents.filter((a) => ui.matches(a.phase, a.visitId) && (!linkedAgent || a.agent === linkedAgent) && (!query || (a.agent + " " + (a.phase || "")).toLocaleLowerCase("ru-RU").includes(query)));
     const byStatus = { all: matching, waiting_question: [], errored: [], active: [] };
     for (const item of matching) {
       const state = effectiveState(item);
@@ -238088,8 +238203,8 @@ function startPanel(environment, mount) {
     }
     const shown = byStatus[stateFilter.value] || matching;
     text("agent-visibility", "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E " + number3(shown.length) + " \u0438\u0437 " + number3(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432");
-    $("agent-phase-clear").hidden = !phaseFilter;
-    text("agent-phase-clear", phaseFilter ? "\u0424\u0430\u0437\u0430: " + phaseFilter + " \xB7 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C" : "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B");
+    $("agent-phase-clear").hidden = ui.matches();
+    text("agent-phase-clear", (ui.selection.phaseId || "\u041F\u0440\u043E\u0445\u043E\u0434") + " \xB7 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440");
     const ids = new Set(agents.map((a) => a.id));
     for (const id2 of agentRows.keys())
       if (!ids.has(id2))
@@ -238103,13 +238218,16 @@ function startPanel(environment, mount) {
         const top = el("span", void 0, "agent-top"), name = el("strong", void 0, "agent-name"), state2 = el("span", void 0, "agent-state"), caption = el("span", void 0, "agent-caption"), time3 = el("span", void 0, "agent-time");
         top.append(name, state2);
         button.append(top, caption, time3);
-        button.addEventListener("click", () => chooseAsk(item.id));
+        button.addEventListener("click", () => {
+          const current = displayed.monitor.agents.find((a) => a.id === item.id);
+          ui.select({ phaseId: current.phase || "", visitId: current.visitId, askId: current.id });
+        });
         row = { button, name, state: state2, caption, time: time3 };
         agentRows.set(item.id, row);
       }
       const state = effectiveState(item);
       row.button.dataset.state = state;
-      row.button.setAttribute("aria-pressed", String(selectedAsk === item.id));
+      row.button.setAttribute("aria-pressed", String(ui.selection.askId === item.id));
       row.name.textContent = item.agent;
       row.state.textContent = agentStates[state];
       row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
@@ -238118,19 +238236,15 @@ function startPanel(environment, mount) {
     });
     if (!buttons.length)
       target.replaceChildren(el("p", agents.length ? "\u041D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u043C \u0444\u0438\u043B\u044C\u0442\u0440\u0430\u043C." : "\u0410\u0433\u0435\u043D\u0442\u0441\u043A\u0438\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0424\u0430\u0437\u044B \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0432\u0438\u0434\u043D\u044B \u043D\u0438\u0436\u0435.", "empty"));
-    else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button))
+    else if (target.children.length !== buttons.length || buttons.some((button, index) => target.children[index] !== button)) {
+      const focused = target.contains(document.activeElement) && document.activeElement.dataset.ask;
       target.replaceChildren(...buttons);
+      if (focused)
+        buttons.find((button) => button.dataset.ask === focused)?.focus({ preventScroll: true });
+    }
     drawAgentDetail();
   }
-  function filterPhase(id2) {
-    phaseFilter = id2;
-    if (!displayed)
-      return;
-    drawAgents(displayed);
-    chooseAsk($("agents").querySelector("[data-ask]")?.dataset.ask || "");
-  }
-  function resetOutput(id2) {
-    selectedAsk = id2;
+  function resetOutput() {
     outputEpoch++;
     outputRecords = [];
     outputIds.clear();
@@ -238139,29 +238253,23 @@ function startPanel(environment, mount) {
     outputTruncated = false;
     outputFailure = "";
   }
-  function chooseAsk(id2) {
-    if (selectedAsk === id2 && outputLoaded)
-      return;
-    resetOutput(id2);
-    if (displayed)
-      drawAgents(displayed);
-    drawOutput();
-    void loadOutput();
-  }
   function formatOutput(event) {
     const time3 = event.time ? new Date2(event.time).toLocaleTimeString("ru-RU") : "\u0438\u0441\u0442\u043E\u0440\u0438\u044F";
     return time3 + " \xB7 " + event.agent + " #" + event.seq + (event.attempt ? " / " + event.attempt : "") + " \xB7 " + (outputKinds[event.kind] || "\u0421\u043E\u0431\u044B\u0442\u0438\u0435") + "\n" + event.text;
   }
   function drawOutput() {
     const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
-    const matching = outputRecords.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
+    const { attempt } = ui.selection;
+    const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
+    const scoped = outputRecords.filter((event) => (!included || included.has(event.askId) && included.get(event.askId) === event.visitId) && (attempt === void 0 || attempt === event.attempt));
+    const matching = scoped.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
     const shown = matching.slice(-1e3), target = $("output"), scroll = target.scrollTop;
     const value = shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";
     if (target.textContent !== value) {
       target.textContent = value;
       target.scrollTop = following ? target.scrollHeight : scroll;
     }
-    const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number3(matching.length) + " \u0438\u0437 " + number3(outputRecords.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number3(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
+    const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number3(matching.length) + " \u0438\u0437 " + number3(scoped.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number3(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
     text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. \u0418\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
   }
   async function loadOutput() {
@@ -238174,8 +238282,8 @@ function startPanel(environment, mount) {
     try {
       do {
         const query = new URLSearchParams2({ run, token, after: String(outputCursor), limit: "200" });
-        if (selectedAsk)
-          query.set("ask", selectedAsk);
+        if (ui.selection.askId)
+          query.set("ask", ui.selection.askId);
         const response = await fetch("/api/output?" + query, { signal: AbortSignal2.timeout(1e4) }), payload = await response.json();
         if (epoch !== outputEpoch || paused)
           return;
@@ -238602,21 +238710,20 @@ function startPanel(environment, mount) {
   }
   function restoreLinkedView(s, graph) {
     if (!firstView)
-      return "";
+      return {};
     firstView = false;
     const phase = graph.nodes.find((node2) => node2.id === params.get("phase"));
     const agents = s.monitor?.agents || [];
     const named2 = agents.find((item) => item.agent === params.get("agent"));
-    if (phase)
-      selected = phaseFilter = phase.id;
     if (named2) {
       linkedAgent = named2.agent;
       $("agent-search").value = linkedAgent;
     }
     const ask = agents.find((item) => item.id === params.get("ask")) || (phase || named2) && agents.find((item) => (!phase || item.phase === phase.id) && (!named2 || item.agent === named2.agent));
-    if (ask)
-      resetOutput(ask.id);
-    return phase ? "graph" : ask ? "output-title" : "";
+    return {
+      initial: phase || ask ? { phaseId: phase?.id || "", visitId: ask?.visitId, askId: ask?.id } : void 0,
+      opened: phase ? "graph" : ask ? "output-title" : ""
+    };
   }
   function render(s) {
     last = s;
@@ -238634,12 +238741,8 @@ function startPanel(environment, mount) {
     }
     displayed = s;
     const graph = graphFor(s);
-    const opened = restoreLinkedView(s, graph);
+    const { opened, initial } = restoreLinkedView(s, graph);
     wantedCursor = s.monitor?.outputCursor || 0;
-    if (selectedAsk && !(s.monitor?.agents || []).some((agent) => agent.id === selectedAsk)) {
-      resetOutput("");
-      drawOutput();
-    }
     text("run-name", s.name);
     text("run-id", s.id);
     text("run-status", runStatus2(s));
@@ -238654,9 +238757,13 @@ function startPanel(environment, mount) {
     const gs = JSON.stringify(graph);
     if (graphStamp !== gs) {
       graphStamp = gs;
-      drawGraph(graph);
-    } else if (selected)
+      drawGraph(graph, initial);
+    } else if (ui.selection.phaseId)
       detail(graph);
+    if (ui.selection.askId && !(s.monitor?.agents || []).some((agent) => agent.id === ui.selection.askId))
+      ui.select();
+    else if (ui.selection.visitId || ui.selection.phaseId)
+      drawOutput();
     const charts = JSON.stringify(s.dashboards || []);
     if (chartStamp !== charts) {
       chartStamp = charts;
@@ -238668,7 +238775,7 @@ function startPanel(environment, mount) {
     drawAgents(s);
     drawResults(s);
     if (opened) {
-      const target = opened === "graph" ? Array.from($("graph").querySelectorAll("[data-phase]")).find((node2) => node2.dataset.phase === selected) : $(opened);
+      const target = opened === "graph" ? $("graph").querySelector(".selected") : $(opened);
       target?.scrollIntoView?.();
       target?.focus({ preventScroll: true });
     }
@@ -238764,15 +238871,16 @@ function startPanel(environment, mount) {
     if (displayed)
       drawAgents(displayed);
   });
-  $("agent-phase-clear").addEventListener("click", () => {
-    phaseFilter = "";
-    selected = "";
-    if (displayed) {
-      drawAgents(displayed);
-      drawGraph(graphFor(displayed));
-    }
+  $("agent-phase-clear").addEventListener("click", () => ui.select());
+  $("all-agents").addEventListener("click", () => ui.select());
+  $("agent-phase-link").addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    const current = displayed.monitor.agents.find((a) => a.id === ui.selection.askId);
+    if (current)
+      ui.select({ ...ui.selection, phaseId: current.phase }, true);
   });
-  $("all-agents").addEventListener("click", () => chooseAsk(""));
   $("output-search").addEventListener("input", drawOutput);
   $("output-kind").addEventListener("change", drawOutput);
   $("follow").addEventListener("click", () => {
@@ -238902,7 +239010,7 @@ var init_panel = __esm({
     <button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button>
   </div><a id="agent-output-link" href="#output-title" hidden>\u041A \u0432\u044B\u0432\u043E\u0434\u0443 \u0430\u0433\u0435\u043D\u0442\u0430 \u2193</a><p id="agent-visibility" class="subtle" role="status"></p><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div>
   <div class="output-pane"><div class="output-heading"><h3 id="output-title" tabindex="-1">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div id="detail-links" class="artifact-actions" hidden><a id="ask-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0437\u0430\u043F\u0440\u043E\u0441</a><a id="agent-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0430\u0433\u0435\u043D\u0442\u0430</a><a id="agent-phase-link" hidden>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0437\u0443</a></div><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
-<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0421\u0442\u0440\u0435\u043B\u043A\u0438 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u044E\u0442 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0438 \u0438 \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0432\u044B\u0437\u043E\u0432\u043E\u0432 \u0432 \u0446\u0438\u043A\u043B\u0435. \u041F\u0443\u043D\u043A\u0442\u0438\u0440\u043E\u043C \u043E\u0442\u043C\u0435\u0447\u0435\u043D\u044B \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0438, \u043F\u043E\u0442\u043E\u043A\u0438 \u0434\u0430\u043D\u043D\u044B\u0445 \u0438 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u044B \u0431\u0435\u0437 \u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u0441\u0442\u0435\u0439.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div><div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><a id="phase-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0444\u0430\u0437\u0443</a><ol id="phase-instances" class="edge-list" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0444\u0430\u0437\u044B" hidden></ol><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
+<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0445\u043E\u0434 \u0438\u043B\u0438 \u0444\u0430\u0437\u0443, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u0438 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div><div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><a id="phase-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0444\u0430\u0437\u0443</a><ol id="phase-instances" class="edge-list" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0444\u0430\u0437\u044B" hidden></ol><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
 <section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
 <section id="results-section" class="panel" data-od-id="results"><div class="section-heading"><div><p class="eyebrow">\u0421\u041E\u0425\u0420\u0410\u041D\u0401\u041D\u041D\u042B\u0415 \u0420\u0415\u0417\u0423\u041B\u042C\u0422\u0410\u0422\u042B</p><h2>\u0418\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</h2></div><span id="result-state" class="subtle"></span></div><pre id="result" class="workflow-result">\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.</pre><div id="run-exports" class="artifact-actions" hidden><a id="run-export-markdown">\u0421\u043A\u0430\u0447\u0430\u0442\u044C Markdown</a><a id="run-export-json">\u0421\u043A\u0430\u0447\u0430\u0442\u044C JSON</a><label class="export-output"><input id="run-export-output" type="checkbox"> \u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</label></div><div id="save-run-actions" class="artifact-actions" hidden><button id="save-run-as-is" type="button">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043A\u0430\u043A \u0435\u0441\u0442\u044C \u0432 Codex</button><button id="refine-run-template" type="button">\u0412\u044B\u0434\u0435\u043B\u0438\u0442\u044C \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u0432 Codex</button></div><p id="save-run-feedback" class="subtle" role="status"></p><h3 class="result-heading">\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B</h3><div id="artifacts" class="artifact-list"></div>
   <section id="html-preview" aria-labelledby="html-preview-title" hidden><div class="section-heading"><h3 id="html-preview-title" class="result-heading">\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 HTML</h3><button id="close-html-preview" type="button">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button></div><iframe id="artifact-html-frame" title="\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 HTML-\u0430\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u0430" sandbox="" referrerpolicy="no-referrer"></iframe></section>
@@ -239474,10 +239582,20 @@ function inspectionResult(run, recent) {
   const monitor = snapshot.monitor;
   const graph = snapshot.phaseGraph;
   const labels = new Map(graph.nodes.map((node2) => [node2.id, truncate(node2.label, 120)]));
-  const agents = monitor.agents.slice(0, 48);
-  const agentSummary = (agent) => ({ name: truncate(agent.agent, 96), state: agent.state });
   const phases = graph.nodes.slice(0, 16);
+  const ids = new Map(phases.map((phase, index) => [phase.id, String(index)]));
+  const instances = snapshot.phaseInstances;
+  const visits = instances.filter((item) => !item.historical && (item.visitId || item.iteration !== void 0) && ids.has(item.name));
+  const agents = monitor.agents.slice(-48);
+  const agentSummary = (agent) => ({
+    name: truncate(agent.agent, 96),
+    state: agent.state,
+    attempt: agent.attempt,
+    askId: inspectionId(agent.id),
+    visitId: agent.visitId && inspectionId(agent.visitId)
+  });
   const timeline = phases.map((phase) => ({
+    phaseId: ids.get(phase.id),
     label: labels.get(phase.id),
     state: phase.state,
     dependencies: graph.edges.filter((edge) => edge.to === phase.id && labels.has(edge.from)).slice(0, 6).map((edge) => ({ label: labels.get(edge.from), kind: edge.kind })),
@@ -239485,10 +239603,7 @@ function inspectionResult(run, recent) {
   }));
   const ungrouped = agents.filter((agent) => !agent.phase || !labels.has(agent.phase));
   if (ungrouped.length)
-    timeline.push({ label: "\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0432\u043D\u0435 \u044D\u0442\u0430\u043F\u043E\u0432", state: "", dependencies: [], agents: ungrouped.map(agentSummary) });
-  const ids = new Map(phases.map((phase, index) => [phase.id, String(index)]));
-  const instances = snapshot.phaseInstances;
-  const visits = instances.filter((item) => !item.historical && item.iteration !== void 0 && ids.has(item.name));
+    timeline.push({ phaseId: void 0, label: "\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0432\u043D\u0435 \u044D\u0442\u0430\u043F\u043E\u0432", state: "", dependencies: [], agents: ungrouped.map(agentSummary) });
   const diagram = {
     nodes: phases.map((phase, index) => ({
       id: String(index),
@@ -239498,10 +239613,16 @@ function inspectionResult(run, recent) {
       hint: phase.branches?.length ? "\u0412\u0435\u0442\u0432\u043B\u0435\u043D\u0438\u0435" : void 0
     })),
     edges: graph.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to)).map((edge) => ({ from: ids.get(edge.from), to: ids.get(edge.to), kind: edge.kind })),
-    visits: visits.slice(-128).map(({ name, loop, iteration }) => ({
+    visits: visits.slice(-128).map(({ name, loop, iteration, loopPath, visitId, previousVisitId, parentVisitId, branchId, exitReason }) => ({
       name: ids.get(name),
-      loop: Number(loop),
-      iteration: Number(iteration)
+      loop: loop === void 0 ? void 0 : Number(loop),
+      iteration: iteration === void 0 ? void 0 : Number(iteration),
+      loopPath: loopPath?.map((step) => ({ loop: Number(step.loop), iteration: Number(step.iteration) })),
+      visitId: visitId && inspectionId(visitId),
+      previousVisitId: previousVisitId && inspectionId(previousVisitId),
+      parentVisitId: parentVisitId && inspectionId(parentVisitId),
+      branchId: branchId?.match(/^(?:if-\d+-(?:then|else)|switch-\d+-(?:case-\d+|default))$/)?.[0],
+      exitReason: exitReason?.match(/^(?:break|continue|condition|return|error)$/)?.[0]
     }))
   };
   const timelineTruncated = visits.length > 128 || graph.nodes.length > phases.length || monitor.agents.length > agents.length || monitor.agentsDiscarded > 0;
@@ -239529,7 +239650,7 @@ function inspectionResult(run, recent) {
     structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram }
   };
 }
-var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, bridge, scriptHash, MCP_APP_CONTENT;
+var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
 var init_mcp_app = __esm({
   "dist/mcp-app.js"() {
     "use strict";
@@ -239538,7 +239659,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v6.html",
+      uri: "ui://codex-dynamic-workflows/run/v7.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -239556,6 +239677,7 @@ var init_mcp_app = __esm({
         additionalProperties: false
       }
     };
+    inspectionId = (id2) => shortHash(id2, 20);
     bridge = `(() => {
   if (window.parent === window) return;
   const ui = (${mountWorkflowUI.toString()})(document, window);
@@ -239599,26 +239721,28 @@ var init_mcp_app = __esm({
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let tableKey, diagramKey, phaseId;
+  let tableKey, diagramKey;
   function drawGraph(summary) {
-    const diagram = summary.diagram;
-    element("diagram").hidden = !diagram?.nodes?.length;
-    const key = JSON.stringify([selected, diagram, summary.timeline]);
+    const diagram = summary.diagram || { nodes:[], edges:[] };
+    element("diagram").hidden = !diagram.nodes.length;
+    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated]);
     if (diagramKey === key) return;
     diagramKey = key;
-    if (!diagram?.nodes?.length) return;
     function detail() {
-      const node = diagram.nodes.find(n => n.id === phaseId);
-      const stage = node && summary.timeline[Number(node.id)];
-      set("phase-detail", stage ? [stage.label, phaseStates[stage.state], node.hint, ...stage.agents.map(a => a.name + " \xB7 " + agentStates[a.state])].filter(Boolean).join(" \xB7 ")
+      const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
+      const stage = node && summary.timeline.find(p => p.phaseId === node.id);
+      const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + agentStates[a.state])].filter(Boolean).join(" \xB7 ")
         : "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0437\u0443 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.");
     }
     ui.graph(diagram, {
-      runId: selected, selected: phaseId, detail,
+      runId: selected, truncated:summary.timelineTruncated, detail,
+      calls:(summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId }))),
       agentCount: count => "\u0410\u0433\u0435\u043D\u0442\u044B " + count,
-      select: node => { phaseId = node.id; detail(); },
+      select: () => { detail(); drawTimeline(summary); },
     });
     detail();
+    drawTimeline(summary);
   }
   let displayMode = "inline";
   let availableModes = [];
@@ -239667,11 +239791,15 @@ var init_mcp_app = __esm({
     const stages = summary.timeline || [];
     element("progress").hidden = !stages.length;
     element("timeline-limit").hidden = !summary.timelineTruncated;
-    element("timeline").replaceChildren(...stages.map((phase) => {
+    const timeline = element("timeline");
+    const focused = timeline.contains(document.activeElement) && document.activeElement.dataset.ask;
+    const rows = stages.flatMap(phase => {
+      const agents = phase.agents.filter(agent => ui.matches(phase.phaseId, agent.visitId));
+      if (!agents.length && !ui.matches(phase.phaseId)) return [];
       const row = item("li", "", "phase");
       const heading = item("h3", "", "phase-heading");
       heading.append(item("span", phase.label));
-      if (Object.hasOwn(phaseStates, phase.state)) {
+      if (ui.matches(phase.phaseId) && Object.hasOwn(phaseStates, phase.state)) {
         const status = item("span", phaseStates[phase.state], "phase-state");
         status.dataset.state = phase.state;
         heading.append(status);
@@ -239682,18 +239810,30 @@ var init_mcp_app = __esm({
           (edge.kind === "loop" ? "\u043F\u043E\u0432\u0442\u043E\u0440 \u0438\u0437 \xAB" : "\u0438\u0437 \xAB") + edge.label + "\xBB"));
         row.append(item("p", "\u0421\u0432\u044F\u0437\u0438: " + [...links].join(", "), "meta dependencies"));
       }
-      if (phase.agents.length) {
+      if (agents.length) {
         const requests = item("ul", "", "phase-agents");
-        for (const agent of phase.agents) {
+        for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
-          const request = item("li", agent.name + " \xB7 " + agentStates[state], "agent");
+          const entry = item("li", "");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " \xB7 " + agentStates[state], "agent");
           request.dataset.state = state;
-          requests.append(request);
+          if (agent.askId && phase.phaseId) {
+            request.type = "button";
+            request.dataset.ask = agent.askId;
+            request.setAttribute("aria-pressed", String(agent.askId === ui.selection.askId));
+            request.addEventListener("click", () => ui.select({
+              phaseId:phase.phaseId, visitId:agent.visitId, askId:agent.askId,
+            }, true));
+          }
+          entry.append(request);
+          requests.append(entry);
         }
         row.append(requests);
       }
       return row;
-    }));
+    });
+    timeline.replaceChildren(...(rows.length ? rows : [item("li", "\u0412 \u0441\u043D\u0438\u043C\u043A\u0435 \u043D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.", "meta")]));
+    if (focused) Array.from(timeline.querySelectorAll("button")).find(b => b.dataset.ask === focused)?.focus({ preventScroll:true });
   }
   function finish(result) {
     clearTimeout(timer);
@@ -239707,7 +239847,6 @@ var init_mcp_app = __esm({
       set("notice", "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u044F. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.");
       return;
     }
-    if (selected !== summary.run_id) phaseId = undefined;
     selected = typeof summary.run_id === "string" ? summary.run_id : undefined;
     const key = JSON.stringify([selected, summary.runs]);
     if (key !== tableKey) {
@@ -239729,7 +239868,6 @@ var init_mcp_app = __esm({
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "\u2014");
     }
     drawGraph(summary);
-    drawTimeline(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
       liveTimer = setTimeout(() => inspect(selected, true), 3000);
@@ -239800,7 +239938,7 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "6.0.0" },
+      appInfo: { name: "Project workflows", version: "7.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
@@ -239838,6 +239976,7 @@ body[data-display-mode=fullscreen] #progress{max-height:none}
 .dependencies{margin:.12rem 0}.phase-agents{display:flex;flex-wrap:wrap;gap:4px;list-style:none;padding:0;margin:5px 0 0}
 .agent{padding:1px 6px;border-radius:4px;border:1px solid var(--border);font-size:.8rem}
 .agent[data-state=running]{border-color:var(--accent)}.agent[data-state=errored]{border-color:var(--danger)}
+.agent[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
 ${UI_CSS}
 #run-id,.meta,dt,#phase-detail{color:var(--muted)}
 #phase-detail{font-size:13px;overflow-wrap:anywhere;white-space:pre-line}

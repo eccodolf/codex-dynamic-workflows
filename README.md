@@ -188,11 +188,16 @@ requests, observed tokens, and the planner's GPT-5.4 API cost estimate in USD. A
 billing depends on your plan. Missing historical metrics appear as a dash.
 Use the sun/moon button to switch themes. The circular reveal respects reduced motion.
 
-For runs recorded with this version, place `phase()` markers inside loop bodies to
-browse the passes of the latest execution. Select a pass to highlight the visited phases,
-then select a node to inspect its details. The graph also shows the order of markers
-in a loop when there is no inferred dependency. The Desktop diagram includes up to
-16 phases and 128 recent loop markers. The web viewer retains the full visit list.
+Place `phase()` markers inside loop bodies to browse the latest execution in both
+viewers. **План** shows dependencies inferred from the script. **Факт** draws only
+recorded transitions and shows branch choices and loop exits when available.
+Select a pass such as **2.1** to filter requests and web output. Select a phase to
+inspect individual visits, or a request to highlight its node. **Сбросить фильтр**
+restores the full list. The project history stays visible throughout.
+
+Desktop shows up to 16 phases, 48 recent requests and 128 recent visits.
+It marks incomplete snapshots. Older journals may lack the links needed to
+attribute a request to a pass. Use the web viewer for the full visit list.
 The viewer is read-only: execution, approvals, holes and questions stay in Codex.
 It starts lazily, binds only to loopback, rejects foreign Host/Origin and write requests,
 and authenticates data/SSE endpoints with a per-session token. Do not publish the link;
