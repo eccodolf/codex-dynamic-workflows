@@ -53,9 +53,10 @@ const REALM_BOOTSTRAP = String.raw `
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
     path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
-    mark(name, branchId, marker = name) {
+    mark(name, branchId, marker) {
       this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
-      this.visits.set(marker, this.id);
+      this.visits.set(name, this.id);
+      if (marker !== undefined) this.visits.set(marker, this.id);
     },
     branch(id) {
       if (this.id) wf.trace?.(this.id, id);

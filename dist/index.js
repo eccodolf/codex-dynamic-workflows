@@ -228079,11 +228079,12 @@ function analyzePhases(source) {
   function stamp(n, phase, marker) {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
-      if (previous.phase !== phase || previous.marker !== marker) {
+      if (previous.phase !== phase) {
         previous.phase = "";
-        previous.marker = void 0;
         warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
       }
+      if (previous.marker !== marker)
+        previous.marker = void 0;
       return;
     }
     const key = `${phase}|${n.getText(sf)}`;
@@ -234881,9 +234882,10 @@ var init_engine = __esm({
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
     path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
-    mark(name, branchId, marker = name) {
+    mark(name, branchId, marker) {
       this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
-      this.visits.set(marker, this.id);
+      this.visits.set(name, this.id);
+      if (marker !== undefined) this.visits.set(marker, this.id);
     },
     branch(id) {
       if (this.id) wf.trace?.(this.id, id);

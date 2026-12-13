@@ -126,6 +126,21 @@ test("deferred promise callbacks retain the lexical visit before the next same-n
   assert.deepEqual(reports, [[2, "v2"], [1, "v1"]]);
 });
 
+test("a shared helper keeps each same-name caller's visit across an await", async () => {
+  const reports = [];
+  let visits = 0;
+  await execute(`
+    async function send(i: number) { await Promise.resolve(); report(i); }
+    phase("T");
+    const p = send(1);
+    phase("T");
+    await Promise.all([p, send(2)]);`, {
+    phase: () => "v" + ++visits,
+    report: (item, _tag, _site, phase, visitId) => reports.push([item, phase, visitId]),
+  });
+  assert.deepEqual(reports, [[1, "T", "v1"], [2, "T", "v2"]]);
+});
+
 test("adding a visit cursor preserves strict function receivers", async () => {
   const value = await execute('function check() { "use strict"; phase("Check"); return this === undefined; } return check();');
   assert.equal(value, true);

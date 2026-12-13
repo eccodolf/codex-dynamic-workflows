@@ -35,11 +35,12 @@ export function analyzePhases(source) {
     function stamp(n, phase, marker) {
         const previous = sites.get(n.getStart(sf));
         if (previous) {
-            if (previous.phase !== phase || previous.marker !== marker) {
+            if (previous.phase !== phase) {
                 previous.phase = "";
-                previous.marker = undefined;
                 warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
             }
+            if (previous.marker !== marker)
+                previous.marker = undefined;
             return;
         }
         const key = `${phase}|${n.getText(sf)}`;
