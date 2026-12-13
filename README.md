@@ -102,12 +102,14 @@ After approval, pass the current `run_id` and `confirmation` to `workflow_start`
 The estimate includes `askRange` and `waveRange`, each with `min` and `max`.
 It counts simple integer `for` loops and literal arrays, allows for branches
 and early exits, and groups direct parallel asks in `Promise.all` by the
-concurrency limit. Five sequential asks take five waves. Five parallel asks
-with two slots take three. No workflow code runs during estimation.
+concurrency limit. Five sequential asks take five waves. Five independent
+parallel asks with two slots take three. Wave counts are optimistic.
+Turns on the same agent run serially, and writers can wait for the checkout.
+No workflow code runs during estimation.
 
 The numeric `asks` and `waves` use the upper bounds when known. A `null`
 maximum means the count is unknown, for example with an agent-controlled
-loop, a modified counter, a callback of unknown frequency or integer overflow.
+loop, a modified counter, a detached `ask` callback or integer overflow.
 In that case the reference estimate counts the larger of the known minimum
 and the number of static ask sites, assuming serial execution.
 It assumes one minute per wave, 15 seconds of startup, 4,800 input and 1,200
@@ -120,7 +122,7 @@ subscription, model, tools, retries, loops and caching can change actual usage.
 When comparable completed runs exist, `summary.estimate.historical` adds their
 count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
 (`p50Tokens`). With at least ten samples it also includes `p90Ms` and
-`p90Tokens`. Matching uses the project, exact script digest, model set and
+`p90Tokens`. Matching uses the project, isolation mode, exact script digest, model set and
 requested and effective concurrency limits. Runs with no model calls or
 a mid-run concurrency change, incomplete records, amendments and known
 replays are excluded. Amendments retain their static estimate because they
@@ -611,8 +613,8 @@ and retains the checkout when it detects either flag. Review `settings.baseHead`
 `summary.writes` and the script, then pass the current confirmation to
 `workflow_start`. Isolation disables `world.run` and ignores `auto_confirm`.
 Each writer keeps its own detached worktree at the approved commit. Writers
-can run concurrently even on the same path. Read-only agents, `files` and
-`git` still inspect the original project.
+can run concurrently even on the same path. Read-only agents in the script,
+`files` and `git` still inspect the original project.
 
 `workflow_status` lists private local `patches` with the agent, base commit,
 SHA-256 digest, files, declared paths and any scope violations. Undeclared
@@ -623,6 +625,38 @@ Check the retained worktrees beside the run's `script.ts` after a failure.
 Only clean writer checkouts with verified exports are removed on completion.
 An amendment keeps the base and can restore compatible edits. A rerun prepares
 a fresh draft against the current clean HEAD.
+
+At completion the engine combines the patches in dispatch order in another
+detached worktree. A scope violation blocks the set. A conflict lists affected
+files and preserves the original patches. Changes to submodule references
+are unsupported. For nonempty compatible changes, an independent read-only
+Codex turn reviews the combined tree. The staged diff, working tree and
+workflow script must stay unchanged throughout review. This extra turn
+counts toward the run's token budget. The draft includes this optional turn
+in the upper call and wave counts and the numeric estimate. It adds no
+parallel slot and leaves the minimum unchanged. Check `workflow_status.integration` for
+the verdict and files. Both dashboards show the outcome and cannot apply edits.
+If the host does not identify the caller project, include its absolute
+`workspace` path on both calls.
+
+1. Call `workflow_apply({ run_id })` on a completed, approved run to preview the
+   project, base commit, files, change summary, SHA-256 digest and feedback.
+   The exact diff is in `patches/<digest>.patch` beside the run's `script.ts`.
+2. Show the preview to the owner. After separate approval, repeat
+   `workflow_apply({ run_id, confirmation })` in the same MCP session. The
+   confirmation applies only to those reviewed changes. Draft and start
+   approvals do not authorize this step.
+3. If this engine has a running or queued writer for the checkout, it refuses
+   application. Wait for writers to finish and review the checkout again.
+   The engine rechecks the verdict, original and combined patch bytes, clean
+   checkout, base commit and `git apply --check` under lock. Ignored files
+   blocking a target path also prevent application. The engine compares the
+   resulting diff with the approved bytes before reporting success. Changes
+   stay unstaged without a commit or push. Check the previewed file list
+   because new ignore rules can hide added files from `git status`.
+   If the journal reports
+   `unknown`, compare the working tree, including new files, with the saved
+   patch. Do not retry. The run blocks another application even after restart.
 
 Set `CODEX_WF_AUTO_RESUME_QUOTA=1` in the MCP server environment to enable
 quota recovery for approved runs with `sandbox: "read-only"` and
@@ -642,7 +676,7 @@ time leave the run stopped for manual recovery.
 ## The tool surface
 
 `workflow_plan` · `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_apply` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

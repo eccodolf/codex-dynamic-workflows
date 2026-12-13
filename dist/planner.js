@@ -115,10 +115,14 @@ export function planWorkflow(task, strategy, items, writable = false, maxVerific
     lines.push('if (!verdict.approved || !verdict.feedback.trim()) throw new Error("Verification failed: " + verdict.feedback);', 'return { result, verification: verdict };');
     return { plan, script: lines.join("\n") };
 }
-export function estimate(compiled, length, concurrency, cap) {
-    const { askRange } = compiled;
-    const waveRange = compiled.waveRange(concurrency);
-    const asks = askRange.max ?? Math.max(askRange.min, compiled.askSites);
+export function estimate(compiled, length, concurrency, cap, isolation) {
+    const review = isolation && compiled.askRange.max !== 0 ? 1 : 0;
+    const withReview = ({ min, max }) => ({
+        min, max: max !== null && Number.isSafeInteger(max + review) ? max + review : null,
+    });
+    const askRange = withReview(compiled.askRange);
+    const waveRange = withReview(compiled.waveRange(concurrency));
+    const asks = askRange.max ?? Math.max(askRange.min, compiled.askSites) + review;
     const waves = waveRange.max ?? Math.max(waveRange.min, asks);
     const inputTokens = asks * 4800 + (asks ? Math.ceil(length / 3) : 0);
     const outputTokens = asks * 1200;
@@ -126,9 +130,10 @@ export function estimate(compiled, length, concurrency, cap) {
     // Fixed comparison unit, independent of the user's subscription or routed models.
     const costUSD = (inputTokens * 2.5 + outputTokens * 15) / 1e6;
     return {
-        basis: askRange.max === null
+        basis: (askRange.max === null
             ? "Unknown upper bound. Numeric estimates use the larger of the minimum and the static ask count, in serial."
-            : "Numeric estimates use the upper bounds for calls and concurrency-limited waves.",
+            : "Numeric estimates use the upper call count and optimistic concurrency-limited waves.") +
+            (review ? " Includes one optional serial review of the combined patch." : ""),
         askRange, waveRange, asks, waves, maxConcurrent: Math.min(concurrency, asks, compiled.maxParallel),
         inputTokens, outputTokens, tokens, minutes: waves ? Math.ceil((15 + waves * 60) / 60) : 0,
         costUSD: Number(costUSD.toFixed(4)),

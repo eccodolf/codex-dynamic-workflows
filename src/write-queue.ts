@@ -50,6 +50,11 @@ interface Ticket extends WriteRequest {
 export class WriteQueue {
   private readonly tickets = new Set<Ticket>();
 
+  busy(workspace: string): boolean {
+    const key = projectKey(workspace);
+    return [...this.tickets].some(ticket => ticket.workspace === key);
+  }
+
   private blocked(ticket: Ticket): boolean {
     for (const prior of this.tickets) {
       if (prior === ticket) break;

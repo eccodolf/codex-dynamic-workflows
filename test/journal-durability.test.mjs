@@ -90,6 +90,28 @@ test("only the matching writable attempt can settle or enter the amendment cache
   assert.deepEqual(Journal.loadCache(ws).get(marker.key), answer);
 });
 
+test("the apply intent and outcome are each synced before returning", () => {
+  const workspace = makeWorkspace("wf-sync-apply");
+  const journal = new Journal(workspace);
+  const sync = fs.fsyncSync;
+  const records = [];
+  try {
+    fs.fsyncSync = fd => {
+      sync(fd);
+      records.push(new Journal(workspace, true).all().at(-1).k);
+    };
+    syncBuiltinESMExports();
+    journal.append({ k: "apply_started", digest: "a" });
+    journal.append({ k: "apply_finished", digest: "a", outcome: "applied" });
+    assert.deepEqual(records, ["apply_started", "apply_finished"]);
+  } finally {
+    fs.fsyncSync = sync;
+    syncBuiltinESMExports();
+    journal.close();
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 const intent = { k: "run_started", key: "attempt", inputHash: "input", cmd: "test", args: ["проверка"] };
 test("the complete command intent reaches storage through short writes", () => {
   const workspace = makeWorkspace("wf-short-journal");

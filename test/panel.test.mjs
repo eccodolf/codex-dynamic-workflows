@@ -1117,6 +1117,24 @@ test("refresh and reopening History both fetch runs created after it opened", as
   assert.equal(history.querySelector("a").textContent, "Third run");
 });
 
+test("the viewer shows a read-only patch verdict, outcome and reconciliation advice", async t => {
+  const state = { ...snapshot(), status: "completed", execution: "idle" };
+  const app = mount(t, { snapshot: state });
+  await app.ready();
+  const info = app.document.getElementById("integration");
+  assert.equal(info.hidden, true);
+  for (const [status, message] of Object.entries({
+    approved: /одобрен.*подтверждени/i, rejected: /отклон/i, blocked: /област/i, conflict: /конфликт/i,
+    applied: /применён/i, unknown: /сверьте.*не повторяйте/i, empty: /нет изменений/i,
+  })) {
+    app.emit({ ...state, integration: { status, files: ["one"], digest: "a".repeat(64) } });
+    assert.equal(info.hidden, false);
+    assert.match(info.textContent, message);
+    assert.match(info.textContent, /aaaaaaaaaaaa/);
+    assert.equal(info.querySelector("button, a"), null);
+  }
+});
+
 test("the viewer differentiates another live MCP from interruption and offers a read-only recovery handoff", async (t) => {
   const state = snapshot();
   state.monitor.owned = false;

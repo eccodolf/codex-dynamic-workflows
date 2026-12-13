@@ -18,6 +18,8 @@ export function workflowFixture(source) {
  *   WRITE_THEN_WAIT -> append an edit, wait for the test to release the reply
  *   WRITE_THEN_FAIL -> emit an oversized file change before a connection failure
  *   WORKTREE_CHANGE -> add and delete files in an isolated checkout
+ *   WORKTREE_NESTED -> add root and nested paths alongside a tracked edit
+ *   WORKTREE_IGNORE -> ignore another writer's text file
  * plus the typed-JSON contract: when the ask carries a type instruction, reply with JSON.
  * Every invocation appends a line to $WF_STUB_LOG so tests can assert replay/cache behavior.
  */
@@ -52,6 +54,13 @@ if (stdin.includes("Reply with ONLY valid JSON")) {
 } else if (stdin.includes("REJECT_ONCE") && stdin.includes("missing tests")) reply = "revised answer";
 if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.stringify({ escalate: true, question: "Threshold 94 or 96?", evidence: "gate capped at 95" });
 if (stdin.includes("SLOW")) await sleep(700);
+if (task.includes("WORKTREE_IGNORE")) fs.writeFileSync(".gitignore", "*.txt\n");
+if (task.includes("WORKTREE_NESTED")) {
+  fs.mkdirSync("dir");
+  fs.writeFileSync("dir/item", "nested\n");
+  fs.writeFileSync("new file.txt", "new\n");
+  fs.writeFileSync("release-reply", "changed\n");
+}
 if (task.includes("WORKTREE_CHANGE")) {
   fs.writeFileSync("new file.txt", "new content\n");
   fs.unlinkSync("release-reply");

@@ -70,12 +70,12 @@ function privateDir(dir: string, name: string): void {
   if (!fs.lstatSync(target).isDirectory()) throw new Error("Expected a private run directory.");
 }
 
-export function patchPath(dir: string, patch: WriterPatch): string {
+export function patchPath(dir: string, patch: Pick<WriterPatch, "digest">): string {
   if (!/^[a-f0-9]{64}$/.test(patch.digest)) throw new Error("Invalid patch digest.");
   return path.join(dir, "patches", patch.digest + ".patch");
 }
 
-export function readPatch(dir: string, patch: WriterPatch): Buffer {
+export function readPatch(dir: string, patch: Pick<WriterPatch, "digest">): Buffer {
   const file = patchPath(dir, patch);
   if (!fs.lstatSync(path.dirname(file)).isDirectory() || !fs.lstatSync(file).isFile()) throw new Error("Expected a regular patch file.");
   const data = fs.readFileSync(file);
@@ -90,30 +90,46 @@ export function savePatch(dir: string, patch: WriterPatch, data: Buffer): void {
   readPatch(dir, patch);
 }
 
-export function collectPatch(dir: string, cwd: string, agent: string, baseHead: string, writes: string[]): WriterPatch {
-  // Stage a copy of the author's index so new files are included without disturbing staged changes.
+const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none"];
+
+export function stagedDiff(cwd: string, baseHead: string, index?: string): Buffer {
+  return git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+}
+
+export function worktreeDiff(dir: string, cwd: string, baseHead: string, confirmed?: Buffer) {
+  // Stage a copy so new files are included without disturbing the real index.
   const index = path.join(dir, randomUUID() + ".index");
   const source = git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs.copyFileSync(source, index, fs.constants.COPYFILE_EXCL);
   try {
     assertVisibleIndex(cwd, index);
+    if (confirmed) {
+      // Check the disk first. Seeding a deletion could hide a surviving file under new ignore rules.
+      git(cwd, ["apply", "--reverse", "--check", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+      // Keep only confirmed additions visible to git add despite those rules.
+      git(cwd, ["apply", "--cached", "--binary", "--whitespace=nowarn", "-"], index, confirmed);
+    }
     git(cwd, ["add", "-A", "--", "."], index);
-    const diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
-    const data = git(cwd, [...diff, "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", baseHead, "--"], index);
+    const data = stagedDiff(cwd, baseHead, index);
     const names = git(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);
     const files = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(names).split("\0").filter(Boolean);
-    const fold = (s: string) => process.platform === "win32" ? s.toLowerCase() : s;
-    const scopes = writes.map(fold);
-    const violations = files.filter(file => {
-      const name = fold(file);
-      return !scopes.some(scope => scope === "." || scope === name || name.startsWith(scope + "/"));
-    });
-    const patch = { agent, baseHead, digest: createHash("sha256").update(data).digest("hex"), files, violations, writes };
-    savePatch(dir, patch, data);
-    return patch;
+    return { data, files };
   } finally {
     fs.unlinkSync(index);
   }
+}
+
+export function collectPatch(dir: string, cwd: string, agent: string, baseHead: string, writes: string[]): WriterPatch {
+  const { data, files } = worktreeDiff(dir, cwd, baseHead);
+  const fold = (s: string) => process.platform === "win32" ? s.toLowerCase() : s;
+  const scopes = writes.map(fold);
+  const violations = files.filter(file => {
+    const name = fold(file);
+    return !scopes.some(scope => scope === "." || scope === name || name.startsWith(scope + "/"));
+  });
+  const patch = { agent, baseHead, digest: createHash("sha256").update(data).digest("hex"), files, violations, writes };
+  savePatch(dir, patch, data);
+  return patch;
 }
 
 export function writerPath(dir: string, agent: string): string {

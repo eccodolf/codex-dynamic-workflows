@@ -24,6 +24,7 @@ import { ModelSlots } from "./model-slots.js";
 import { normalizeWrites, WriteQueue } from "./write-queue.js";
 import { assertCleanBase, assertExternalStorage, assertWriter, collectPatch, isolationMode, readPatch, savePatch, writerCheckout, writerPath, type WriterPatch } from "./worktrees.js";
 import { releaseCleanWriter } from "./maintenance.js";
+import { integrate, integrationStatus, UNKNOWN_APPLY } from "./integration.js";
 import { privatePatches } from "./run-export.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate, writeFileAtomic } from "./util.js";
 
@@ -523,6 +524,7 @@ export class WfRun {
   // ---------------------------------------------------------------- lifecycle
 
   private writeWarning(): string | undefined {
+    if (this.meta.isolation && integrationStatus(this.journal)?.status === "unknown") return UNKNOWN_APPLY;
     const write = this.journal.unfinishedWrite;
     const target = this.meta.isolation ? "the retained writer worktrees beside the run script" : "the workspace diff";
     if (write) return `The outcome of writable ask ${write.askId} (attempt ${write.attempt}) is unknown. Check ${target} and any external effects. If still running, use workflow_stop. Only after owner review, use workflow_rerun and approve a fresh start.`;
@@ -600,7 +602,7 @@ export class WfRun {
         return;
       }
 
-      this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+      this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency, this.meta.maxTokens, this.meta.isolation).costUSD;
       if (this.meta.worldCommands === "deny" && compiled.commands.length) {
         this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
         return;
@@ -627,7 +629,7 @@ export class WfRun {
       ]);
       if (!raced.settled || generation !== this.execGeneration) return; // finish() already recorded the outcome
       if ("error" in raced) this.failRun(serializeError(raced.error));
-      else this.settleSuccess(raced.value);
+      else await this.settleSuccess(raced.value, generation);
     } catch (err) {
       if (generation === this.execGeneration) this.failRun(serializeError(err));
     } finally {
@@ -639,8 +641,7 @@ export class WfRun {
     }
   }
 
-  private settleSuccess(result: unknown): void {
-    this.mainPending = false;
+  private async settleSuccess(result: unknown, generation: number): Promise<void> {
     if (this.stopped) {
       this.finish("stopped");
       return;
@@ -674,6 +675,14 @@ export class WfRun {
       });
       return;
     }
+    if (this.meta.isolation && !this.holesPending.size) {
+      const review = await integrate(this, (cwd, digest, prompt) =>
+        this.makeAgent("@integration-review", { readOnly: true }, { cwd, digest }).ask(prompt, undefined, ""));
+      if (generation !== this.execGeneration) return;
+      if (this.stopped) { this.finish("stopped"); return; }
+      this.journal.append({ k: "integration", ...review });
+    }
+    this.mainPending = false;
     this.finish(this.holesPending.size > 0 ? "waiting_holes" : "completed");
   }
 
@@ -1158,6 +1167,7 @@ export class WfRun {
   private makeAgent(
     name: string | undefined,
     opts: AgentOptions | undefined,
+    review?: { cwd: string; digest: string },
   ): { ask: (prompt: string, typeName?: string, phaseName?: string, visitId?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
@@ -1176,7 +1186,7 @@ export class WfRun {
     let seq = 0;
     const declared = Array.isArray(opts?.writes) ? [...opts.writes] : opts?.writes;
     const writes = declared === undefined ? undefined : normalizeWrites(this.meta.workspace, declared);
-    let prefix = opts?.readOnly ? "read-only" : "";
+    let prefix = review ? "integration-review" : opts?.readOnly ? "read-only" : "";
     if (writes) prefix = JSON.stringify([prefix, process.platform === "win32" ? writes.map(s => s.toLowerCase()).sort() : writes]);
     if (this.meta.isolation) prefix = JSON.stringify([prefix, this.meta.isolation, this.meta.baseHead]);
     const legacyCompatible = !prefix;
@@ -1268,7 +1278,7 @@ export class WfRun {
                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                     : "";
                   return this.dispatchAsk(generation, agentName, task + context, rawReply ? undefined : typeName,
-                    { system: opts?.system, model: askModel(), readOnly: opts?.readOnly, writes, declared }, sessionId, activityId, key, visitId, phase);
+                    { system: opts?.system, model: askModel(), readOnly: opts?.readOnly, writes, declared, reviewCwd: review?.cwd }, sessionId, activityId, key, visitId, phase);
                 };
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let result: unknown;
@@ -1298,7 +1308,7 @@ export class WfRun {
                   sessionId = reply.sessionId ?? sessionId;
                   if (reply.tokens !== undefined) tokens = (tokens ?? 0) + reply.tokens;
                   if (reply.cachedTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
-                  const esc = parseEscalation(reply.text);
+                  const esc = review ? undefined : parseEscalation(reply.text);
                   if (esc) {
                     pending = this.openQuestion(key, agentName, esc, write);
                     write = undefined;
@@ -1319,6 +1329,7 @@ export class WfRun {
                   k: "ask", key, ...write, phase, visitId, agent: agentName, seq: askSeq, prompt, typeName,
                   model: askModel() || undefined, result, sessionId,
                   patch: this.writerPatches.get(agentName),
+                  reviewDigest: review?.digest,
                   tokens, cachedTokens, escalated,
                 });
                 this.activity.complete(activityId, result);
@@ -1345,7 +1356,7 @@ export class WfRun {
     agent: string,
     prompt: string,
     typeName: string | undefined,
-    opts: { system?: string; model?: string; readOnly?: boolean; writes?: string[]; declared?: string[] } | undefined,
+    opts: { system?: string; model?: string; readOnly?: boolean; writes?: string[]; declared?: string[]; reviewCwd?: string } | undefined,
     sessionId: string | undefined,
     activityId: string,
     key: string,
@@ -1389,7 +1400,8 @@ export class WfRun {
         const res = await codexAsk(
           {
             runtime,
-            cwd: writer ?? this.meta.workspace,
+            cwd: writer ?? opts?.reviewCwd ?? this.meta.workspace,
+            integrationReview: !!opts?.reviewCwd,
             isolatedWrites,
             prompt,
             system: opts?.system,
@@ -2093,7 +2105,7 @@ export class WfRun {
     return pending.values();
   }
 
-  snapshot(): Record<string, unknown> & { questions: Question[]; writeOutcome?: "unknown" } {
+  snapshot(): Record<string, unknown> & { questions: Question[]; writeOutcome?: "unknown"; integration?: ReturnType<typeof integrationStatus> } {
     const entries = this.journal.all();
     const execution = executionState(this.dir, this.meta.status, this.isLive(), this.readOnly);
     const writeWarning = execution === "local" || execution === "other_session" ? undefined : this.writeWarning();
@@ -2149,6 +2161,7 @@ export class WfRun {
       isolation: this.meta.isolation,
       baseHead: this.meta.baseHead,
       patches: privatePatches(this),
+      integration: this.meta.isolation && integrationStatus(this.journal),
       maxConcurrency: this.meta.maxConcurrency,
       scriptPath: this.meta.scriptPath,
       workspace: this.meta.workspace,

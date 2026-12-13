@@ -1,51 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { Engine } from "../dist/engine.js";
-import { Store } from "../dist/store.js";
 import { callTool, TOOLS } from "../dist/tools.js";
 import { assertCleanBase, collectPatch, patchPath, readPatch, savePatch, writerCheckout } from "../dist/worktrees.js";
 import { releaseCleanWriter } from "../dist/maintenance.js";
 import { exportRun } from "../dist/run-export.js";
-import { readStubCalls, setupStub, stubLogPath, waitFor, waitRun, workflowFixture } from "./helpers.mjs";
-
-function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, windowsHide: true, encoding: "utf8" }).trim();
-}
-
-function repo(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wf writers "));
-  const workspace = path.join(root, "main checkout");
-  fs.mkdirSync(workspace);
-  setupStub(root);
-  process.env.WF_STUB_LOG = stubLogPath(root);
-  git(workspace, "init", "-q");
-  git(workspace, "config", "user.name", "Fixture");
-  git(workspace, "config", "user.email", "fixture@example.org");
-  fs.writeFileSync(path.join(workspace, "release-reply"), "ready");
-  git(workspace, "add", ".");
-  git(workspace, "commit", "-qm", "base");
-  const baseHead = git(workspace, "rev-parse", "HEAD");
-  const runsRoot = path.join(root, "private runs");
-  const engine = new Engine(workspace, { runsRoot });
-  const ctx = { engine, store: new Store(workspace) };
-  t.after(async () => {
-    await ctx.viewer?.close();
-    for (const run of engine.runs.values()) run.journal.close();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  });
-  async function invoke(name, input) {
-    const result = await callTool(ctx, name, input);
-    assert.equal(result.isError, undefined, result.text);
-    return JSON.parse(result.text);
-  }
-  return { root, workspace, baseHead, runsRoot, ctx, invoke };
-}
-
-const isolation = { isolation: "worktree", sandbox: "workspace-write" };
+import { readStubCalls, waitFor, waitRun, workflowFixture } from "./helpers.mjs";
+import { git, isolation, repo } from "./worktree-fixture.mjs";
 
 test("isolated writers use separate detached worktrees at one commit and resume in place", async t => {
   const { root, workspace, baseHead, ctx, invoke } = repo(t);
@@ -77,6 +40,11 @@ test("isolated writers use separate detached worktrees at one commit and resume 
   assert.equal(draft.settings.baseHead, baseHead);
   assert.equal(draft.settings.worldCommands, "deny");
   const { patches } = await invoke("workflow_status", { run_id });
+  assert.equal(run.snapshot().integration.status, "conflict");
+  assert.deepEqual(run.snapshot().integration.files, ["writes.txt"]);
+  assert.equal((await callTool(ctx, "workflow_apply", { run_id })).isError, true);
+  assert.equal(calls.length, 3);
+  for (const patch of patches) assert.ok(readPatch(run.dir, patch).length);
   assert.deepEqual(patches.map(p => p.agent), ["left", "../right"]);
   assert.deepEqual(patches[0].files, ["writes.txt"]);
   assert.match(fs.readFileSync(patches[0].path, "utf8"), /\+edit\n\+edit/);
@@ -232,6 +200,10 @@ test("scope violations are visible locally and readers stay read-only", async t 
   assert.deepEqual(patch.files, ["new file.txt", "release-reply"]);
   assert.deepEqual(patch.violations, ["release-reply"]);
   assert.deepEqual(patch.writes, ["new file.txt"]);
+  assert.equal(run.snapshot().integration.status, "blocked");
+  assert.deepEqual(run.snapshot().integration.files, ["release-reply"]);
+  assert.equal((await callTool(ctx, "workflow_apply", { run_id })).isError, true);
+  assert.equal(readStubCalls(root).length, 2);
   assert.equal(git(workspace, "status", "--porcelain"), "");
 });
 
@@ -293,11 +265,15 @@ test("amendment restores a compatible patch in a fresh checkout and rerun approv
   const input = { run_id, script: script + 'return writer.ask("WRITE_THEN_WAIT second");' };
   const plan = await invoke("workflow_amend", input);
   assert.equal(plan.isolation, "worktree");
+  assert.equal(plan.estimate.asks, 3);
+  assert.equal(plan.estimate.waves, 3);
   assert.equal(plan.baseHead, baseHead);
   assert.deepEqual(plan.writes[0].paths, ["writes.txt"]);
   const amended = await invoke("workflow_amend", { ...input, confirmation: plan.confirmation });
   const successor = ctx.engine.getRun(amended.run_id);
   assert.equal(await waitRun(successor, undefined, 20000), "completed", JSON.stringify(successor.error));
+  assert.deepEqual(successor.meta.forecast, { minutes: 4, tokens: plan.estimate.tokens });
+  assert.equal(successor.meta.estimatedUSD, plan.estimate.costUSD);
   const calls = readStubCalls(root).filter(call => call.prompt.includes("WRITE_THEN_WAIT"));
   assert.equal(calls.length, 2);
   assert.notEqual(calls[0].cwd, calls[1].cwd);
@@ -309,5 +285,31 @@ test("amendment restores a compatible patch in a fresh checkout and rerun approv
   const rerun = await invoke("workflow_rerun", { run_id: successor.id });
   assert.equal(rerun.settings.baseHead, git(workspace, "rev-parse", "HEAD"));
   assert.equal(rerun.settings.isolation, "worktree");
+  assert.equal(rerun.summary.estimate.tokens, plan.estimate.tokens);
   assert.equal(rerun.status, "awaiting_confirmation");
+});
+
+test("isolated forecasts include one optional serial review, also after a server restart", async t => {
+  const { workspace, runsRoot, ctx, invoke } = repo(t);
+  const script = 'return Promise.all([agent("one").ask("WORKTREE_CHANGE"), agent("two").ask("WRITE_THEN_WAIT")]);';
+  const { run_id, summary: { estimate } } = await invoke("workflow_create", {
+    ...isolation, script, max_concurrency: 2, max_tokens: 13_000,
+  });
+  assert.deepEqual(estimate.askRange, { min: 2, max: 3 });
+  assert.deepEqual(estimate.waveRange, { min: 1, max: 2 });
+  assert.equal(estimate.maxConcurrent, 2);
+  assert.equal(estimate.tokens, 18_032);
+  assert.equal(estimate.overBudget, true);
+  const { forecast } = ctx.engine.getRun(run_id).meta;
+  assert.equal(forecast.minutes, 3);
+  assert.equal(forecast.tokens, 18_032);
+  const unknown = await invoke("workflow_create", { ...isolation, script: 'while (args.more) await agent().ask("a");' });
+  assert.deepEqual(unknown.summary.estimate.askRange, { min: 0, max: null });
+  assert.equal(unknown.summary.estimate.asks, 2);
+  assert.equal(unknown.summary.estimate.waves, 2);
+  ctx.engine = new Engine(workspace, { runsRoot, maxActiveAsks: 1 });
+  const preview = await invoke("workflow_draft", { run_id });
+  ctx.engine.getRun(run_id).journal.close();
+  assert.deepEqual(preview.summary.estimate.waveRange, { min: 2, max: 3 });
+  assert.equal(preview.summary.estimate.tokens, 18_032);
 });

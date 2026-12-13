@@ -17,6 +17,7 @@ export interface AskRequest {
   onEvent?: (event: PublicCodexEvent) => void;
   cwd: string;
   isolatedWrites?: string[];
+  integrationReview?: boolean;
   prompt: string;
   /** Persona frozen at agent creation. */
   system?: string;
@@ -75,7 +76,7 @@ const CONTRACT = [
 export function buildPrompt(req: AskRequest): string {
   const parts: string[] = [];
   if (req.system) parts.push(`${req.system}\n`);
-  parts.push(CONTRACT);
+  if (!req.integrationReview) parts.push(CONTRACT);
   if (req.isolatedWrites) {
     parts.push("Work only in this detached checkout. Leave changes uncommitted. Do not switch branches or push. Allowed paths: " + JSON.stringify(req.isolatedWrites));
   }
@@ -194,7 +195,7 @@ export async function codexAsk(
     let child: ChildProcess;
     try {
       child = spawn(runtime.command, [...runtime.argsPrefix, ...baseArgs], {
-        cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites ? worktreeEnv() : undefined,
+        cwd: req.cwd, shell: false, windowsHide: true, env: req.isolatedWrites || req.integrationReview ? worktreeEnv() : undefined,
       });
     } catch (err) {
       removeOutput();

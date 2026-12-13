@@ -45,6 +45,9 @@ export const UI_CSS = `
   ::view-transition-old(theme-icon){animation:turn .28s reverse both}
 }
 @keyframes turn{from{transform:rotate(-90deg) scale(.45);opacity:0}to{transform:none;opacity:1}}
+#integration{padding:10px 14px;border-inline-start:3px solid var(--accent);border-radius:4px;background:var(--tint);overflow-wrap:anywhere}
+#integration[data-state=applied]{border-color:var(--success);background:var(--success-bg)}
+#integration[data-state=unknown],#integration[data-state=conflict],#integration[data-state=blocked],#integration[data-state=rejected]{border-color:var(--warn);background:var(--warn-bg)}
 .run-table{max-height:370px;overflow:auto;scrollbar-width:thin;margin-top:12px;border:1px solid var(--border);border-radius:10px}
 .run-table table{table-layout:auto;border-collapse:separate;border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.4;text-align:left;background:var(--surface)}
 .run-table :is(td,th){border-bottom:0;padding:10px 14px;white-space:nowrap;vertical-align:middle}
@@ -239,6 +242,24 @@ export function mountWorkflowUI(document, window) {
     const headers = document.querySelectorAll(".run-table th");
     for (const index of [2, 3, 4]) tr.children[index].dataset.label = headers[index].textContent;
     return tr;
+  }
+
+  function integration(patch) {
+    const info = $("integration");
+    const labels = {
+      approved: "Общий патч одобрен. Для применения нужно подтверждение владельца.",
+      rejected: "Проверяющий отклонил общий патч.",
+      blocked: "Изменения выходят за разрешённую область записи.",
+      conflict: "Конфликт при объединении патчей.",
+      empty: "Нет изменений для применения.",
+      applied: "Общий патч одобрен и применён без коммита.",
+      unknown: "Результат применения неизвестен. Сверьте изменения с патчем и не повторяйте применение.",
+    };
+    info.hidden = !Object.hasOwn(labels, patch?.status);
+    if (info.hidden) return;
+    info.dataset.state = patch.status;
+    const count = patch.fileCount ?? patch.files?.length;
+    info.textContent = [labels[patch.status], count && "Файлов " + count, patch.digest?.slice(0, 12)].filter(Boolean).join(" · ");
   }
 
   function forecast(plan, durationMs, usage) {
@@ -700,5 +721,5 @@ export function mountWorkflowUI(document, window) {
     if (truncated) container.append(el("div", "Снимок неполный. Показаны сохранённые попытки.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, forecast, graph, select, matches, writeWait, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
+  return { row, forecast, integration, graph, select, matches, writeWait, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
 }
