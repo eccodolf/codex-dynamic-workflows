@@ -66,7 +66,10 @@ and show me the plan first." The `workflow_plan` MCP tool accepts a request like
 Planning uses local rules and the TypeScript compiler. It makes no model calls.
 The planner uses explicit `items`, a list of 2–32 bullets or numbered items in
 the task, or a set of review perspectives. It can select a strategy from English
-or Russian task wording. To choose one directly, pass `strategy`.
+or Russian task wording. Requests to vote (`consensus`) or compare alternatives (`treesearch`)
+take precedence over the rule for changes across multiple scopes (`hybrid`).
+Pass `strategy` to override automatic selection. The draft explains the choice
+in `summary.plan.reason`.
 
 | Strategy | Execution before the final check |
 | --- | --- |

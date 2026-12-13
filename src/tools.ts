@@ -49,7 +49,7 @@ export const TOOLS: ToolDef[] = [
         task: str("The goal and acceptance criteria in the user's own language."),
         workspace: workspaceField,
         name: str("Optional short run label."),
-        strategy: { type: "string", enum: strategies, description: "Omit for automatic selection." },
+        strategy: { type: "string", enum: strategies, description: "Override automatic selection. See summary.plan.reason for the rationale." },
         items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 32, description: "Independent scopes, alternatives or perspectives." },
         sandbox: { type: "string", enum: ["read-only", "workspace-write"], description: "Default read-only. Only the author can edit when workspace-write is requested." },
         model: str("Optional Codex model."),
