@@ -147,6 +147,41 @@ test("cleanup requires a verified patch, the original owner and an entirely clea
   assert.equal(fs.existsSync(writer), false);
 });
 
+for (const flag of ["assume-unchanged", "skip-worktree"]) test("hidden index edits block base checks, collection and cleanup with " + flag, t => {
+  const { workspace, runsRoot, baseHead } = repo(t);
+  const writer = writerCheckout(runsRoot, workspace, "hidden", baseHead);
+  const saved = collectPatch(runsRoot, writer, "hidden", baseHead, ["."]);
+  const mark = cwd => {
+    git(cwd, "update-index", "--" + flag, "release-reply");
+    fs.writeFileSync(path.join(cwd, "release-reply"), "invisible owner edit");
+    assert.equal(git(cwd, "status", "--porcelain"), "");
+    return git(cwd, "ls-files", "-v");
+  };
+  const tags = [mark(workspace), mark(writer)];
+  assert.throws(() => assertCleanBase(workspace), /assume-unchanged|skip-worktree/);
+  assert.throws(() => collectPatch(runsRoot, writer, "hidden", baseHead, ["."]), /assume-unchanged|skip-worktree/);
+  assert.throws(() => releaseCleanWriter(runsRoot, workspace, saved), /assume-unchanged|skip-worktree/);
+  assert.deepEqual([workspace, writer].map(cwd => git(cwd, "ls-files", "-v")), tags);
+  for (const cwd of [workspace, writer]) assert.equal(fs.readFileSync(path.join(cwd, "release-reply"), "utf8"), "invisible owner edit");
+});
+
+test("restored patches retain trailing whitespace and must reproduce the saved digest", t => {
+  const { workspace, runsRoot, baseHead } = repo(t);
+  git(workspace, "config", "apply.whitespace", "fix");
+  const writer = writerCheckout(runsRoot, workspace, "writer", baseHead);
+  fs.writeFileSync(path.join(writer, "new.txt"), "keep both spaces  \n");
+  const patch = collectPatch(runsRoot, writer, "writer", baseHead, ["."]);
+  const restore = name => {
+    const dir = path.join(runsRoot, name);
+    savePatch(dir, patch, readPatch(runsRoot, patch));
+    return writerCheckout(dir, workspace, "writer", baseHead, patch);
+  };
+  const restored = restore("successor");
+  assert.match(fs.readFileSync(path.join(restored, "new.txt"), "utf8"), /^keep both spaces  \r?\n$/);
+  fs.appendFileSync(path.join(workspace, ".git", "info", "exclude"), "\nnew.txt\n");
+  assert.throws(() => restore("changed-ignore"), /changed unexpectedly|digest/);
+});
+
 test("the approved checkout must be clean, unchanged and separate from history", async t => {
   const { root, workspace, ctx, invoke } = repo(t);
   const script = workflowFixture('return agent("editor").ask("check");');

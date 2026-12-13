@@ -1173,13 +1173,20 @@ async function evalSnippet(ctx: ToolContext, args: Record<string, unknown>): Pro
   if (compiled.commands.length && args.allow_commands !== true) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
+  const snippet = { ended: false };
   const logs: string[] = [];
   const bridge: Record<string, unknown> = {
     log: (...values: unknown[]) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-    worldRun: (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) =>
-      args.allow_commands === true && compiled.commands.includes(cmd)
-        ? world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o)
-        : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+    worldRun: async (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) => {
+      if (snippet.ended) throw new Error("Snippet already ended.");
+      if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+        throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+      }
+      return ctx.engine.writeQueue.run({ owner: snippet, workspace }, () => {}, (_, start) => {
+        start();
+        return world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o);
+      });
+    },
     filesGlob: (pattern: string) => world.globFiles(workspace, pattern),
     filesRead: (file: string, o?: { maxBytes?: number }) => world.readFileCapped(workspace, file, o?.maxBytes),
     filesGrep: (pattern: string, glob: string, o?: { maxResults?: number }) => world.grepFiles(workspace, pattern, glob, o?.maxResults),
@@ -1191,17 +1198,19 @@ async function evalSnippet(ctx: ToolContext, args: Record<string, unknown>): Pro
   };
   const context = realmContext(bridge);
   const execJs = buildExecSource(code);
-  const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS }) as Promise<unknown>;
-  main.catch(() => undefined);
   let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-  });
   let result: unknown;
   try {
+    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS }) as Promise<unknown>;
+    main.catch(() => undefined);
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+    });
     result = await Promise.race([main, timeout]);
   } finally {
     clearTimeout(timer);
+    snippet.ended = true;
+    ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
   }
   return { text: json({ compiled: true, logs, result }) };
 }

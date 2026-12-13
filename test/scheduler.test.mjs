@@ -148,6 +148,31 @@ test("a pause while waiting for the shared slot prevents launch and survives ret
   }
 });
 
+test("a paused reader releases its run and model permits while the shared pool is busy", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1, adaptiveModelSlots: true });
+  const run = limited.createRun({ name: "reader", script: workflowFixture('return await agent("reader", { readOnly: true }).ask("paused-reader");') });
+  let release;
+  const blocker = limited.sharedAskPool.run(() => new Promise(resolve => { release = resolve; }));
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => limited.sharedAskPool.queue.length);
+    run.pause();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(run.askPool.active, 0);
+    assert.equal(limited.modelSlots.models.get("(default)").pool.active, 0);
+    assert.equal(limited.sharedAskPool.queue.length, 0);
+    release();
+    run.resume();
+    await execution;
+    assert.equal(run.meta.status, "completed");
+    assert.equal(readStubCalls(workspace).filter(c => c.prompt.includes("paused-reader")).length, 1);
+  } finally {
+    release?.();
+    if (run.isLive()) run.stop("cleanup");
+    await Promise.all([execution, blocker]);
+  }
+});
+
 test("a clarification and a corrective request wait for resume without holding permits", async () => {
   for (const prompt of ["ESCALATE pause-clarification", "BADJSON pause-correction"]) {
     const run = engine.createRun({ name: prompt, script: workflowFixture(`

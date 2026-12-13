@@ -197,13 +197,14 @@ function committedAmendment(dir) {
     }
     return commit;
 }
+function isCommittedSuccessor(dir, meta) {
+    return !!meta.supersedes && RUN_ID.test(meta.supersedes) &&
+        committedAmendment(path.join(path.dirname(dir), meta.supersedes))?.id === meta.id;
+}
 function loadRunMeta(dir, serializedMeta) {
     const meta = JSON.parse(serializedMeta);
     if (meta.amendmentCandidate) {
-        if (!meta.supersedes || !RUN_ID.test(meta.supersedes))
-            return;
-        const commit = committedAmendment(path.join(path.dirname(dir), meta.supersedes));
-        if (commit?.id !== meta.id)
+        if (!isCommittedSuccessor(dir, meta))
             return;
         delete meta.amendmentCandidate;
     }
@@ -326,6 +327,7 @@ export class WfRun {
     sharedAskPool;
     writeQueue;
     writerPatches = new Map();
+    readerSlots = new AbortController();
     modelSlots;
     agentNames = new Set();
     anonCounter = 0;
@@ -609,7 +611,7 @@ export class WfRun {
         this.settled = true;
         // An orphaned Codex process must never settle a stopped execution's ask.
         this.execGeneration++;
-        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.cancelPendingDispatch();
         try {
             this.activity.finishPending("stopped", `run ${status}`);
             this.killChildren();
@@ -695,8 +697,13 @@ export class WfRun {
         if (!state)
             this.releaseDispatchGate();
         else
-            this.writeQueue.cancel(this, DISPATCH_PAUSED);
+            this.cancelPendingDispatch();
         this.notify();
+    }
+    cancelPendingDispatch() {
+        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.readerSlots.abort(DISPATCH_PAUSED);
+        this.readerSlots = new AbortController();
     }
     releaseDispatchGate() {
         this.dispatchGate?.resolve();
@@ -791,15 +798,16 @@ export class WfRun {
     }
     resume() {
         this.withOwnership(() => {
-            if (this.meta.plan && !this.meta.startedAt)
-                throw new Error("An unstarted plan requires an approved draft.");
-            if (this.meta.rerunOf && !this.meta.startedAt)
-                throw new Error("An unstarted rerun requires an approved draft.");
-            if (this.meta.isolation) {
-                if (!this.meta.startedAt)
+            if (!this.meta.startedAt && !isCommittedSuccessor(this.dir, this.meta)) {
+                if (this.meta.plan)
+                    throw new Error("An unstarted plan requires an approved draft.");
+                if (this.meta.rerunOf)
+                    throw new Error("An unstarted rerun requires an approved draft.");
+                if (this.meta.isolation)
                     throw new Error("An isolated run requires an approved draft.");
-                assertCleanBase(this.meta.workspace, this.meta.baseHead);
             }
+            if (this.meta.isolation)
+                assertCleanBase(this.meta.workspace, this.meta.baseHead);
             if (this.executing && this.meta.pauseState && !this.stopped) {
                 this.setPauseState();
                 return;
@@ -1412,7 +1420,7 @@ export class WfRun {
                     return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
                 }, signal);
             };
-            return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+            return sandbox === "read-only" || this.meta.isolation ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
     }
     prepareRuntime() {

@@ -35,6 +35,20 @@ test("agent writes are normalized in the draft and cannot escape through a link 
     const dynamic = script("[String(args.file)]");
     const preview = await callTool(ctx, "workflow_create", { script:dynamic });
     assert.deepEqual(JSON.parse(preview.text).summary.writes, [{agent:"writer", paths:null}]);
+    const aliased = await callTool(ctx, "workflow_create", { script: `
+      const make = agent;
+      const options = { writes: ["first"] };
+      options.writes = ["second"];
+      const pair: [string, { writes: string[] }] = ["spread", { writes: ["src"] }];
+      const legacy: [string, { system: string }] = ["legacy", { system: "review" }];
+      return await Promise.all([make("direct", { writes: ["src"] }).ask("edit"), agent("indirect", options).ask("edit"),
+        agent(...pair).ask("edit"), agent(...legacy).ask("review")]);
+    ` });
+    assert.deepEqual(JSON.parse(aliased.text).summary.writes, [
+      { agent: "direct", paths: ["src"] },
+      { agent: "indirect", paths: null },
+      { agent: "(dynamic)", paths: null },
+    ]);
     const run = ctx.engine.createRun({ name:"dynamic", script:dynamic, args:{ file:"../not-here" } });
     await run.startExecution();
     assert.equal(run.meta.status, "errored");

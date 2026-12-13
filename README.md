@@ -362,6 +362,32 @@ the workspace. Pass `args.base` to include changes since a Git ref, or omit it
 to inspect working tree changes. The example uses read-only reviewers and runs
 the test gate only when `args.runTests` is true.
 
+## Compare proposals in a tournament
+
+The `treesearch` planner ranks proposals by score. For head-to-head comparisons,
+pass [the tournament example](examples/tournament.ts) to `workflow_create`.
+Replace both paths with absolute paths on your machine.
+
+```json
+{
+  "workspace": "/path/to/project",
+  "path": "/path/to/codex-dynamic-workflows/examples/tournament.ts",
+  "sandbox": "read-only",
+  "world_commands": "deny",
+  "args": {
+    "task": "Reduce build time without losing test coverage",
+    "items": ["Cache dependencies", "Split test suites", "Reuse build outputs"]
+  }
+}
+```
+
+Review the draft. After approval, pass its `run_id` and `confirmation` to
+`workflow_start`. Each item gets a read-only agent. Input order sets the
+seeds, starting at 1. Judges compare adjacent proposals in parallel using the
+same rubric. An unpaired seed advances automatically. Each `bracket` report
+shows the matches, winners, reasons and any bye. A fresh read-only verifier
+must approve the winning proposal before the run succeeds.
+
 ## Manage runs without a model
 
 Run these commands from the installed plugin folder.
@@ -566,7 +592,10 @@ Across runs in the same engine and checkout, overlapping writers wait before
 taking a model slot. A directory includes its descendants. When a workflow
 declares scopes, a writer with no declaration and each `world.run` reserve
 the whole checkout. Two workflows without declarations keep their previous
-parallelism. Read-only agents bypass the write queue. The graph shows when a
+parallelism. Approved `workflow_eval_snippet` commands also wait for declared
+writes. If the snippet times out, queued commands are canceled and active
+commands retain their reservation until they exit. Read-only agents bypass the
+write queue. The graph shows when a
 path is busy. A clarification releases the reservation until the next turn.
 
 Declarations coordinate scheduling only. They grant no permissions, provide
@@ -576,7 +605,9 @@ no filesystem isolation and cannot coordinate other engines or external edits.
 
 Pass `isolation: "worktree"` to `workflow_create` with `sandbox: "workspace-write"`
 to prepare changes without editing the project checkout. Start at a clean Git
-root with workflow history outside the project. Review `settings.baseHead`,
+root with workflow history outside the project. Git index entries marked
+`assume-unchanged` or `skip-worktree` can hide edits, so isolation stops
+and retains the checkout when it detects either flag. Review `settings.baseHead`,
 `summary.writes` and the script, then pass the current confirmation to
 `workflow_start`. Isolation disables `world.run` and ignores `auto_confirm`.
 Each writer keeps its own detached worktree at the approved commit. Writers

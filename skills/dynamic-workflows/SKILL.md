@@ -108,7 +108,8 @@ Rules the compiler enforces:
   Show `summary.writes` when reviewing the draft. A `null` path list is computed
   at runtime. Overlapping writers in the same engine and checkout wait before
   taking a model slot. In a workflow with declarations, an undeclared writer
-  or `world.run` reserves the entire checkout. Use `readOnly: true` for readers.
+  or `world.run` reserves the entire checkout. Snippet commands also wait for
+  declared writes. Use `readOnly: true` for readers.
   Declarations schedule turns only. They grant no permissions or isolation.
 - To isolate authors, use `workflow_create` with `isolation: "worktree"` and
   `sandbox: "workspace-write"` at a clean Git root. Declare each author's
@@ -136,6 +137,14 @@ Rules the compiler enforces:
   partial view.
 
 ## 3. Topology: fresh subagent per item, or one shared?
+
+For a `treesearch` elimination tournament, pass the absolute path to
+[`examples/tournament.ts`](../../examples/tournament.ts) to `workflow_create`
+with `args.task` and at least two alternatives in `args.items`. Keep their
+order stable for replay. Read-only judges compare adjacent proposals in
+parallel under one rubric. Check the `bracket` reports for decisions and
+byes, then the independent `verification` report. The generated `treesearch`
+plan still uses scores.
 
 Every `agent()` call is a new session; sharing means sharing the *variable*:
 

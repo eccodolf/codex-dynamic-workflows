@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
@@ -8,8 +9,10 @@ import { Engine } from "../dist/engine.js";
 import { makeWorkspace, waitFor, workflowFixture } from "./helpers.mjs";
 
 function fixture(t) {
-  const workspace = makeWorkspace("wf-amend-recovery");
-  const engines = [new Engine(workspace)];
+  const root = makeWorkspace("wf-amend-recovery");
+  const workspace = path.join(root, "src");
+  const options = { runsRoot: path.join(root, "history") };
+  const engines = [new Engine(workspace, options)];
   t.after(() => {
     for (const engine of engines) {
       for (const run of engine.runs.values()) {
@@ -17,7 +20,7 @@ function fixture(t) {
         run.journal.close();
       }
     }
-    const resolved = fs.realpathSync(workspace);
+    const resolved = fs.realpathSync(root);
     assert.equal(path.dirname(resolved), fs.realpathSync(os.tmpdir()));
     assert.match(path.basename(resolved), /^wf-amend-recovery-/);
     fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -25,16 +28,22 @@ function fixture(t) {
   return {
     engine: engines[0],
     reopen() {
-      const engine = new Engine(workspace);
+      const engine = new Engine(workspace, options);
       engines.push(engine);
       return engine;
     },
   };
 }
 
-test("an approved amendment remains resumable when the predecessor metadata write fails", async (t) => {
+for (const isolation of [undefined, "worktree"]) test("an approved amendment remains resumable when the predecessor metadata write fails (" + (isolation ?? "shared") + ")", async (t) => {
   const { engine, reopen } = fixture(t);
-  const predecessor = engine.createRun({ name: "old", script: workflowFixture('return await hole<number>("gate", "wait");') });
+  if (isolation) {
+    const git = (...args) => execFileSync("git", args, { cwd: engine.workspace, windowsHide: true, stdio: "pipe" });
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-qm", "base");
+  }
+  const predecessor = engine.createRun({ isolation, name: "old", script: workflowFixture('return await hole<number>("gate", "wait");') });
   const execution = predecessor.startExecution();
   await waitFor(() => predecessor.meta.status === "waiting_holes");
   const saveMeta = predecessor.saveMeta.bind(predecessor);
@@ -58,6 +67,8 @@ test("an approved amendment remains resumable when the predecessor metadata writ
     assert.equal(entries.find(({ id }) => id === predecessor.id)?.meta.status, "superseded");
 
     const successor = restarted.getRun(successorEntry.id);
+    assert.equal(successor.meta.isolation, isolation);
+    assert.equal(successor.meta.startedAt, undefined);
     assert.equal(successor.meta.supersedes, predecessor.id);
     assert.equal(successor.snapshot().execution, "interrupted");
     successor.resume();

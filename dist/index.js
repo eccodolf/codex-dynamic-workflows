@@ -229032,16 +229032,21 @@ function compileWorkflow(scriptPath, source, mode) {
         const bindings = checker.getSymbolsInScope(node2, import_typescript3.default.SymbolFlags.Value).filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration2) => declaration2.getSourceFile() === checkedSource && declaration2.getStart(checkedSource) >= WRAP_PREFIX.length)).map((symbol) => symbol.getName());
         holeBindings[node2.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
-      if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
-        const persona = node2.arguments[1];
-        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+      if (import_typescript3.default.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
+        const [name, options] = node2.arguments;
+        const persona = options ?? (name && import_typescript3.default.isSpreadElement(name) ? name : void 0);
+        let type = persona && checker.getTypeAtLocation(persona);
+        if (persona && import_typescript3.default.isSpreadElement(persona)) {
+          const element = checker.getPropertyOfType(checker.getTypeAtLocation(persona.expression), options ? "0" : "1");
+          type = element && checker.getTypeOfSymbolAtLocation(element, persona);
+        }
+        if (persona && type && checker.getPropertyOfType(type, "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
         }
-        const prop = persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "writes");
+        const prop = type && checker.getPropertyOfType(type, "writes");
         if (prop) {
-          const name = node2.arguments[0];
           const decl = prop.valueDeclaration;
-          const init = decl && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
+          const init = decl && decl.parent === persona && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
           const elements = init && import_typescript3.default.isArrayLiteralExpression(init) ? [...init.elements] : void 0;
           const paths = elements?.every(import_typescript3.default.isStringLiteralLike) ? elements.map((p) => p.text) : null;
           writes.push({ agent: name && import_typescript3.default.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
@@ -234461,9 +234466,15 @@ function git2(cwd, args, index, input) {
     maxBuffer: 64 * 1024 * 1024
   });
 }
+function assertVisibleIndex(cwd, index) {
+  if (/(?:^|\0)[a-zS] /.test(git2(cwd, ["ls-files", "-v", "-z"], index).toString())) {
+    throw new Error("Cannot verify a Git index with assume-unchanged or skip-worktree entries. Inspect the checkout manually.");
+  }
+}
 function assertCleanBase(workspace2, expected) {
   if (!fs7.existsSync(path8.join(workspace2, ".git")))
     throw new Error("Worktree isolation requires a Git checkout root.");
+  assertVisibleIndex(workspace2);
   const status2 = git2(workspace2, ["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignore-submodules=none"]).toString();
   const head = /^# branch\.oid ([a-f0-9]+)$/m.exec(status2)?.[1];
   if (!head || expected && expected !== head)
@@ -234516,6 +234527,7 @@ function worktreeDiff(dir, cwd, baseHead) {
   const source = git2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).toString().trimEnd();
   fs7.copyFileSync(source, index, fs7.constants.COPYFILE_EXCL);
   try {
+    assertVisibleIndex(cwd, index);
     git2(cwd, ["add", "-A", "--", "."], index);
     const data = stagedDiff(cwd, baseHead, index);
     const names = git2(cwd, [...diff, "--name-only", "-z", baseHead, "--"], index);
@@ -234553,16 +234565,17 @@ function writerCheckout(dir, workspace2, agent, baseHead, previous) {
   privateDir(dir, "worktrees");
   const cwd = writerPath(dir, agent);
   const data = previous && readPatch(dir, previous);
-  if (fs7.lstatSync(cwd, { throwIfNoEntry: false })) {
+  const existing = fs7.lstatSync(cwd, { throwIfNoEntry: false });
+  if (existing) {
     assertWriter(cwd, baseHead);
-    if (!previous || collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest) {
-      throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
-    }
   } else {
     git2(workspace2, ["worktree", "add", "--detach", cwd, baseHead]);
     fs7.writeFileSync(cwd + ".owner", fs7.readFileSync(path8.join(cwd, ".git")), { flag: "wx", mode: 384 });
     if (data?.length)
-      git2(cwd, ["apply", "--binary", "-"], void 0, data);
+      git2(cwd, ["apply", "--binary", "--whitespace=nowarn", "-"], void 0, data);
+  }
+  if (existing && !previous || previous && collectPatch(dir, cwd, agent, baseHead, previous.writes).digest !== previous.digest) {
+    throw new Error("Writer worktree changed unexpectedly. Inspect the retained checkout before continuing.");
   }
   return cwd;
 }
@@ -235196,6 +235209,7 @@ function releaseCleanWriter(dir, workspace2, patch) {
   if (patch.files.length || !fs9.existsSync(cwd))
     return;
   assertWriter(cwd, patch.baseHead);
+  assertVisibleIndex(cwd);
   if (readPatch(dir, patch).length || git2(cwd, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]).length)
     return;
   git2(workspace2, ["worktree", "remove", cwd]);
@@ -235539,13 +235553,13 @@ function committedAmendment(dir) {
   }
   return commit;
 }
+function isCommittedSuccessor(dir, meta2) {
+  return !!meta2.supersedes && RUN_ID.test(meta2.supersedes) && committedAmendment(path13.join(path13.dirname(dir), meta2.supersedes))?.id === meta2.id;
+}
 function loadRunMeta(dir, serializedMeta) {
   const meta2 = JSON.parse(serializedMeta);
   if (meta2.amendmentCandidate) {
-    if (!meta2.supersedes || !RUN_ID.test(meta2.supersedes))
-      return;
-    const commit = committedAmendment(path13.join(path13.dirname(dir), meta2.supersedes));
-    if (commit?.id !== meta2.id)
+    if (!isCommittedSuccessor(dir, meta2))
       return;
     delete meta2.amendmentCandidate;
   }
@@ -235891,6 +235905,7 @@ var init_engine = __esm({
       sharedAskPool;
       writeQueue;
       writerPatches = /* @__PURE__ */ new Map();
+      readerSlots = new AbortController();
       modelSlots;
       agentNames = /* @__PURE__ */ new Set();
       anonCounter = 0;
@@ -236169,7 +236184,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.executing = false;
         this.settled = true;
         this.execGeneration++;
-        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.cancelPendingDispatch();
         try {
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
@@ -236247,8 +236262,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         if (!state)
           this.releaseDispatchGate();
         else
-          this.writeQueue.cancel(this, DISPATCH_PAUSED);
+          this.cancelPendingDispatch();
         this.notify();
+      }
+      cancelPendingDispatch() {
+        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.readerSlots.abort(DISPATCH_PAUSED);
+        this.readerSlots = new AbortController();
       }
       releaseDispatchGate() {
         this.dispatchGate?.resolve();
@@ -236336,15 +236356,16 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       }
       resume() {
         this.withOwnership(() => {
-          if (this.meta.plan && !this.meta.startedAt)
-            throw new Error("An unstarted plan requires an approved draft.");
-          if (this.meta.rerunOf && !this.meta.startedAt)
-            throw new Error("An unstarted rerun requires an approved draft.");
-          if (this.meta.isolation) {
-            if (!this.meta.startedAt)
+          if (!this.meta.startedAt && !isCommittedSuccessor(this.dir, this.meta)) {
+            if (this.meta.plan)
+              throw new Error("An unstarted plan requires an approved draft.");
+            if (this.meta.rerunOf)
+              throw new Error("An unstarted rerun requires an approved draft.");
+            if (this.meta.isolation)
               throw new Error("An isolated run requires an approved draft.");
-            assertCleanBase(this.meta.workspace, this.meta.baseHead);
           }
+          if (this.meta.isolation)
+            assertCleanBase(this.meta.workspace, this.meta.baseHead);
           if (this.executing && this.meta.pauseState && !this.stopped) {
             this.setPauseState();
             return;
@@ -236948,7 +236969,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
             }, signal);
           };
-          return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+          return sandbox === "read-only" || this.meta.isolation ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
       }
       prepareRuntime() {
@@ -240932,7 +240953,7 @@ var init_mcp_app = __esm({
     MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
     MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
     MCP_APP_RESOURCE = {
-      uri: "ui://codex-dynamic-workflows/run/v7.html",
+      uri: "ui://codex-dynamic-workflows/run/v8.html",
       name: "Project workflows",
       mimeType: MCP_APP_MIME_TYPE
     };
@@ -241230,7 +241251,7 @@ var init_mcp_app = __esm({
     id: 1, method: "ui/initialize",
     params: {
       protocolVersion: version,
-      appInfo: { name: "Project workflows", version: "7.0.0" },
+      appInfo: { name: "Project workflows", version: "8.0.0" },
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     },
   });
@@ -242359,10 +242380,22 @@ async function evalSnippet(ctx, args) {
   if (compiled.commands.length && args.allow_commands !== true) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
+  const snippet = { ended: false };
   const logs = [];
   const bridge2 = {
     log: (...values) => logs.push(values.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ")),
-    worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd) ? runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o) : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+    worldRun: async (cmd, cargs = [], o = {}) => {
+      if (snippet.ended)
+        throw new Error("Snippet already ended.");
+      if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+        throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+      }
+      return ctx.engine.writeQueue.run({ owner: snippet, workspace: workspace2 }, () => {
+      }, (_, start) => {
+        start();
+        return runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o);
+      });
+    },
     filesGlob: (pattern) => globFiles(workspace2, pattern),
     filesRead: (file, o) => readFileCapped(workspace2, file, o?.maxBytes),
     filesGrep: (pattern, glob, o) => grepFiles(workspace2, pattern, glob, o?.maxResults),
@@ -242374,17 +242407,19 @@ async function evalSnippet(ctx, args) {
   };
   const context = realmContext(bridge2);
   const execJs = buildExecSource(code);
-  const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
-  main2.catch(() => void 0);
   let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-  });
   let result;
   try {
+    const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
+    main2.catch(() => void 0);
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+    });
     result = await Promise.race([main2, timeout]);
   } finally {
     clearTimeout(timer);
+    snippet.ended = true;
+    ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
   }
   return { text: json({ compiled: true, logs, result }) };
 }
@@ -245504,7 +245539,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.10.0";
+var version2 = false ? "development" : "0.11.0";
 var workspace = path24.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {

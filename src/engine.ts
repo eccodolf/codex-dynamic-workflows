@@ -273,12 +273,15 @@ function committedAmendment(dir: string): { id: string; createdAt: string } | un
   return commit;
 }
 
+function isCommittedSuccessor(dir: string, meta: RunMeta): boolean {
+  return !!meta.supersedes && RUN_ID.test(meta.supersedes) &&
+    committedAmendment(path.join(path.dirname(dir), meta.supersedes))?.id === meta.id;
+}
+
 function loadRunMeta(dir: string, serializedMeta: string): RunMeta | undefined {
   const meta = JSON.parse(serializedMeta) as RunMeta;
   if (meta.amendmentCandidate) {
-    if (!meta.supersedes || !RUN_ID.test(meta.supersedes)) return;
-    const commit = committedAmendment(path.join(path.dirname(dir), meta.supersedes));
-    if (commit?.id !== meta.id) return;
+    if (!isCommittedSuccessor(dir, meta)) return;
     delete meta.amendmentCandidate;
   }
   const successor = committedAmendment(dir);
@@ -406,6 +409,7 @@ export class WfRun {
   private readonly sharedAskPool: Pool;
   private readonly writeQueue: WriteQueue;
   private readonly writerPatches = new Map<string, WriterPatch | undefined>();
+  private readerSlots = new AbortController();
   private readonly modelSlots?: ModelSlots;
   private agentNames = new Set<string>();
   private anonCounter = 0;
@@ -700,7 +704,7 @@ export class WfRun {
     this.settled = true;
     // An orphaned Codex process must never settle a stopped execution's ask.
     this.execGeneration++;
-    this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    this.cancelPendingDispatch();
     try {
       this.activity.finishPending("stopped", `run ${status}`);
       this.killChildren();
@@ -769,8 +773,14 @@ export class WfRun {
     try { this.saveMeta(); }
     catch (error) { this.meta.pauseState = previous; throw error; }
     if (!state) this.releaseDispatchGate();
-    else this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    else this.cancelPendingDispatch();
     this.notify();
+  }
+
+  private cancelPendingDispatch(): void {
+    this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    this.readerSlots.abort(DISPATCH_PAUSED);
+    this.readerSlots = new AbortController();
   }
 
   private releaseDispatchGate(): void {
@@ -861,12 +871,12 @@ export class WfRun {
 
   resume(): void {
     this.withOwnership(() => {
-      if (this.meta.plan && !this.meta.startedAt) throw new Error("An unstarted plan requires an approved draft.");
-      if (this.meta.rerunOf && !this.meta.startedAt) throw new Error("An unstarted rerun requires an approved draft.");
-      if (this.meta.isolation) {
-        if (!this.meta.startedAt) throw new Error("An isolated run requires an approved draft.");
-        assertCleanBase(this.meta.workspace, this.meta.baseHead);
+      if (!this.meta.startedAt && !isCommittedSuccessor(this.dir, this.meta)) {
+        if (this.meta.plan) throw new Error("An unstarted plan requires an approved draft.");
+        if (this.meta.rerunOf) throw new Error("An unstarted rerun requires an approved draft.");
+        if (this.meta.isolation) throw new Error("An isolated run requires an approved draft.");
       }
+      if (this.meta.isolation) assertCleanBase(this.meta.workspace, this.meta.baseHead);
       if (this.executing && this.meta.pauseState && !this.stopped) {
         this.setPauseState();
         return;
@@ -1482,7 +1492,7 @@ export class WfRun {
           return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
         }, signal);
       };
-      return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+      return sandbox === "read-only" || this.meta.isolation ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
     });
   }
 
@@ -2320,7 +2330,7 @@ export class Engine {
   readonly runs = new Map<string, WfRun>();
   private readonly legacyRunDirs: Set<string>;
   private readonly sharedAskPool: Pool;
-  private readonly writeQueue = new WriteQueue();
+  readonly writeQueue = new WriteQueue();
   readonly maxActiveAsks: number;
   private readonly modelSlots?: ModelSlots;
 
