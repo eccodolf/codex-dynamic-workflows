@@ -41,6 +41,18 @@ test("escaped ask references keep direct calls in the minimum and leave the maxi
   assert.deepEqual(compile('const send = agent().ask; for (let i=0;i<2;i++) await send("x");').askRange, { min: 2, max: 2 });
 });
 
+test("typed destructuring distinguishes agent calls from unrelated methods", () => {
+  for (const [source, expected] of [["agent()", 1], ["{ ask: async (p: string) => p }", 0]]) {
+    const compiled = compile(`for (let i=0; i<3; i++) {
+      const { ask: send }: { ask: (prompt: string) => Promise<string> } = ${source};
+      await send("go");
+    }`);
+    assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+    assert.equal(compiled.askSites, expected);
+    assert.deepEqual(compiled.askRange, { min: 0, max: expected ? null : 0 });
+  }
+});
+
 test("ask ranges count bounded iterations, alternatives and optional exits", () => {
   const ask = 'await agent().ask("inspect");';
   for (const [source, min, max] of [

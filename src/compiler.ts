@@ -550,16 +550,23 @@ export function compileWorkflow(
     const main = checkedSource.statements[0];
     if (askSites.size && main && ts.isFunctionDeclaration(main) && main.body) work = analyzeAsks(main.body, askSites);
 
-    function askMethod(declaration: ts.Node) {
-      return ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask";
+    function askMethod(declaration?: ts.Node) {
+      return declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" &&
+        ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask";
     }
 
     function askReference(node: ts.Node) {
-      return checker.getTypeAtLocation(node).getNonNullableType().getCallSignatures().some(({ declaration }) =>
-        declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && askMethod(declaration));
+      return checker.getTypeAtLocation(node).getNonNullableType().getCallSignatures().some(({ declaration }) => askMethod(declaration));
     }
 
     function collectRuntimeMetadata(node: ts.Node): void {
+      if (ts.isVariableDeclaration(node) && node.type && node.initializer && ts.isObjectBindingPattern(node.name) &&
+          askMethod(checker.getTypeAtLocation(node.initializer).getProperty("ask")?.valueDeclaration)) {
+        for (const binding of node.name.elements) {
+          const key = binding.propertyName ?? binding.name;
+          if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === "ask" && !askReference(binding.name)) askSites.add(binding);
+        }
+      }
       if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || (ts.isIdentifier(node) && !isNamePosition(node))) {
         let value: ts.Node = node;
         while (ts.isParenthesizedExpression(value.parent)) value = value.parent;

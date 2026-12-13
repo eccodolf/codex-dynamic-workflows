@@ -229023,10 +229023,17 @@ function compileWorkflow(scriptPath, source, mode) {
   const canBuildContracts = !diagnostics.some((diagnostic) => diagnostic.category === "error");
   if (mode === "run") {
     let askMethod2 = function(declaration) {
-      return import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask";
+      return declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask";
     }, askReference2 = function(node2) {
-      return checker.getTypeAtLocation(node2).getNonNullableType().getCallSignatures().some(({ declaration }) => declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && askMethod2(declaration));
+      return checker.getTypeAtLocation(node2).getNonNullableType().getCallSignatures().some(({ declaration }) => askMethod2(declaration));
     }, collectRuntimeMetadata2 = function(node2) {
+      if (import_typescript3.default.isVariableDeclaration(node2) && node2.type && node2.initializer && import_typescript3.default.isObjectBindingPattern(node2.name) && askMethod2(checker.getTypeAtLocation(node2.initializer).getProperty("ask")?.valueDeclaration)) {
+        for (const binding2 of node2.name.elements) {
+          const key = binding2.propertyName ?? binding2.name;
+          if ((import_typescript3.default.isIdentifier(key) || import_typescript3.default.isStringLiteral(key)) && key.text === "ask" && !askReference2(binding2.name))
+            askSites.add(binding2);
+        }
+      }
       if (import_typescript3.default.isPropertyAccessExpression(node2) || import_typescript3.default.isElementAccessExpression(node2) || import_typescript3.default.isIdentifier(node2) && !isNamePosition(node2)) {
         let value = node2;
         while (import_typescript3.default.isParenthesizedExpression(value.parent))
