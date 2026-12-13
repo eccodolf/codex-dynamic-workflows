@@ -36,6 +36,10 @@ export function normalizeWrites(workspace, writes) {
 /** FIFO among conflicts only. Two legacy, undeclared writers keep their original parallelism. */
 export class WriteQueue {
     tickets = new Set();
+    busy(workspace) {
+        const key = projectKey(workspace);
+        return [...this.tickets].some(ticket => ticket.workspace === key);
+    }
     blocked(ticket) {
         for (const prior of this.tickets) {
             if (prior === ticket)

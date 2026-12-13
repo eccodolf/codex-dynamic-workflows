@@ -261,7 +261,7 @@ function analyzeAsks(root, sites) {
                 children.push(part);
         });
         if (sites.has(n))
-            children.push(single);
+            children.push(ts.isCallExpression(n) ? single : repeat(single, null));
         const work = combine(children);
         if (ts.isFunctionLike(n) || ts.isClassLike(n)) {
             if (!work.width)
@@ -522,7 +522,23 @@ export function compileWorkflow(scriptPath, source, mode) {
         const main = checkedSource.statements[0];
         if (askSites.size && main && ts.isFunctionDeclaration(main) && main.body)
             work = analyzeAsks(main.body, askSites);
+        function askMethod(declaration) {
+            return ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask";
+        }
+        function askReference(node) {
+            return checker.getTypeAtLocation(node).getNonNullableType().getCallSignatures().some(({ declaration }) => declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && askMethod(declaration));
+        }
         function collectRuntimeMetadata(node) {
+            if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || (ts.isIdentifier(node) && !isNamePosition(node))) {
+                let value = node;
+                while (ts.isParenthesizedExpression(value.parent))
+                    value = value.parent;
+                const parent = value.parent;
+                // A direct call or a type-preserving alias still resolves to the facade signature.
+                if (!(ts.isCallExpression(parent) && parent.expression === value) && askReference(node) &&
+                    !(ts.isVariableDeclaration(parent) && parent.initializer === value && askReference(parent.name)))
+                    askSites.add(node);
+            }
             if (!ts.isCallExpression(node))
                 return node.forEachChild(collectRuntimeMetadata);
             const declaration = checker.getResolvedSignature(node)?.declaration;
@@ -554,7 +570,7 @@ export function compileWorkflow(scriptPath, source, mode) {
                     writes.push({ agent: name && ts.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
                 }
             }
-            if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
+            if (askMethod(declaration)) {
                 askSites.add(node);
                 // Only direct .ask calls carry a result contract in the runtime transform.
                 if (!canBuildContracts || node.typeArguments?.length !== 1 || !ts.isPropertyAccessExpression(node.expression) ||

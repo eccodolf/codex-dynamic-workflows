@@ -102,12 +102,14 @@ After approval, pass the current `run_id` and `confirmation` to `workflow_start`
 The estimate includes `askRange` and `waveRange`, each with `min` and `max`.
 It counts simple integer `for` loops and literal arrays, allows for branches
 and early exits, and groups direct parallel asks in `Promise.all` by the
-concurrency limit. Five sequential asks take five waves. Five parallel asks
-with two slots take three. No workflow code runs during estimation.
+concurrency limit. Five sequential asks take five waves. Five independent
+parallel asks with two slots take three. Wave counts are optimistic.
+Turns on the same agent run serially, and writers can wait for the checkout.
+No workflow code runs during estimation.
 
 The numeric `asks` and `waves` use the upper bounds when known. A `null`
 maximum means the count is unknown, for example with an agent-controlled
-loop, a modified counter, a callback of unknown frequency or integer overflow.
+loop, a modified counter, a detached `ask` callback or integer overflow.
 In that case the reference estimate counts the larger of the known minimum
 and the number of static ask sites, assuming serial execution.
 It assumes one minute per wave, 15 seconds of startup, 4,800 input and 1,200
@@ -120,7 +122,7 @@ subscription, model, tools, retries, loops and caching can change actual usage.
 When comparable completed runs exist, `summary.estimate.historical` adds their
 count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
 (`p50Tokens`). With at least ten samples it also includes `p90Ms` and
-`p90Tokens`. Matching uses the project, exact script digest, model set and
+`p90Tokens`. Matching uses the project, isolation mode, exact script digest, model set and
 requested and effective concurrency limits. Runs with no model calls or
 a mid-run concurrency change, incomplete records, amendments and known
 replays are excluded. Amendments retain their static estimate because they
@@ -630,7 +632,9 @@ files and preserves the original patches. Changes to submodule references
 are unsupported. For nonempty compatible changes, an independent read-only
 Codex turn reviews the combined tree. The staged diff, working tree and
 workflow script must stay unchanged throughout review. This extra turn
-counts toward the run's token budget. Check `workflow_status.integration` for
+counts toward the run's token budget. The draft includes this optional turn
+in the upper call and wave counts and the numeric estimate. It adds no
+parallel slot and leaves the minimum unchanged. Check `workflow_status.integration` for
 the verdict and files. Both dashboards show the outcome and cannot apply edits.
 If the host does not identify the caller project, include its absolute
 `workspace` path on both calls.
@@ -642,7 +646,9 @@ If the host does not identify the caller project, include its absolute
    `workflow_apply({ run_id, confirmation })` in the same MCP session. The
    confirmation applies only to those reviewed changes. Draft and start
    approvals do not authorize this step.
-3. The engine rechecks the verdict, original and combined patch bytes, clean
+3. If this engine has a running or queued writer for the checkout, it refuses
+   application. Wait for writers to finish and review the checkout again.
+   The engine rechecks the verdict, original and combined patch bytes, clean
    checkout, base commit and `git apply --check` under lock. Ignored files
    blocking a target path also prevent application. The engine compares the
    resulting diff with the approved bytes before reporting success. Changes

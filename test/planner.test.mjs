@@ -46,8 +46,10 @@ test("nearest ranks only use complete, comparable runs with independently sorted
     { progress:{ total:1 } }, { progress:{ total:1, usage:-1 } }, { replayedAsks:1 },
     { finishedAt:undefined }, { supersedes:"other" }, { model:undefined }, { id:meta.id }, { models:[] },
   ]) add(1, change);
+  add(1, { isolation:"worktree" });
   assert.equal(sample(), undefined);
   for (let i = 9; i > 0; i--) add(i);
+  assert.deepEqual(sample({ ...meta, isolation:"worktree" }), { count:1, p50Ms:1000, p50Tokens:1000 });
   assert.deepEqual(sample(), { count:9, p50Ms:5000, p50Tokens:600 });
   add(10);
   assert.deepEqual(sample(), { count:10, p50Ms:5000, p90Ms:9000, p50Tokens:500, p90Tokens:900 });
@@ -192,6 +194,21 @@ test("element access counts toward the token budget", async t => {
   const { summary } = await ok("workflow_create", { script, max_tokens: 10_000 });
   assert.deepEqual(summary.estimate.askRange, { min: 5, max: 5 });
   assert.equal(summary.estimate.overBudget, true);
+});
+
+test("detached subagent callbacks cannot promise zero cost or a known maximum", async t => {
+  const { ok } = fixture(t);
+  for (const body of [
+    'for (let i=0;i<2;i++) await Promise.resolve("x").then(a.ask);',
+    'const fn: (p:string) => Promise<string> = a.ask; for (let i=0;i<2;i++) await fn("x");',
+  ]) {
+    const script = 'const a = agent("one"); ' + body;
+    const { summary: { estimate } } = await ok("workflow_create", { script, max_tokens: 1000 });
+    assert.deepEqual(estimate.askRange, { min: 0, max: null }, body);
+    assert.deepEqual(estimate.waveRange, { min: 0, max: null }, body);
+    assert.ok(estimate.tokens > 0);
+    assert.equal(estimate.overBudget, true);
+  }
 });
 
 test("type assertions and non-agent tasks preserve parallel ask waves", async t => {

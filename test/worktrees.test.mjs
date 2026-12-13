@@ -303,11 +303,15 @@ test("amendment restores a compatible patch in a fresh checkout and rerun approv
   const input = { run_id, script: script + 'return writer.ask("WRITE_THEN_WAIT second");' };
   const plan = await invoke("workflow_amend", input);
   assert.equal(plan.isolation, "worktree");
+  assert.equal(plan.estimate.asks, 3);
+  assert.equal(plan.estimate.waves, 3);
   assert.equal(plan.baseHead, baseHead);
   assert.deepEqual(plan.writes[0].paths, ["writes.txt"]);
   const amended = await invoke("workflow_amend", { ...input, confirmation: plan.confirmation });
   const successor = ctx.engine.getRun(amended.run_id);
   assert.equal(await waitRun(successor, undefined, 20000), "completed", JSON.stringify(successor.error));
+  assert.deepEqual(successor.meta.forecast, { minutes: 4, tokens: plan.estimate.tokens });
+  assert.equal(successor.meta.estimatedUSD, plan.estimate.costUSD);
   const calls = readStubCalls(root).filter(call => call.prompt.includes("WRITE_THEN_WAIT"));
   assert.equal(calls.length, 2);
   assert.notEqual(calls[0].cwd, calls[1].cwd);
@@ -319,7 +323,33 @@ test("amendment restores a compatible patch in a fresh checkout and rerun approv
   const rerun = await invoke("workflow_rerun", { run_id: successor.id });
   assert.equal(rerun.settings.baseHead, git(workspace, "rev-parse", "HEAD"));
   assert.equal(rerun.settings.isolation, "worktree");
+  assert.equal(rerun.summary.estimate.tokens, plan.estimate.tokens);
   assert.equal(rerun.status, "awaiting_confirmation");
+});
+
+test("isolated forecasts include one optional serial review, also after a server restart", async t => {
+  const { workspace, runsRoot, ctx, invoke } = repo(t);
+  const script = 'return Promise.all([agent("one").ask("WORKTREE_CHANGE"), agent("two").ask("WRITE_THEN_WAIT")]);';
+  const { run_id, summary: { estimate } } = await invoke("workflow_create", {
+    ...isolation, script, max_concurrency: 2, max_tokens: 13_000,
+  });
+  assert.deepEqual(estimate.askRange, { min: 2, max: 3 });
+  assert.deepEqual(estimate.waveRange, { min: 1, max: 2 });
+  assert.equal(estimate.maxConcurrent, 2);
+  assert.equal(estimate.tokens, 18_032);
+  assert.equal(estimate.overBudget, true);
+  const { forecast } = ctx.engine.getRun(run_id).meta;
+  assert.equal(forecast.minutes, 3);
+  assert.equal(forecast.tokens, 18_032);
+  const unknown = await invoke("workflow_create", { ...isolation, script: 'while (args.more) await agent().ask("a");' });
+  assert.deepEqual(unknown.summary.estimate.askRange, { min: 0, max: null });
+  assert.equal(unknown.summary.estimate.asks, 2);
+  assert.equal(unknown.summary.estimate.waves, 2);
+  ctx.engine = new Engine(workspace, { runsRoot, maxActiveAsks: 1 });
+  const preview = await invoke("workflow_draft", { run_id });
+  ctx.engine.getRun(run_id).journal.close();
+  assert.deepEqual(preview.summary.estimate.waveRange, { min: 2, max: 3 });
+  assert.equal(preview.summary.estimate.tokens, 18_032);
 });
 
 async function isolatedRun(t, name = "change", script = 'return agent("editor").ask("WORKTREE_CHANGE");') {
@@ -403,6 +433,23 @@ test("rejection blocks a preview and preserves the patch", async t => {
   assert.equal((await apply()).isError, true);
   assert.equal(git(workspace, "status", "--porcelain"), "");
   assert.ok(fs.existsSync(patchPath(run.dir, integration)));
+});
+
+test("confirmed apply refuses a checkout held by a scoped or undeclared writer", async t => {
+  const { workspace, ctx, run, apply } = await isolatedRun(t);
+  const { confirmation } = JSON.parse((await apply()).text);
+  for (const paths of [["release-reply"], undefined]) {
+    await ctx.engine.writeQueue.run({ owner: {}, workspace, paths }, () => {}, async (_, start) => {
+      start();
+      const result = await apply(confirmation);
+      assert.equal(result.isError, true, result.text);
+      assert.match(result.text, /busy|writer/i);
+      assert.equal(git(workspace, "status", "--porcelain"), "");
+      assert.equal(run.snapshot().integration.status, "approved");
+    });
+  }
+  assert.equal((await apply(confirmation)).isError, undefined);
+  assert.equal(fs.existsSync(path.join(workspace, "release-reply")), false);
 });
 
 test("an interrupted apply remains unknown even after restart and manual restoration", async t => {

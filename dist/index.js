@@ -228806,7 +228806,7 @@ function analyzeAsks(root, sites) {
         children.push(part);
     });
     if (sites.has(n))
-      children.push(single);
+      children.push(import_typescript3.default.isCallExpression(n) ? single : repeat(single, null));
     const work = combine(children);
     if (import_typescript3.default.isFunctionLike(n) || import_typescript3.default.isClassLike(n)) {
       if (!work.width)
@@ -229022,7 +229022,19 @@ function compileWorkflow(scriptPath, source, mode) {
   const resultSchemas = /* @__PURE__ */ Object.create(null);
   const canBuildContracts = !diagnostics.some((diagnostic) => diagnostic.category === "error");
   if (mode === "run") {
-    let collectRuntimeMetadata2 = function(node2) {
+    let askMethod2 = function(declaration) {
+      return import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask";
+    }, askReference2 = function(node2) {
+      return checker.getTypeAtLocation(node2).getNonNullableType().getCallSignatures().some(({ declaration }) => declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && askMethod2(declaration));
+    }, collectRuntimeMetadata2 = function(node2) {
+      if (import_typescript3.default.isPropertyAccessExpression(node2) || import_typescript3.default.isElementAccessExpression(node2) || import_typescript3.default.isIdentifier(node2) && !isNamePosition(node2)) {
+        let value = node2;
+        while (import_typescript3.default.isParenthesizedExpression(value.parent))
+          value = value.parent;
+        const parent = value.parent;
+        if (!(import_typescript3.default.isCallExpression(parent) && parent.expression === value) && askReference2(node2) && !(import_typescript3.default.isVariableDeclaration(parent) && parent.initializer === value && askReference2(parent.name)))
+          askSites.add(node2);
+      }
       if (!import_typescript3.default.isCallExpression(node2))
         return node2.forEachChild(collectRuntimeMetadata2);
       const declaration = checker.getResolvedSignature(node2)?.declaration;
@@ -229052,7 +229064,7 @@ function compileWorkflow(scriptPath, source, mode) {
           writes.push({ agent: name && import_typescript3.default.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
         }
       }
-      if (import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask") {
+      if (askMethod2(declaration)) {
         askSites.add(node2);
         if (!canBuildContracts || node2.typeArguments?.length !== 1 || !import_typescript3.default.isPropertyAccessExpression(node2.expression) || node2.expression.name.text !== "ask")
           return node2.forEachChild(collectRuntimeMetadata2);
@@ -229080,7 +229092,7 @@ function compileWorkflow(scriptPath, source, mode) {
       }
       node2.forEachChild(collectRuntimeMetadata2);
     };
-    var collectRuntimeMetadata = collectRuntimeMetadata2;
+    var askMethod = askMethod2, askReference = askReference2, collectRuntimeMetadata = collectRuntimeMetadata2;
     const checkedSource = program.getSourceFile("/__wf_script__.ts");
     const checker = program.getTypeChecker();
     checkedSource.forEachChild(collectRuntimeMetadata2);
@@ -229754,17 +229766,22 @@ function planWorkflow(task, strategy, items, writable = false, maxVerificationRo
   lines.push('if (!verdict.approved || !verdict.feedback.trim()) throw new Error("Verification failed: " + verdict.feedback);', "return { result, verification: verdict };");
   return { plan, script: lines.join("\n") };
 }
-function estimate(compiled, length, concurrency, cap) {
-  const { askRange } = compiled;
-  const waveRange = compiled.waveRange(concurrency);
-  const asks = askRange.max ?? Math.max(askRange.min, compiled.askSites);
+function estimate(compiled, length, concurrency, cap, isolation) {
+  const review = isolation && compiled.askRange.max !== 0 ? 1 : 0;
+  const withReview = ({ min, max }) => ({
+    min,
+    max: max !== null && Number.isSafeInteger(max + review) ? max + review : null
+  });
+  const askRange = withReview(compiled.askRange);
+  const waveRange = withReview(compiled.waveRange(concurrency));
+  const asks = askRange.max ?? Math.max(askRange.min, compiled.askSites) + review;
   const waves = waveRange.max ?? Math.max(waveRange.min, asks);
   const inputTokens = asks * 4800 + (asks ? Math.ceil(length / 3) : 0);
   const outputTokens = asks * 1200;
   const tokens = inputTokens + outputTokens;
   const costUSD = (inputTokens * 2.5 + outputTokens * 15) / 1e6;
   return {
-    basis: askRange.max === null ? "Unknown upper bound. Numeric estimates use the larger of the minimum and the static ask count, in serial." : "Numeric estimates use the upper bounds for calls and concurrency-limited waves.",
+    basis: (askRange.max === null ? "Unknown upper bound. Numeric estimates use the larger of the minimum and the static ask count, in serial." : "Numeric estimates use the upper call count and optimistic concurrency-limited waves.") + (review ? " Includes one optional serial review of the combined patch." : ""),
     askRange,
     waveRange,
     asks,
@@ -235053,6 +235070,10 @@ var init_write_queue = __esm({
     fold = (s) => process.platform === "win32" ? s.toLowerCase() : s;
     WriteQueue = class {
       tickets = /* @__PURE__ */ new Set();
+      busy(workspace2) {
+        const key = projectKey(workspace2);
+        return [...this.tickets].some((ticket) => ticket.workspace === key);
+      }
       blocked(ticket) {
         for (const prior of this.tickets) {
           if (prior === ticket)
@@ -235126,7 +235147,7 @@ function historicalEstimate(engine, meta2) {
     return;
   }
   for (const { meta: run } of runs) {
-    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.progress?.total === 0 || run.effectiveConcurrency === null || run.scriptDigest !== meta2.scriptDigest || run.maxConcurrency !== meta2.maxConcurrency || (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta2.effectiveConcurrency ?? meta2.maxConcurrency) || modelKey(run) !== models || typeof run.workspace !== "string" || !path10.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
+    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.progress?.total === 0 || run.effectiveConcurrency === null || run.scriptDigest !== meta2.scriptDigest || run.isolation !== meta2.isolation || run.maxConcurrency !== meta2.maxConcurrency || (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta2.effectiveConcurrency ?? meta2.maxConcurrency) || modelKey(run) !== models || typeof run.workspace !== "string" || !path10.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
       continue;
     const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
     const usage = run.progress?.usage;
@@ -236085,7 +236106,7 @@ var init_engine = __esm({
 ${formatDiagnostics(compiled.diagnostics)}` });
             return;
           }
-          this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+          this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency, this.meta.maxTokens, this.meta.isolation).costUSD;
           if (this.meta.worldCommands === "deny" && compiled.commands.length) {
             this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
             return;
@@ -241964,9 +241985,9 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
     const forecastModel = model ?? readConfigDefaultModel();
     const maxConcurrency = typeof concurrency === "number" ? concurrency : meta2.maxConcurrency;
     const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
-    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
+    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency, meta2.maxTokens, meta2.isolation);
     let models = compiled.models;
-    if (compiled.usesDefaultModel)
+    if (compiled.usesDefaultModel || meta2.isolation)
       models = forecastModel ? [...models, forecastModel] : [];
     const historical = historicalEstimate(ctx.engine, {
       ...meta2,
@@ -242015,7 +242036,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     summary: {
       plan: run.meta.plan,
       estimate: {
-        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens, settings.isolation),
         historical: run.meta.forecastModel === (settings.model ?? void 0) && run.meta.effectiveConcurrency === effectiveConcurrency ? run.meta.forecast?.historical : void 0
       },
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
@@ -242041,6 +242062,9 @@ async function workflowApply(ctx, args) {
       throw new Error("Select a completed worktree run.");
     if (path19.relative(workspace2, run.meta.workspace))
       throw new Error("Checkout path changed since the run.");
+    if (args.confirmation !== void 0 && ctx.engine.writeQueue.busy(workspace2)) {
+      throw new Error("Checkout busy. Wait for workflow writers to finish before applying the patch.");
+    }
     const release = args.confirmation === void 0 ? void 0 : acquireWorkflowOwner(git2(workspace2, ["rev-parse", "--absolute-git-dir"]).toString().trimEnd(), "Git checkout");
     try {
       const { data, preview } = approvedPatch(run);
@@ -242314,7 +242338,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
     verification: run.meta.isolation && verification,
     baseHead: run.meta.baseHead,
     writes,
-    estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : void 0),
+    estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : void 0, run.meta.isolation),
     changes: {
       diff: revisionDiff(before, after),
       commands: {

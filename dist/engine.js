@@ -504,7 +504,7 @@ export class WfRun {
                 this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
                 return;
             }
-            this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+            this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency, this.meta.maxTokens, this.meta.isolation).costUSD;
             if (this.meta.worldCommands === "deny" && compiled.commands.length) {
                 this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
                 return;

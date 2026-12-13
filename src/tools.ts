@@ -773,9 +773,9 @@ function prepareDraft(ctx: ToolContext, run: WfRun, script: string, args?: Recor
     const forecastModel = model ?? readConfigDefaultModel();
     const maxConcurrency = typeof concurrency === "number" ? concurrency : meta.maxConcurrency;
     const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
-    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
+    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency, meta.maxTokens, meta.isolation);
     let models = compiled.models;
-    if (compiled.usesDefaultModel) models = forecastModel ? [...models, forecastModel] : [];
+    if (compiled.usesDefaultModel || meta.isolation) models = forecastModel ? [...models, forecastModel] : [];
     const historical = historicalEstimate(ctx.engine, {
       ...meta, maxConcurrency, effectiveConcurrency, model: forecastModel, models: models.length ? models : undefined,
     });
@@ -814,7 +814,7 @@ function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = comp
     summary: {
       plan: run.meta.plan,
       estimate: {
-        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens, settings.isolation),
         historical: run.meta.forecastModel === (settings.model ?? undefined) && run.meta.effectiveConcurrency === effectiveConcurrency
           ? run.meta.forecast?.historical : undefined,
       },
@@ -840,6 +840,10 @@ async function workflowApply(ctx: ToolContext, args: Record<string, unknown>) {
   return run.withOwnership(() => {
     if (run.meta.status !== "completed" || run.meta.isolation !== "worktree") throw new Error("Select a completed worktree run.");
     if (path.relative(workspace, run.meta.workspace)) throw new Error("Checkout path changed since the run.");
+    // Admission through applyCheckedPatch is synchronous, so no writer can enter between them.
+    if (args.confirmation !== undefined && ctx.engine.writeQueue.busy(workspace)) {
+      throw new Error("Checkout busy. Wait for workflow writers to finish before applying the patch.");
+    }
     const release = args.confirmation === undefined ? undefined
       : acquireWorkflowOwner(git(workspace, ["rev-parse", "--absolute-git-dir"]).toString().trimEnd(), "Git checkout");
     try {
@@ -1101,7 +1105,7 @@ function revisionPlan(
     verification: run.meta.isolation && verification,
     baseHead: run.meta.baseHead,
     writes,
-    estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
+    estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined, run.meta.isolation),
     changes: {
       diff: revisionDiff(before, after),
       commands: {

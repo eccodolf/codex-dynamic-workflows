@@ -24,7 +24,7 @@ export function historicalEstimate(engine, meta) {
     for (const { meta: run } of runs) {
         if (run.status !== "completed" || run.id === meta.id || run.supersedes || run.replayedAsks ||
             run.progress?.total === 0 || run.effectiveConcurrency === null ||
-            run.scriptDigest !== meta.scriptDigest || run.maxConcurrency !== meta.maxConcurrency ||
+            run.scriptDigest !== meta.scriptDigest || run.isolation !== meta.isolation || run.maxConcurrency !== meta.maxConcurrency ||
             (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta.effectiveConcurrency ?? meta.maxConcurrency) ||
             modelKey(run) !== models || typeof run.workspace !== "string" || !path.isAbsolute(run.workspace) ||
             projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")

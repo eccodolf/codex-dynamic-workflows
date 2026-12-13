@@ -286,7 +286,7 @@ function analyzeAsks(root: ts.Node, sites: Set<ts.Node>): Work {
       const part = visit(child);
       if (part !== empty) children.push(part);
     });
-    if (sites.has(n)) children.push(single);
+    if (sites.has(n)) children.push(ts.isCallExpression(n) ? single : repeat(single, null));
     const work = combine(children);
     if (ts.isFunctionLike(n) || ts.isClassLike(n)) {
       if (!work.width) return empty;
@@ -550,7 +550,24 @@ export function compileWorkflow(
     const main = checkedSource.statements[0];
     if (askSites.size && main && ts.isFunctionDeclaration(main) && main.body) work = analyzeAsks(main.body, askSites);
 
+    function askMethod(declaration: ts.Node) {
+      return ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask";
+    }
+
+    function askReference(node: ts.Node) {
+      return checker.getTypeAtLocation(node).getNonNullableType().getCallSignatures().some(({ declaration }) =>
+        declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts" && askMethod(declaration));
+    }
+
     function collectRuntimeMetadata(node: ts.Node): void {
+      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || (ts.isIdentifier(node) && !isNamePosition(node))) {
+        let value: ts.Node = node;
+        while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+        const parent = value.parent;
+        // A direct call or a type-preserving alias still resolves to the facade signature.
+        if (!(ts.isCallExpression(parent) && parent.expression === value) && askReference(node) &&
+            !(ts.isVariableDeclaration(parent) && parent.initializer === value && askReference(parent.name))) askSites.add(node);
+      }
       if (!ts.isCallExpression(node)) return node.forEachChild(collectRuntimeMetadata);
       const declaration = checker.getResolvedSignature(node)?.declaration;
       if (declaration?.getSourceFile().fileName !== "/__wf_facade__.d.ts") return node.forEachChild(collectRuntimeMetadata);
@@ -581,7 +598,7 @@ export function compileWorkflow(
           writes.push({ agent: name && ts.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
         }
       }
-      if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
+      if (askMethod(declaration)) {
         askSites.add(node);
         // Only direct .ask calls carry a result contract in the runtime transform.
         if (!canBuildContracts || node.typeArguments?.length !== 1 || !ts.isPropertyAccessExpression(node.expression) ||

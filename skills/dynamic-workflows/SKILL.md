@@ -44,6 +44,7 @@ Keep the default read-only mode for analysis. Use workspace-write only for
 requested edits. Show the stages, script, permissions, token estimate, time
 and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
 Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
+Describe wave counts as optimistic. Calls on one agent run serially.
 If `max` is null, say the upper bound is unknown. Use `basis` to explain the
 numeric estimate. Even when `overBudget` is false, actual usage may exceed
 the cap. Review the refreshed estimate after draft changes or amendments.
@@ -119,6 +120,7 @@ Rules the compiler enforces:
   disabled. Script readers see the original project. Explain before starting
   that a nonempty combined patch gets an extra independent read-only review
   charged to the workflow budget in a separate integration worktree.
+  The upper and numeric estimates include this optional final turn.
   Inspect `workflow_status.patches` for local paths, digests and violations.
   Keep patches private and preserve any failed writer's checkout for review.
 - Check `workflow_status.integration` before proposing application. Report
@@ -128,7 +130,8 @@ Rules the compiler enforces:
   digest and feedback. Only after separate owner approval repeat the call
   with that preview's `confirmation` in the same session. When the caller
   root is unknown, pass the same absolute `workspace` on both calls. Consent to
-  start workflows never covers application. Leave changes unstaged. If the
+  start workflows never covers application. If a writer holds the checkout,
+  wait for it to finish and review the checkout again. Leave changes unstaged. If the
   outcome is `unknown`, compare local edits and new files with the retained
   patch and report what you found. Never retry automatically.
 - **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.

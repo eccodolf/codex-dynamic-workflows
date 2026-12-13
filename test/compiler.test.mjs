@@ -27,6 +27,20 @@ test("the minimum excludes asks skipped by short-circuit assignments or optional
   }
 });
 
+test("escaped ask references keep direct calls in the minimum and leave the maximum unknown", () => {
+  for (const callback of ['a["ask"]', 'send']) {
+    const compiled = compile(`
+      const a = agent(), {ask: send} = a;
+      await a.ask("first");
+      if (args.more) await Promise.resolve("x").then(${callback});
+    `);
+    assert.equal(compiled.ok, true, formatDiagnostics(compiled.diagnostics));
+    assert.deepEqual(compiled.askRange, { min: 1, max: null });
+    assert.equal(compiled.askSites, 2);
+  }
+  assert.deepEqual(compile('const send = agent().ask; for (let i=0;i<2;i++) await send("x");').askRange, { min: 2, max: 2 });
+});
+
 test("ask ranges count bounded iterations, alternatives and optional exits", () => {
   const ask = 'await agent().ask("inspect");';
   for (const [source, min, max] of [
