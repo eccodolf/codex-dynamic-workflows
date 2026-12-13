@@ -77,7 +77,7 @@ test("MCP rerun prepares the original saved revision and starts a fresh run only
   const draft = await call(client, "workflow_rerun", { run_id: source.run_id });
   assert.notEqual(draft.run_id, source.run_id);
   assert.equal(draft.rerunOf, source.run_id);
-  assert.deepEqual(draft.summary.estimate.historical, { count:1, p50Ms:before.durationMs, p50Tokens:0 });
+  assert.equal(draft.summary.estimate.historical, undefined, "the original run made no model calls");
   assert.equal(draft.status, "awaiting_confirmation");
   assert.equal(draft.script, script);
   assert.deepEqual(draft.args, { label: "original" });
@@ -103,7 +103,7 @@ test("MCP rerun prepares the original saved revision and starts a fresh run only
   const result = await finished(client, draft.run_id);
   assert.equal(result.result, "original");
   assert.equal(result.rerunOf, source.run_id);
-  assert.deepEqual(result.forecast.historical, draft.summary.estimate.historical);
+  assert.deepEqual(result.forecast, { minutes:0, tokens:0 });
   assert.equal(result.reports.length, 1);
   assert.equal(result.supersedes, undefined);
   assert.equal(fs.readFileSync(sourceMeta, "utf8"), metadata);

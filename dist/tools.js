@@ -426,6 +426,12 @@ export async function callTool(ctx, name, args) {
                     }
                     if (session || args.confirmation !== undefined)
                         pinDraftModel(run, settings.model);
+                    const effectiveConcurrency = Math.min(settings.maxConcurrency, engine.maxActiveAsks);
+                    if (run.meta.forecast && run.meta.effectiveConcurrency !== effectiveConcurrency) {
+                        const { minutes, tokens } = draftView(ctx, run, script).summary.estimate;
+                        run.meta.forecast = { minutes, tokens };
+                        run.meta.effectiveConcurrency = effectiveConcurrency;
+                    }
                     if (run.meta.forecast && run.meta.forecastModel !== (settings.model ?? undefined))
                         delete run.meta.forecast.historical;
                     void run.startExecution();
@@ -714,15 +720,16 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
         const model = requestedModel === null ? undefined : typeof requestedModel === "string" ? requestedModel : meta.model;
         const forecastModel = model ?? readConfigDefaultModel();
         const maxConcurrency = typeof concurrency === "number" ? concurrency : meta.maxConcurrency;
-        const { minutes, tokens, costUSD } = estimate(compiled, script.length, Math.min(maxConcurrency, ctx.engine.maxActiveAsks));
+        const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
+        const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
         let models = compiled.models;
         if (compiled.usesDefaultModel)
             models = forecastModel ? [...models, forecastModel] : [];
         const historical = historicalEstimate(ctx.engine, {
-            ...meta, maxConcurrency, model: forecastModel, models: models.length ? models : undefined,
+            ...meta, maxConcurrency, effectiveConcurrency, model: forecastModel, models: models.length ? models : undefined,
         });
         const old = { ...meta };
-        Object.assign(meta, { model, forecastModel, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
+        Object.assign(meta, { model, forecastModel, effectiveConcurrency, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
         try {
             if (typeof concurrency === "number")
                 run.setMaxConcurrency(concurrency);
@@ -740,6 +747,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     if (!compiled.ok)
         throw new Error(formatDiagnostics(compiled.diagnostics));
     const settings = draftSettings(run);
+    const effectiveConcurrency = Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks);
     const registry = listCodexModels();
     const known = new Set(registry.models.map((item) => item.slug));
     if (registry.defaultModel)
@@ -758,8 +766,9 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         summary: {
             plan: run.meta.plan,
             estimate: {
-                ...estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
-                historical: run.meta.forecastModel === (settings.model ?? undefined) ? run.meta.forecast?.historical : undefined,
+                ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+                historical: run.meta.forecastModel === (settings.model ?? undefined) && run.meta.effectiveConcurrency === effectiveConcurrency
+                    ? run.meta.forecast?.historical : undefined,
             },
             permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
             phases: compiled.phases,

@@ -235396,7 +235396,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           this.meta.progress = this.progress(void 0, tokens);
           if (this.replayedAsks)
             this.meta.replayedAsks = this.replayedAsks;
-          if (status2 === "completed" && attempts.size) {
+          if (status2 === "completed") {
             const models = /* @__PURE__ */ new Set();
             for (const attempt of attempts.values()) {
               if (!attempt.model || attempt.tokens === void 0) {
@@ -235521,12 +235521,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           if (this.meta.status === "completed" || this.meta.status === "errored") {
             throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
           }
-          const previous = this.meta.maxConcurrency;
+          const { maxConcurrency, effectiveConcurrency } = this.meta;
+          if (this.meta.startedAt && maxConcurrency !== limit)
+            this.meta.effectiveConcurrency = null;
           this.meta.maxConcurrency = limit;
           try {
             this.saveMeta();
           } catch (error2) {
-            this.meta.maxConcurrency = previous;
+            Object.assign(this.meta, { maxConcurrency, effectiveConcurrency });
             throw error2;
           }
           this.askPool.resize(limit);
@@ -237383,7 +237385,7 @@ function historicalEstimate(engine, meta2) {
     return;
   }
   for (const { meta: run } of runs) {
-    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.scriptDigest !== meta2.scriptDigest || run.maxConcurrency !== meta2.maxConcurrency || modelKey(run) !== models || typeof run.workspace !== "string" || !path13.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
+    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.progress?.total === 0 || run.effectiveConcurrency === null || run.scriptDigest !== meta2.scriptDigest || run.maxConcurrency !== meta2.maxConcurrency || (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta2.effectiveConcurrency ?? meta2.maxConcurrency) || modelKey(run) !== models || typeof run.workspace !== "string" || !path13.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
       continue;
     const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
     const usage = run.progress?.usage;
@@ -240584,6 +240586,12 @@ async function callTool(ctx, name, args) {
           }
           if (session || args.confirmation !== void 0)
             pinDraftModel(run, settings.model);
+          const effectiveConcurrency = Math.min(settings.maxConcurrency, engine.maxActiveAsks);
+          if (run.meta.forecast && run.meta.effectiveConcurrency !== effectiveConcurrency) {
+            const { minutes, tokens } = draftView(ctx, run, script).summary.estimate;
+            run.meta.forecast = { minutes, tokens };
+            run.meta.effectiveConcurrency = effectiveConcurrency;
+          }
           if (run.meta.forecast && run.meta.forecastModel !== (settings.model ?? void 0))
             delete run.meta.forecast.historical;
           void run.startExecution();
@@ -240879,18 +240887,20 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
     const model = requestedModel === null ? void 0 : typeof requestedModel === "string" ? requestedModel : meta2.model;
     const forecastModel = model ?? readConfigDefaultModel();
     const maxConcurrency = typeof concurrency === "number" ? concurrency : meta2.maxConcurrency;
-    const { minutes, tokens, costUSD } = estimate(compiled, script.length, Math.min(maxConcurrency, ctx.engine.maxActiveAsks));
+    const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
+    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
     let models = compiled.models;
     if (compiled.usesDefaultModel)
       models = forecastModel ? [...models, forecastModel] : [];
     const historical = historicalEstimate(ctx.engine, {
       ...meta2,
       maxConcurrency,
+      effectiveConcurrency,
       model: forecastModel,
       models: models.length ? models : void 0
     });
     const old = { ...meta2 };
-    Object.assign(meta2, { model, forecastModel, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
+    Object.assign(meta2, { model, forecastModel, effectiveConcurrency, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
     try {
       if (typeof concurrency === "number")
         run.setMaxConcurrency(concurrency);
@@ -240907,6 +240917,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
   if (!compiled.ok)
     throw new Error(formatDiagnostics(compiled.diagnostics));
   const settings = draftSettings(run);
+  const effectiveConcurrency = Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks);
   const registry2 = listCodexModels();
   const known = new Set(registry2.models.map((item) => item.slug));
   if (registry2.defaultModel)
@@ -240925,8 +240936,8 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     summary: {
       plan: run.meta.plan,
       estimate: {
-        ...estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
-        historical: run.meta.forecastModel === (settings.model ?? void 0) ? run.meta.forecast?.historical : void 0
+        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+        historical: run.meta.forecastModel === (settings.model ?? void 0) && run.meta.effectiveConcurrency === effectiveConcurrency ? run.meta.forecast?.historical : void 0
       },
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
       phases: compiled.phases,

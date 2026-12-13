@@ -582,7 +582,7 @@ export class WfRun {
             this.meta.progress = this.progress(undefined, tokens);
             if (this.replayedAsks)
                 this.meta.replayedAsks = this.replayedAsks;
-            if (status === "completed" && attempts.size) {
+            if (status === "completed") {
                 // An empty list marks incomplete usage or unknown routing, never a fallback to the default.
                 const models = new Set();
                 for (const attempt of attempts.values()) {
@@ -724,13 +724,15 @@ export class WfRun {
             if (this.meta.status === "completed" || this.meta.status === "errored") {
                 throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
             }
-            const previous = this.meta.maxConcurrency;
+            const { maxConcurrency, effectiveConcurrency } = this.meta;
+            if (this.meta.startedAt && maxConcurrency !== limit)
+                this.meta.effectiveConcurrency = null;
             this.meta.maxConcurrency = limit;
             try {
                 this.saveMeta();
             }
             catch (error) {
-                this.meta.maxConcurrency = previous;
+                Object.assign(this.meta, { maxConcurrency, effectiveConcurrency });
                 throw error;
             }
             this.askPool.resize(limit);

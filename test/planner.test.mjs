@@ -7,7 +7,7 @@ import { historicalEstimate } from "../dist/history.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
 import { planWorkflow, strategies } from "../dist/planner.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitRun } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor, waitRun } from "./helpers.mjs";
 
 function fixture(t) {
   const ws = makeWorkspace("wf-planner");
@@ -74,6 +74,7 @@ test("mixed-model history is frozen at preview, refreshed on configuration and p
   const second = await create();
   const expected = { count:1, p50Ms:previous.durationMs, p50Tokens:2468 };
   assert.deepEqual(second.summary.estimate.historical, expected);
+  assert.deepEqual((await ok("workflow_rerun", { run_id:first.run_id })).summary.estimate.historical, expected);
   const configure = max_concurrency => ok("workflow_configure_draft", { run_id:second.run_id, max_concurrency });
   assert.equal((await configure(1)).summary.estimate.historical, undefined);
   const revised = await configure(2);
@@ -88,6 +89,50 @@ test("mixed-model history is frozen at preview, refreshed on configuration and p
   const partial = await start(await create());
   assert.equal(partial.forecast.historical.count, 3);
   assert.equal((await create()).summary.estimate.historical.count, 3, "missing usage excludes the whole run");
+});
+
+test("after a server restart, the approved preview uses the new shared concurrency cap", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const options = { script:'await Promise.all([agent("a").ask("a"), agent("b").ask("b")]);', model:"base", max_concurrency:2 };
+  ctx.engine = new Engine(ws, { maxActiveAsks:2 });
+  const first = await ok("workflow_create", { ...options, auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  const draft = await ok("workflow_create", options);
+  assert.equal(draft.summary.estimate.minutes, 2);
+  assert.equal(draft.summary.estimate.historical.count, 1);
+  const { run_id } = draft;
+  ctx.engine = new Engine(ws, { maxActiveAsks:1 });
+  const preview = await ok("workflow_draft", { run_id });
+  assert.equal(preview.summary.estimate.minutes, 3);
+  const { snapshot } = await ok("workflow_start", { run_id, confirmation:preview.confirmation });
+  assert.equal(await waitRun(ctx.engine.getRun(run_id)), "completed");
+  assert.deepEqual(snapshot.forecast, { minutes:3, tokens:preview.summary.estimate.tokens });
+  assert.equal(preview.summary.estimate.historical, undefined);
+  const loaded = new Engine(ws).getRun(run_id);
+  assert.equal(loaded.meta.forecast.minutes, 3);
+  assert.equal((await ok("workflow_create", options)).summary.estimate.historical.count, 1);
+});
+
+test("a skipped branch without model calls cannot forecast a real ask", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const options = { script:'if (args.skip) return; await agent().ask("a");', model:"base" };
+  const first = await ok("workflow_create", { ...options, args:{ skip:true }, auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  assert.deepEqual(new Engine(ws).getRun(first.run_id).meta.models, []);
+  const draft = await ok("workflow_create", { ...options, args:{ skip:false } });
+  assert.equal(draft.summary.estimate.historical, undefined);
+});
+
+test("a run retuned in flight is excluded from subsequent forecasts", async t => {
+  const { ctx, ok } = fixture(t);
+  const options = { script:'await Promise.all([agent("a").ask("ESCALATE"), agent("b").ask("ESCALATE")]);', model:"base" };
+  const { run_id } = await ok("workflow_create", { ...options, max_concurrency:2, auto_confirm:true });
+  const run = ctx.engine.getRun(run_id);
+  await waitFor(() => run.questionsPending.size === 2);
+  await ok("workflow_retune", { run_id, max_concurrency:1 });
+  for (const id of run.questionsPending.keys()) run.answerQuestion(id, "96");
+  assert.equal(await waitRun(run), "completed");
+  assert.equal((await ok("workflow_create", { ...options, max_concurrency:1 })).summary.estimate.historical, undefined);
 });
 
 test("a changed default model invalidates the historical comparison", async t => {

@@ -116,11 +116,15 @@ When comparable completed runs exist, `summary.estimate.historical` adds their
 count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
 (`p50Tokens`). With at least ten samples it also includes `p90Ms` and
 `p90Tokens`. Matching uses the project, exact script digest, model set and
-concurrency limit. Incomplete records, amendments and known replays are
-excluded. Amendments retain their static estimate because they may reuse
-earlier work.
+requested and effective concurrency limits. Runs with no model calls or
+a mid-run concurrency change, incomplete records, amendments and known
+replays are excluded. Amendments retain their static estimate because they
+may reuse earlier work.
+
 Without a match, use the static estimate above. The draft saves its forecast
-when prepared or reconfigured. Both monitors compare it with recorded time
+when prepared or reconfigured. If a server restart changes the effective
+concurrency limit, the updated draft and both monitors use the new static
+estimate. Both monitors compare the approved forecast with recorded time
 and usage, so a completed run can inform future drafts without revising its
 own forecast. USD remains a reference amount based on the static estimate.
 
