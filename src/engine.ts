@@ -21,6 +21,7 @@ import { codexAsk, parseEscalation, isAskTimeout } from "./subagent.js";
 import { ModelTurnError, type ModelFailure } from "./model-failure.js";
 import { readCodexQuota, type CodexQuota } from "./quota-reset.js";
 import { ModelSlots } from "./model-slots.js";
+import { normalizeWrites, WriteQueue } from "./write-queue.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate, writeFileAtomic } from "./util.js";
 
 export type RunStatus =
@@ -248,6 +249,13 @@ const RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
 const AMEND_SUCCESSOR = "amend-successor";
 const DISPATCH_PAUSED = Symbol("dispatch paused");
 
+interface AgentOptions {
+  system?: string;
+  model?: unknown;
+  readOnly?: boolean;
+  writes?: string[];
+}
+
 function committedAmendment(dir: string): { id: string; createdAt: string } | undefined {
   const file = path.join(dir, AMEND_SUCCESSOR);
   if (!fs.existsSync(file)) return;
@@ -389,6 +397,8 @@ export class WfRun {
   private graphCache: PhaseGraph | undefined;
   private askPool: Pool;
   private readonly sharedAskPool: Pool;
+  private readonly writeQueue: WriteQueue;
+  private readerSlots = new AbortController();
   private readonly modelSlots?: ModelSlots;
   private agentNames = new Set<string>();
   private anonCounter = 0;
@@ -435,6 +445,7 @@ export class WfRun {
     meta: RunMeta;
     importedCache?: Map<string, CacheEntry>;
     sharedAskPool?: Pool;
+    writeQueue?: WriteQueue;
     modelSlots?: ModelSlots;
     autoResumeQuota?: boolean;
     readOnly?: boolean;
@@ -449,6 +460,7 @@ export class WfRun {
     this.onStart = opts.onStart;
     this.askPool = new Pool(opts.meta.maxConcurrency);
     this.sharedAskPool = opts.sharedAskPool ?? new Pool(opts.meta.maxConcurrency);
+    this.writeQueue = opts.writeQueue ?? new WriteQueue();
     this.modelSlots = opts.modelSlots;
     this.autoResumeQuota = opts.autoResumeQuota ?? false;
     this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === undefined);
@@ -664,6 +676,7 @@ export class WfRun {
     this.settled = true;
     // An orphaned Codex process must never settle a stopped execution's ask.
     this.execGeneration++;
+    this.cancelPendingDispatch();
     try {
       this.activity.finishPending("stopped", `run ${status}`);
       this.killChildren();
@@ -726,7 +739,14 @@ export class WfRun {
     try { this.saveMeta(); }
     catch (error) { this.meta.pauseState = previous; throw error; }
     if (!state) this.releaseDispatchGate();
+    else this.cancelPendingDispatch();
     this.notify();
+  }
+
+  private cancelPendingDispatch(): void {
+    this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    this.readerSlots.abort(DISPATCH_PAUSED);
+    this.readerSlots = new AbortController();
   }
 
   private releaseDispatchGate(): void {
@@ -747,6 +767,12 @@ export class WfRun {
   private checkDispatch(generation: number): void {
     if (generation !== this.execGeneration || this.stopped) throw new Error("Run stopped before dispatch.");
     if (this.meta.pauseState) throw DISPATCH_PAUSED;
+  }
+
+  private scheduleWrite<T>(writes: string[] | undefined, phase: string | undefined, visitId: string | undefined,
+    task: (signal: AbortSignal, start: () => void) => Promise<T>): Promise<T> {
+    const paths = writes ?? (this.compile?.writes.length ? ["."] : undefined);
+    return this.writeQueue.run({ owner: this, workspace: this.meta.workspace, paths, phase, visitId }, () => this.notify(), task);
   }
 
   private async dispatch<T>(generation: number, task: () => Promise<T>): Promise<T> {
@@ -1037,7 +1063,7 @@ export class WfRun {
         this.live(line);
       },
       report: (item: unknown, tag?: string, site?: string, _phase?: string, visitId?: string) => this.recordReport(item, tag, site, visitId),
-      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown; readOnly?: boolean } | undefined),
+      agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as AgentOptions | undefined),
       hole: (name: string, prompt: string, bindings?: object) => this.makeHole(name, prompt, bindings),
       channel: (name: string) => this.makeChannel(name),
       artifactFile: (id: string, p: string, o?: { title?: string; description?: string; primary?: boolean }) =>
@@ -1096,7 +1122,7 @@ export class WfRun {
 
   private makeAgent(
     name: string | undefined,
-    opts: { system?: string; model?: unknown; readOnly?: boolean } | undefined,
+    opts: AgentOptions | undefined,
   ): { ask: (prompt: string, typeName?: string, phaseName?: string, visitId?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
@@ -1109,8 +1135,12 @@ export class WfRun {
       agentName = `@${++this.anonCounter}`;
     }
     let seq = 0;
+    const declared = Array.isArray(opts?.writes) ? [...opts.writes] : opts?.writes;
+    const writes = declared === undefined ? undefined : normalizeWrites(this.meta.workspace, declared);
     let prefix = opts?.readOnly ? "read-only" : "";
-    let reuseLegacyPrefix = !opts?.readOnly;
+    if (writes) prefix = JSON.stringify([prefix, process.platform === "win32" ? writes.map(s => s.toLowerCase()).sort() : writes]);
+    const legacyCompatible = !prefix;
+    let reuseLegacyPrefix = legacyCompatible;
     let reuseImportedPrefix = true;
     const turns = new Pool(1);
     let sessionId: string | undefined;
@@ -1146,10 +1176,10 @@ export class WfRun {
         const legacyKey = legacyKeyForModel(askModel());
         const importedModel = modelId ?? this.meta.resumeCompletedModel ?? askModel();
         const recorded = this.journal.get(key);
-        const legacy = opts?.readOnly ? undefined : this.journal.get(legacyKey);
+        const legacy = legacyCompatible ? this.journal.get(legacyKey) : undefined;
         const imported = this.meta.recomputeDefaultModel && modelId === undefined ? undefined
           : this.lookup(key) ?? this.lookup(keyForModel(importedModel)) ??
-            (!opts?.readOnly && askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : undefined);
+            (legacyCompatible && askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : undefined);
         const mightReplay = recorded?.k === "ask" || legacy?.k === "ask" || imported?.k === "ask";
         const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
         this.attributeToPhase("asks", phase);
@@ -1188,7 +1218,8 @@ export class WfRun {
                   const context = !sessionId && history.length
                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                     : "";
-                  return this.dispatchAsk(generation, agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
+                  return this.dispatchAsk(generation, agentName, task + context, rawReply ? undefined : typeName,
+                    { system: opts?.system, model: askModel(), readOnly: opts?.readOnly, writes, declared }, sessionId, activityId, key, visitId, phase);
                 };
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let result: unknown;
@@ -1264,7 +1295,7 @@ export class WfRun {
     agent: string,
     prompt: string,
     typeName: string | undefined,
-    opts: { system?: string; model?: string; readOnly?: boolean } | undefined,
+    opts: { system?: string; model?: string; readOnly?: boolean; writes?: string[]; declared?: string[] } | undefined,
     sessionId: string | undefined,
     activityId: string,
     key: string,
@@ -1272,12 +1303,12 @@ export class WfRun {
     phase?: string,
   ) {
     let retries = 0;
-    const execute = async (runtime: CodexRuntime) => {
+    const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
+    const execute = async (runtime: CodexRuntime, start?: () => void) => {
       const current = (): boolean => this.executing && !this.stopped && generation === this.execGeneration;
       this.checkDispatch(generation);
       this.activity.transition(activityId, "starting", "starting Codex");
       this.notify();
-      const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
       const attempt = async () => {
         if (this.quotaCheck) await this.quotaCheck;
         this.checkDispatch(generation);
@@ -1290,6 +1321,10 @@ export class WfRun {
             throw new Error(reason);
           }
         }
+        if (opts?.writes && JSON.stringify(normalizeWrites(this.meta.workspace, opts.declared)) !== JSON.stringify(opts.writes)) {
+          throw new Error("An agent writes path changed while queued. Review the project links before retrying.");
+        }
+        start?.();
         const attemptId = this.activity.beginAttempt(activityId, runtime.version);
         const identity = { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
         const write = sandbox === "read-only" ? undefined : identity;
@@ -1374,14 +1409,17 @@ export class WfRun {
     return this.dispatch(generation, async () => {
       const runtime = await this.prepareRuntime();
       this.checkDispatch(generation);
-      const launch = () => {
-        this.checkDispatch(generation);
-        return this.sharedAskPool.run(() => execute(runtime));
+      const slots = (signal?: AbortSignal, start?: () => void) => {
+        const launch = () => {
+          this.checkDispatch(generation);
+          return this.sharedAskPool.run(() => execute(runtime, start), signal);
+        };
+        return this.askPool.run(() => {
+          this.checkDispatch(generation);
+          return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
+        }, signal);
       };
-      return this.askPool.run(() => {
-        this.checkDispatch(generation);
-        return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
-      });
+      return sandbox === "read-only" ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
     });
   }
 
@@ -1625,11 +1663,13 @@ export class WfRun {
     this.attributeToPhase("worldRuns", phase);
     const generation = this.execGeneration;
     return this.facadeOp(`world.run ${cmd}`, (resolve, reject) => {
-      void this.dispatch(generation, () => {
+      void this.dispatch(generation, () => this.scheduleWrite(undefined, phase, visitId, (_, start) => {
+        this.checkDispatch(generation);
+        start();
         const commandCwd = world.resolveWorkspaceCwd(this.meta.workspace, cwd);
         this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
         return world.runCommand(commandCwd, cmd, args, options, child => this.trackChild(child));
-      })
+      }))
         .then((result) => {
           if (generation !== this.execGeneration || this.stopped) { resolve(result); return; }
           this.journal.append({ k: "run", key, inputHash, phase, visitId, cmd, args, result });
@@ -1973,6 +2013,7 @@ export class WfRun {
       ...this.graphCache,
       nodes: this.graphCache.nodes.map((n) => ({
         ...n,
+        writeWaits: this.writeQueue.waits(this, n.id),
         state: waiting.has(n.id) ? "waiting" : active.has(n.id) ? (this.stopped ? "stopped" : "active") : this.phaseNames.has(n.id) ? "settled" : "pending",
         ...(this.phaseStats.get(n.id) ?? { asks: 0, worldRuns: 0 }),
       })),
@@ -2212,6 +2253,7 @@ export class Engine {
   readonly runs = new Map<string, WfRun>();
   private readonly legacyRunDirs: Set<string>;
   private readonly sharedAskPool: Pool;
+  readonly writeQueue = new WriteQueue();
   readonly maxActiveAsks: number;
   private readonly modelSlots?: ModelSlots;
 
@@ -2285,7 +2327,7 @@ export class Engine {
         estimatedUSD: opts.estimatedUSD,
       };
       run = new WfRun({
-        dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,
+        dir, meta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots, writeQueue: this.writeQueue,
         autoResumeQuota: this.options.autoResumeQuota,
       });
       run.saveMeta();
@@ -2353,7 +2395,7 @@ export class Engine {
       }
       Journal.saveImportedCache(dir, imported);
       const run = new WfRun({
-        dir, meta, importedCache: imported, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,
+        dir, meta, importedCache: imported, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots, writeQueue: this.writeQueue,
         autoResumeQuota: this.options.autoResumeQuota,
       });
       let committed = false;
@@ -2393,7 +2435,7 @@ export class Engine {
       local?.journal.close();
       this.runs.delete(id);
       return new WfRun({
-        dir, meta, serializedMeta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots,
+        dir, meta, serializedMeta, sharedAskPool: this.sharedAskPool, modelSlots: this.modelSlots, writeQueue: this.writeQueue,
         autoResumeQuota: this.options.autoResumeQuota,
         readOnly: path.resolve(root) !== path.resolve(runsDir),
         onStart: (run) => {

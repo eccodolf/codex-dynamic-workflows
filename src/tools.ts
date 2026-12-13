@@ -10,6 +10,7 @@ import * as world from "./world.js";
 import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
 import { historicalEstimate, listRunPage, projectKey } from "./history.js";
+import { normalizeWrites } from "./write-queue.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate, type Plan } from "./planner.js";
@@ -763,6 +764,10 @@ function prepareDraft(ctx: ToolContext, run: WfRun, script: string, args?: Recor
   });
 }
 
+function draftWrites(workspace: string, { writes }: ReturnType<typeof compileWorkflow>) {
+  return writes.length ? writes.map(({ agent, paths }) => ({ agent, paths: paths && normalizeWrites(workspace, paths) })) : undefined;
+}
+
 function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
   if (!compiled.ok) throw new Error(formatDiagnostics(compiled.diagnostics));
   const settings = draftSettings(run);
@@ -793,6 +798,7 @@ function draftView(ctx: ToolContext, run: WfRun, script: string, compiled = comp
       commands: compiled.commands,
       namedSubagents: compiled.agentNames.length,
       roles: compiled.agentNames,
+      writes: draftWrites(run.meta.workspace, compiled),
       holes: compiled.holes.map((hole) => hole.name),
       models: {
         default: run.meta.model ?? "(codex default)",
@@ -821,6 +827,7 @@ async function workflowRerun(ctx: ToolContext, args: Record<string, unknown>): P
   if (worldCommands === "deny" && compiled.commands.length) {
     throw new Error("External command execution is denied for this workflow.");
   }
+  draftWrites(workspace, compiled);
   const draft = ctx.engine.createRun({
     name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
     args: structuredClone(source.meta.args), rerunOf: source.id, plan: source.meta.plan,
@@ -883,6 +890,8 @@ async function workflowCreate(ctx: ToolContext, args: Record<string, unknown>, p
   if (worldCommands === "deny" && compiled.commands.length) {
     return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
   }
+  try { draftWrites(workspace, compiled); }
+  catch (error) { return { text: json({ compiled: false, diagnostics: (error as Error).message, draftPath }) }; }
   const run = engine.createRun({
     plan,
     worldCommands,
@@ -1030,6 +1039,7 @@ function revisionPlan(
     workspace: run.meta.workspace,
     scriptPath: run.meta.scriptPath,
     phases: compiled.phases,
+    writes: draftWrites(run.meta.workspace, compiled),
     estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
     changes: {
       diff: revisionDiff(before, after),
@@ -1102,13 +1112,20 @@ async function evalSnippet(ctx: ToolContext, args: Record<string, unknown>): Pro
   if (compiled.commands.length && args.allow_commands !== true) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
+  const snippet = { ended: false };
   const logs: string[] = [];
   const bridge: Record<string, unknown> = {
     log: (...values: unknown[]) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-    worldRun: (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) =>
-      args.allow_commands === true && compiled.commands.includes(cmd)
-        ? world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o)
-        : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+    worldRun: async (cmd: string, cargs: string[] = [], o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } = {}) => {
+      if (snippet.ended) throw new Error("Snippet already ended.");
+      if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+        throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+      }
+      return ctx.engine.writeQueue.run({ owner: snippet, workspace }, () => {}, (_, start) => {
+        start();
+        return world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o);
+      });
+    },
     filesGlob: (pattern: string) => world.globFiles(workspace, pattern),
     filesRead: (file: string, o?: { maxBytes?: number }) => world.readFileCapped(workspace, file, o?.maxBytes),
     filesGrep: (pattern: string, glob: string, o?: { maxResults?: number }) => world.grepFiles(workspace, pattern, glob, o?.maxResults),
@@ -1120,17 +1137,19 @@ async function evalSnippet(ctx: ToolContext, args: Record<string, unknown>): Pro
   };
   const context = realmContext(bridge);
   const execJs = buildExecSource(code);
-  const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS }) as Promise<unknown>;
-  main.catch(() => undefined);
   let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-  });
   let result: unknown;
   try {
+    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS }) as Promise<unknown>;
+    main.catch(() => undefined);
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+    });
     result = await Promise.race([main, timeout]);
   } finally {
     clearTimeout(timer);
+    snippet.ended = true;
+    ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
   }
   return { text: json({ compiled: true, logs, result }) };
 }

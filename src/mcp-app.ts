@@ -113,6 +113,7 @@ export function inspectionResult(run: WfRun | undefined, recent: RunRow[]) {
   const diagram = {
     nodes: phases.map((phase, index) => ({
       id: String(index), label: timeline[index].label, state: phase.state,
+      writeWaits: phase.writeWaits?.slice(-128).map(inspectionId),
       agentCount: new Set(timeline[index].agents.map(agent => agent.name)).size,
       hint: phase.branches?.length ? "Ветвление" : undefined,
     })),
@@ -222,7 +223,7 @@ const bridge = `(() => {
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " · " + ui.agentStatus(a))].filter(Boolean).join(" · ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], ui.writeWait(node), node.hint, ...agents.map(a => a.name + " · " + ui.agentStatus(a))].filter(Boolean).join(" · ")
         : "Выберите фазу для просмотра запросов.");
     }
     const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));

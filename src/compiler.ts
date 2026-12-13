@@ -27,6 +27,8 @@ export interface CompileResult {
   phaseGraph: PhaseGraph;
   /** Literal agent names (runtime-computed names are checked by the engine instead). */
   agentNames: string[];
+  /** Null paths are computed at runtime. */
+  writes: { agent: string; paths: string[] | null }[];
   askSites: number;
   askRange: CountRange;
   waveRange: (concurrency: number) => CountRange;
@@ -307,6 +309,7 @@ export function compileWorkflow(
   const diagnostics: Diagnostic[] = [];
   const phases: string[] = [];
   const agentNames: string[] = [];
+  const writes: CompileResult["writes"] = [];
   const askSites = new Set<ts.Node>();
   let work = empty;
   const commands: string[] = [];
@@ -558,10 +561,24 @@ export function compileWorkflow(
           .map((symbol) => symbol.getName());
         holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
-      if (ts.isIdentifier(node.expression) && node.expression.text === "agent") {
-        const persona = node.arguments[1];
-        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+      if (ts.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
+        const [name, options] = node.arguments;
+        const persona = options ?? (name && ts.isSpreadElement(name) ? name : undefined);
+        let type: ts.Type | undefined = persona && checker.getTypeAtLocation(persona);
+        if (persona && ts.isSpreadElement(persona)) {
+          const element = checker.getPropertyOfType(checker.getTypeAtLocation(persona.expression), options ? "0" : "1");
+          type = element && checker.getTypeOfSymbolAtLocation(element, persona);
+        }
+        if (persona && type && checker.getPropertyOfType(type, "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
+        }
+        const prop = type && checker.getPropertyOfType(type, "writes");
+        if (prop) {
+          const decl = prop.valueDeclaration;
+          const init = decl && decl.parent === persona && ts.isPropertyAssignment(decl) && decl.initializer;
+          const elements = init && ts.isArrayLiteralExpression(init) ? [...init.elements] : undefined;
+          const paths = elements?.every(ts.isStringLiteralLike) ? elements.map(p => p.text) : null;
+          writes.push({ agent: name && ts.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
         }
       }
       if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
@@ -609,6 +626,7 @@ export function compileWorkflow(
     phases: [...new Set(phases)],
     phaseGraph,
     agentNames: [...new Set(agentNames)],
+    writes,
     askSites: askSites.size,
     askRange: work.waves(1),
     waveRange: work.waves,

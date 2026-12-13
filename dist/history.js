@@ -1,17 +1,7 @@
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { executionState } from "./engine.js";
-export function resolveProjectPath(file) {
-    return process.platform === "win32" ? fs.realpathSync.native(file) : fs.realpathSync(file);
-}
-export function projectKey(project) {
-    let key = path.resolve(project);
-    try {
-        key = resolveProjectPath(key);
-    }
-    catch { /* Historical projects can be offline. */ }
-    return process.platform === "win32" ? key.toLowerCase() : key;
-}
+import { projectKey } from "./world.js";
+export { projectKey, resolveProjectPath } from "./world.js";
 function modelKey({ models, model }) {
     const ids = models ?? [model];
     if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim()))

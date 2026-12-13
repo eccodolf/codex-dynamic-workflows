@@ -103,6 +103,14 @@ Rules the compiler enforces:
   command set is what the user confirms before the run starts.
 - **Subagent names are unique.** One fixed name inside a fan-out is a duplicate — write
   `` agent(`reviewer-${p}`) ``. Anonymous `agent()` is always safe.
+- Declare each writer's project-relative files or directories with
+  `agent("client", { writes: ["src/client", "test/client.test.ts"] })`.
+  Show `summary.writes` when reviewing the draft. A `null` path list is computed
+  at runtime. Overlapping writers in the same engine and checkout wait before
+  taking a model slot. In a workflow with declarations, an undeclared writer
+  or `world.run` reserves the entire checkout. Snippet commands also wait for
+  declared writes. Use `readOnly: true` for readers.
+  Declarations schedule turns only. They grant no permissions or isolation.
 - **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.
 - Phases and holes have literal names, unique among themselves.
 - Caps **reject rather than truncate**: narrow the glob instead of fanning out over a

@@ -3443,7 +3443,7 @@ function isRef(value) {
 function cloneIssues(issues) {
   return issues.map((iss) => iss.path ? { ...iss, path: iss.path.slice() } : { ...iss });
 }
-function isRecursive(inst, stack, resolve12) {
+function isRecursive(inst, stack, resolve11) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -3453,7 +3453,7 @@ function isRecursive(inst, stack, resolve12) {
   let result = NONE;
   const check = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve12);
+      const answer = isRecursive(child, stack, resolve11);
       if (answer > result)
         result = answer;
     }
@@ -3464,7 +3464,7 @@ function isRecursive(inst, stack, resolve12) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve11) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -3528,7 +3528,7 @@ function isRecursive(inst, stack, resolve12) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve11 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -9249,7 +9249,7 @@ var init_protocol = __esm({
               return;
             }
             const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-            await new Promise((resolve12) => setTimeout(resolve12, pollInterval));
+            await new Promise((resolve11) => setTimeout(resolve11, pollInterval));
             options?.signal?.throwIfAborted();
           }
         } catch (error2) {
@@ -9266,7 +9266,7 @@ var init_protocol = __esm({
        */
       request(request, resultSchema, options) {
         const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve11, reject) => {
           const earlyReject = (error2) => {
             reject(error2);
           };
@@ -9344,7 +9344,7 @@ var init_protocol = __esm({
               if (!parseResult.success) {
                 reject(parseResult.error);
               } else {
-                resolve12(parseResult.data);
+                resolve11(parseResult.data);
               }
             } catch (error2) {
               reject(error2);
@@ -9606,12 +9606,12 @@ var init_protocol = __esm({
           }
         } catch {
         }
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve11, reject) => {
           if (signal.aborted) {
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
             return;
           }
-          const timeoutId = setTimeout(resolve12, interval);
+          const timeoutId = setTimeout(resolve11, interval);
           signal.addEventListener("abort", () => {
             clearTimeout(timeoutId);
             reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -12638,7 +12638,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve12.call(this, root, ref);
+      let _sch = resolve11.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -12665,7 +12665,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve12(root, ref) {
+    function resolve11(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -13529,7 +13529,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve12(baseURI, relativeURI, options) {
+    function resolve11(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -13565,50 +13565,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative8, options, skipNormalization) {
+    function resolveComponent(base, relative9, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative8 = parse3(serialize(relative8, options), options);
+        relative9 = parse3(serialize(relative9, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative8.scheme) {
-        target.scheme = relative8.scheme;
-        target.userinfo = relative8.userinfo;
-        target.host = relative8.host;
-        target.port = relative8.port;
-        target.path = removeDotSegments(relative8.path || "");
-        target.query = relative8.query;
+      if (!options.tolerant && relative9.scheme) {
+        target.scheme = relative9.scheme;
+        target.userinfo = relative9.userinfo;
+        target.host = relative9.host;
+        target.port = relative9.port;
+        target.path = removeDotSegments(relative9.path || "");
+        target.query = relative9.query;
       } else {
-        if (relative8.userinfo !== void 0 || relative8.host !== void 0 || relative8.port !== void 0) {
-          target.userinfo = relative8.userinfo;
-          target.host = relative8.host;
-          target.port = relative8.port;
-          target.path = removeDotSegments(relative8.path || "");
-          target.query = relative8.query;
+        if (relative9.userinfo !== void 0 || relative9.host !== void 0 || relative9.port !== void 0) {
+          target.userinfo = relative9.userinfo;
+          target.host = relative9.host;
+          target.port = relative9.port;
+          target.path = removeDotSegments(relative9.path || "");
+          target.query = relative9.query;
         } else {
-          if (!relative8.path) {
+          if (!relative9.path) {
             target.path = base.path;
-            if (relative8.query !== void 0) {
-              target.query = relative8.query;
+            if (relative9.query !== void 0) {
+              target.query = relative9.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative8.path[0] === "/") {
-              target.path = removeDotSegments(relative8.path);
+            if (relative9.path[0] === "/") {
+              target.path = removeDotSegments(relative9.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative8.path;
+                target.path = "/" + relative9.path;
               } else if (!base.path) {
-                target.path = relative8.path;
+                target.path = relative9.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative8.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative9.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative8.query;
+            target.query = relative9.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -13616,7 +13616,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative8.fragment;
+      target.fragment = relative9.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -13920,7 +13920,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize2,
-      resolve: resolve12,
+      resolve: resolve11,
       resolveComponent,
       equal,
       serialize,
@@ -16896,12 +16896,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs21, exportName) {
+    function addFormats(ajv, list, fs20, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs21[f]);
+        ajv.addFormat(f, fs20[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -20720,10 +20720,10 @@ var require_typescript = __commonJS({
       function and(f, g) {
         return (arg) => f(arg) && g(arg);
       }
-      function or(...fs21) {
+      function or(...fs20) {
         return (...args) => {
           let lastResult;
-          for (const f of fs21) {
+          for (const f of fs20) {
             lastResult = f(...args);
             if (lastResult) {
               return lastResult;
@@ -22298,7 +22298,7 @@ ${lanes.join("\n")}
       var tracing;
       var tracingEnabled;
       ((tracingEnabled2) => {
-        let fs21;
+        let fs20;
         let traceCount = 0;
         let traceFd = 0;
         let mode;
@@ -22307,9 +22307,9 @@ ${lanes.join("\n")}
         const legend = [];
         function startTracing2(tracingMode, traceDir, configFilePath) {
           Debug.assert(!tracing, "Tracing already started");
-          if (fs21 === void 0) {
+          if (fs20 === void 0) {
             try {
-              fs21 = __require("fs");
+              fs20 = __require("fs");
             } catch (e) {
               throw new Error(`tracing requires having fs
 (original error: ${e.message || e})`);
@@ -22320,8 +22320,8 @@ ${lanes.join("\n")}
           if (legendPath === void 0) {
             legendPath = combinePaths(traceDir, "legend.json");
           }
-          if (!fs21.existsSync(traceDir)) {
-            fs21.mkdirSync(traceDir, { recursive: true });
+          if (!fs20.existsSync(traceDir)) {
+            fs20.mkdirSync(traceDir, { recursive: true });
           }
           const countPart = mode === "build" ? `.${process.pid}-${++traceCount}` : mode === "server" ? `.${process.pid}` : ``;
           const tracePath = combinePaths(traceDir, `trace${countPart}.json`);
@@ -22331,10 +22331,10 @@ ${lanes.join("\n")}
             tracePath,
             typesPath
           });
-          traceFd = fs21.openSync(tracePath, "w");
+          traceFd = fs20.openSync(tracePath, "w");
           tracing = tracingEnabled2;
           const meta2 = { cat: "__metadata", ph: "M", ts: 1e3 * timestamp(), pid: 1, tid: 1 };
-          fs21.writeSync(
+          fs20.writeSync(
             traceFd,
             "[\n" + [{ name: "process_name", args: { name: "tsc" }, ...meta2 }, { name: "thread_name", args: { name: "Main" }, ...meta2 }, { name: "TracingStartedInBrowser", ...meta2, cat: "disabled-by-default-devtools.timeline" }].map((v) => JSON.stringify(v)).join(",\n")
           );
@@ -22343,10 +22343,10 @@ ${lanes.join("\n")}
         function stopTracing() {
           Debug.assert(tracing, "Tracing is not in progress");
           Debug.assert(!!typeCatalog.length === (mode !== "server"));
-          fs21.writeSync(traceFd, `
+          fs20.writeSync(traceFd, `
 ]
 `);
-          fs21.closeSync(traceFd);
+          fs20.closeSync(traceFd);
           tracing = void 0;
           if (typeCatalog.length) {
             dumpTypes(typeCatalog);
@@ -22418,11 +22418,11 @@ ${lanes.join("\n")}
         function writeEvent(eventType, phase, name, args, extras, time3 = 1e3 * timestamp()) {
           if (mode === "server" && phase === "checkTypes") return;
           mark("beginTracing");
-          fs21.writeSync(traceFd, `,
+          fs20.writeSync(traceFd, `,
 {"pid":1,"tid":1,"ph":"${eventType}","cat":"${phase}","ts":${time3},"name":"${name}"`);
-          if (extras) fs21.writeSync(traceFd, `,${extras}`);
-          if (args) fs21.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
-          fs21.writeSync(traceFd, `}`);
+          if (extras) fs20.writeSync(traceFd, `,${extras}`);
+          if (args) fs20.writeSync(traceFd, `,"args":${JSON.stringify(args)}`);
+          fs20.writeSync(traceFd, `}`);
           mark("endTracing");
           measure("Tracing", "beginTracing", "endTracing");
         }
@@ -22444,9 +22444,9 @@ ${lanes.join("\n")}
           var _a3, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
           mark("beginDumpTypes");
           const typesPath = legend[legend.length - 1].typesPath;
-          const typesFd = fs21.openSync(typesPath, "w");
+          const typesFd = fs20.openSync(typesPath, "w");
           const recursionIdentityMap = /* @__PURE__ */ new Map();
-          fs21.writeSync(typesFd, "[");
+          fs20.writeSync(typesFd, "[");
           const numTypes = types.length;
           for (let i = 0; i < numTypes; i++) {
             const type = types[i];
@@ -22542,13 +22542,13 @@ ${lanes.join("\n")}
               flags: Debug.formatTypeFlags(type.flags).split("|"),
               display: display2
             };
-            fs21.writeSync(typesFd, JSON.stringify(descriptor));
+            fs20.writeSync(typesFd, JSON.stringify(descriptor));
             if (i < numTypes - 1) {
-              fs21.writeSync(typesFd, ",\n");
+              fs20.writeSync(typesFd, ",\n");
             }
           }
-          fs21.writeSync(typesFd, "]\n");
-          fs21.closeSync(typesFd);
+          fs20.writeSync(typesFd, "]\n");
+          fs20.closeSync(typesFd);
           mark("endDumpTypes");
           measure("Dump types", "beginDumpTypes", "endDumpTypes");
         }
@@ -22556,7 +22556,7 @@ ${lanes.join("\n")}
           if (!legendPath) {
             return;
           }
-          fs21.writeFileSync(legendPath, JSON.stringify(legend));
+          fs20.writeFileSync(legendPath, JSON.stringify(legend));
         }
         tracingEnabled2.dumpLegend = dumpLegend;
       })(tracingEnabled || (tracingEnabled = {}));
@@ -26456,11 +26456,11 @@ ${lanes.join("\n")}
           return toComponents;
         }
         const components = toComponents.slice(start);
-        const relative8 = [];
+        const relative9 = [];
         for (; start < fromComponents.length; start++) {
-          relative8.push("..");
+          relative9.push("..");
         }
-        return ["", ...relative8, ...components];
+        return ["", ...relative9, ...components];
       }
       function getRelativePathFromDirectory(fromDirectory, to, getCanonicalFileNameOrIgnoreCase) {
         Debug.assert(getRootLength(fromDirectory) > 0 === getRootLength(to) > 0, "Paths must either both be absolute or both be relative");
@@ -65029,11 +65029,11 @@ ${lanes.join("\n")}
             if (i < rootLength) {
               return void 0;
             }
-            const sep8 = directory2.lastIndexOf(directorySeparator, i - 1);
-            if (sep8 === -1) {
+            const sep9 = directory2.lastIndexOf(directorySeparator, i - 1);
+            if (sep9 === -1) {
               return void 0;
             }
-            return directory2.substr(0, Math.max(sep8, rootLength));
+            return directory2.substr(0, Math.max(sep9, rootLength));
           }
         }
       }
@@ -70939,9 +70939,9 @@ ${lanes.join("\n")}
               if (!startsWithDirectory(target, realPathDirectory, getCanonicalFileName)) {
                 return;
               }
-              const relative8 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
+              const relative9 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
               for (const symlinkDirectory of symlinkDirectories) {
-                const option = resolvePath(symlinkDirectory, relative8);
+                const option = resolvePath(symlinkDirectory, relative9);
                 const result2 = cb(option, target === referenceRedirect);
                 shouldFilterIgnoredPaths = true;
                 if (result2) return result2;
@@ -140778,7 +140778,7 @@ ${lanes.join("\n")}
           }
         }
         function createImportCallExpressionAMD(arg, containsLexicalThis) {
-          const resolve12 = factory2.createUniqueName("resolve");
+          const resolve11 = factory2.createUniqueName("resolve");
           const reject = factory2.createUniqueName("reject");
           const parameters = [
             factory2.createParameterDeclaration(
@@ -140787,7 +140787,7 @@ ${lanes.join("\n")}
               /*dotDotDotToken*/
               void 0,
               /*name*/
-              resolve12
+              resolve11
             ),
             factory2.createParameterDeclaration(
               /*modifiers*/
@@ -140804,7 +140804,7 @@ ${lanes.join("\n")}
                 factory2.createIdentifier("require"),
                 /*typeArguments*/
                 void 0,
-                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve12, reject]
+                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve11, reject]
               )
             )
           ]);
@@ -227522,8 +227522,8 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         installPackage(options) {
           this.packageInstallId++;
           const request = { kind: "installPackage", ...options, id: this.packageInstallId };
-          const promise = new Promise((resolve12, reject) => {
-            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve12, reject });
+          const promise = new Promise((resolve11, reject) => {
+            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve11, reject });
           });
           this.installer.send(request);
           return promise;
@@ -227857,6 +227857,8 @@ declare function agent(name?: string, opts?: {
   model?: string | ModelRef;
   /** Narrow this agent to a read-only Codex sandbox. */
   readOnly?: boolean;
+  /** Files or directories this writer may edit, relative to the project. Scheduling only. */
+  writes?: string[];
 }): Subagent;
 interface Subagent {
   ask<T = string>(prompt: string): Promise<T>;
@@ -228016,12 +228018,23 @@ var init_util2 = __esm({
           this.queue.shift()();
         }
       }
-      async run(task) {
-        await new Promise((ready) => {
+      async run(task, signal) {
+        signal?.throwIfAborted();
+        await new Promise((resolve11, reject) => {
+          const cancel = () => {
+            this.queue.splice(this.queue.indexOf(ready), 1);
+            reject(signal.reason);
+          };
+          const ready = () => {
+            signal?.removeEventListener("abort", cancel);
+            resolve11();
+          };
+          signal?.addEventListener("abort", cancel, { once: true });
           this.queue.push(ready);
           this.wake();
         });
         try {
+          signal?.throwIfAborted();
           return await task();
         } finally {
           this.active--;
@@ -228035,10 +228048,10 @@ var init_util2 = __esm({
       reject;
       settled = false;
       constructor() {
-        this.promise = new Promise((resolve12, reject) => {
+        this.promise = new Promise((resolve11, reject) => {
           this.resolve = (v) => {
             this.settled = true;
-            resolve12(v);
+            resolve11(v);
           };
           this.reject = (r) => {
             this.settled = true;
@@ -228813,6 +228826,7 @@ function compileWorkflow(scriptPath, source, mode) {
   const diagnostics = [];
   const phases = [];
   const agentNames = [];
+  const writes = [];
   const askSites = /* @__PURE__ */ new Set();
   let work = empty;
   const commands = [];
@@ -229018,10 +229032,24 @@ function compileWorkflow(scriptPath, source, mode) {
         const bindings = checker.getSymbolsInScope(node2, import_typescript3.default.SymbolFlags.Value).filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration2) => declaration2.getSourceFile() === checkedSource && declaration2.getStart(checkedSource) >= WRAP_PREFIX.length)).map((symbol) => symbol.getName());
         holeBindings[node2.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
-      if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
-        const persona = node2.arguments[1];
-        if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
+      if (import_typescript3.default.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
+        const [name, options] = node2.arguments;
+        const persona = options ?? (name && import_typescript3.default.isSpreadElement(name) ? name : void 0);
+        let type = persona && checker.getTypeAtLocation(persona);
+        if (persona && import_typescript3.default.isSpreadElement(persona)) {
+          const element = checker.getPropertyOfType(checker.getTypeAtLocation(persona.expression), options ? "0" : "1");
+          type = element && checker.getTypeOfSymbolAtLocation(element, persona);
+        }
+        if (persona && type && checker.getPropertyOfType(type, "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
+        }
+        const prop = type && checker.getPropertyOfType(type, "writes");
+        if (prop) {
+          const decl = prop.valueDeclaration;
+          const init = decl && decl.parent === persona && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
+          const elements = init && import_typescript3.default.isArrayLiteralExpression(init) ? [...init.elements] : void 0;
+          const paths = elements?.every(import_typescript3.default.isStringLiteralLike) ? elements.map((p) => p.text) : null;
+          writes.push({ agent: name && import_typescript3.default.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
         }
       }
       if (import_typescript3.default.isMethodSignature(declaration) && import_typescript3.default.isIdentifier(declaration.name) && declaration.name.text === "ask") {
@@ -229074,6 +229102,7 @@ function compileWorkflow(scriptPath, source, mode) {
     phases: [...new Set(phases)],
     phaseGraph,
     agentNames: [...new Set(agentNames)],
+    writes,
     askSites: askSites.size,
     askRange: work.waves(1),
     waveRange: work.waves,
@@ -230404,7 +230433,7 @@ var require_windows = __commonJS({
   "node_modules/isexe/windows.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs21 = __require("fs");
+    var fs20 = __require("fs");
     function checkPathExt(path24, options) {
       var pathext = options.pathExt !== void 0 ? options.pathExt : process.env.PATHEXT;
       if (!pathext) {
@@ -230429,12 +230458,12 @@ var require_windows = __commonJS({
       return checkPathExt(path24, options);
     }
     function isexe(path24, options, cb) {
-      fs21.stat(path24, function(er, stat) {
+      fs20.stat(path24, function(er, stat) {
         cb(er, er ? false : checkStat(stat, path24, options));
       });
     }
     function sync(path24, options) {
-      return checkStat(fs21.statSync(path24), path24, options);
+      return checkStat(fs20.statSync(path24), path24, options);
     }
   }
 });
@@ -230444,14 +230473,14 @@ var require_mode = __commonJS({
   "node_modules/isexe/mode.js"(exports, module) {
     module.exports = isexe;
     isexe.sync = sync;
-    var fs21 = __require("fs");
+    var fs20 = __require("fs");
     function isexe(path24, options, cb) {
-      fs21.stat(path24, function(er, stat) {
+      fs20.stat(path24, function(er, stat) {
         cb(er, er ? false : checkStat(stat, options));
       });
     }
     function sync(path24, options) {
-      return checkStat(fs21.statSync(path24), options);
+      return checkStat(fs20.statSync(path24), options);
     }
     function checkStat(stat, options) {
       return stat.isFile() && checkMode(stat, options);
@@ -230475,7 +230504,7 @@ var require_mode = __commonJS({
 // node_modules/isexe/index.js
 var require_isexe = __commonJS({
   "node_modules/isexe/index.js"(exports, module) {
-    var fs21 = __require("fs");
+    var fs20 = __require("fs");
     var core;
     if (process.platform === "win32" || global.TESTING_WINDOWS) {
       core = require_windows();
@@ -230493,12 +230522,12 @@ var require_isexe = __commonJS({
         if (typeof Promise !== "function") {
           throw new TypeError("callback not provided");
         }
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve11, reject) {
           isexe(path24, options || {}, function(er, is) {
             if (er) {
               reject(er);
             } else {
-              resolve12(is);
+              resolve11(is);
             }
           });
         });
@@ -230564,27 +230593,27 @@ var require_which = __commonJS({
         opt = {};
       const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
       const found = [];
-      const step = (i) => new Promise((resolve12, reject) => {
+      const step = (i) => new Promise((resolve11, reject) => {
         if (i === pathEnv.length)
-          return opt.all && found.length ? resolve12(found) : reject(getNotFoundError(cmd));
+          return opt.all && found.length ? resolve11(found) : reject(getNotFoundError(cmd));
         const ppRaw = pathEnv[i];
         const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
         const pCmd = path24.join(pathPart, cmd);
         const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
-        resolve12(subStep(p, i, 0));
+        resolve11(subStep(p, i, 0));
       });
-      const subStep = (p, i, ii) => new Promise((resolve12, reject) => {
+      const subStep = (p, i, ii) => new Promise((resolve11, reject) => {
         if (ii === pathExt.length)
-          return resolve12(step(i + 1));
+          return resolve11(step(i + 1));
         const ext2 = pathExt[ii];
         isexe(p + ext2, { pathExt: pathExtExe }, (er, is) => {
           if (!er && is) {
             if (opt.all)
               found.push(p + ext2);
             else
-              return resolve12(p + ext2);
+              return resolve11(p + ext2);
           }
-          return resolve12(subStep(p, i, ii + 1));
+          return resolve11(subStep(p, i, ii + 1));
         });
       });
       return cb ? step(0).then((res) => cb(null, res), cb) : step(0);
@@ -230776,20 +230805,20 @@ var require_shebang_command = __commonJS({
 var require_readShebang = __commonJS({
   "node_modules/cross-spawn/lib/util/readShebang.js"(exports, module) {
     "use strict";
-    var fs21 = __require("fs");
+    var fs20 = __require("fs");
     var shebangCommand = require_shebang_command();
     function readShebang(command) {
       const size = 150;
       const buffer = Buffer.alloc(size);
       let fd;
       try {
-        fd = fs21.openSync(command, "r");
-        fs21.readSync(fd, buffer, 0, size, 0);
+        fd = fs20.openSync(command, "r");
+        fs20.readSync(fd, buffer, 0, size, 0);
       } catch (e) {
       } finally {
         if (fd !== void 0) {
           try {
-            fs21.closeSync(fd);
+            fs20.closeSync(fd);
           } catch (e) {
           }
         }
@@ -232576,33 +232605,33 @@ var init_esm5 = __esm({
       return h !== -1 && host !== void 0 && host !== "" && host !== GLOBSTAR && share !== void 0 && share !== "" && share !== GLOBSTAR ? h : -1;
     };
     walkable = (p, dot) => !isDots(p) && (dot || !p.startsWith("."));
-    dotPortion = (f, start, end, dot, sep8) => {
+    dotPortion = (f, start, end, dot, sep9) => {
       for (let k = start; k < end; ) {
         if (f.charCodeAt(k) === 46) {
           if (!dot)
             return true;
           const n = f.charCodeAt(k + 1) === 46 ? k + 2 : k + 1;
-          if (n >= end || isSep(f.charCodeAt(n), sep8))
+          if (n >= end || isSep(f.charCodeAt(n), sep9))
             return true;
         }
-        const s = nextSep(f, k, sep8);
+        const s = nextSep(f, k, sep9);
         if (s === -1)
           return false;
         k = s + 1;
-        while (k < end && isSep(f.charCodeAt(k), sep8))
+        while (k < end && isSep(f.charCodeAt(k), sep9))
           k++;
       }
       return false;
     };
-    isSep = (c, sep8) => sep8 === "/" ? c === 47 : sep8 === "\\" ? c === 92 : c === 47 || c === 92;
-    nextSep = (f, from, sep8) => {
-      if (sep8 !== "both")
-        return f.indexOf(sep8, from);
+    isSep = (c, sep9) => sep9 === "/" ? c === 47 : sep9 === "\\" ? c === 92 : c === 47 || c === 92;
+    nextSep = (f, from, sep9) => {
+      if (sep9 !== "both")
+        return f.indexOf(sep9, from);
       const s = f.indexOf("/", from);
       const b = f.indexOf("\\", from);
       return s === -1 ? b : b === -1 ? s : Math.min(s, b);
     };
-    lastSep = (f, from, sep8) => sep8 !== "both" ? f.lastIndexOf(sep8, from) : Math.max(f.lastIndexOf("/", from), f.lastIndexOf("\\", from));
+    lastSep = (f, from, sep9) => sep9 !== "both" ? f.lastIndexOf(sep9, from) : Math.max(f.lastIndexOf("/", from), f.lastIndexOf("\\", from));
     PENDING = {};
     Minimatch = class {
       options;
@@ -232980,7 +233009,7 @@ var init_esm5 = __esm({
       // level 2, this is only known if none of them are `.` or `..`, so
       // that the path does not change when it is resolved.
       #canMatch(f) {
-        const sep8 = !this.isWindows || !f.includes("\\") ? "/" : f.includes("/") ? "both" : "\\";
+        const sep9 = !this.isWindows || !f.includes("\\") ? "/" : f.includes("/") ? "both" : "\\";
         let ends = this.#endCheck ? 0 : -1;
         let last = "";
         let lastStart = 0;
@@ -232992,14 +233021,14 @@ var init_esm5 = __esm({
           const p = row[row.length - 1];
           let end = ends !== -1 && this.#endRows[r] && p !== GLOBSTAR;
           if (end && ends === 0) {
-            const i = lastSep(f, f.length, sep8);
+            const i = lastSep(f, f.length, sep9);
             lastStart = i + 1;
             last = f.slice(lastStart);
             if (last === "" && i >= 0) {
               let j = i;
-              while (j > 0 && isSep(f.charCodeAt(j - 1), sep8))
+              while (j > 0 && isSep(f.charCodeAt(j - 1), sep9))
                 j--;
-              prevStart = j === 0 ? 0 : lastSep(f, j - 1, sep8) + 1;
+              prevStart = j === 0 ? 0 : lastSep(f, j - 1, sep9) + 1;
               prev = f.slice(prevStart, j);
             }
             const resolves = this.#level2 && (isDots(last) || last === "" && prev !== void 0 && isDots(prev));
@@ -233027,15 +233056,15 @@ var init_esm5 = __esm({
           if (shape === "base" && end)
             return "yes";
           if (shape === "tail" && end) {
-            if (this.#level2 && dotPortion(f, 0, tailStart, true, sep8)) {
+            if (this.#level2 && dotPortion(f, 0, tailStart, true, sep9)) {
               return "maybe";
             }
-            if (!dotPortion(f, 0, tailStart, dot, sep8))
+            if (!dotPortion(f, 0, tailStart, dot, sep9))
               return "yes";
             continue;
           }
           if (shape === "mid" || shape === "head") {
-            const m = this.#walk(f, row, shape === "head", dot, sep8);
+            const m = this.#walk(f, row, shape === "head", dot, sep9);
             if (m !== "no")
               return m;
             continue;
@@ -233091,19 +233120,19 @@ var init_esm5 = __esm({
       // it must be able to walk the portions before that one, and there
       // must be a portion after it, which the ** after it can walk. At
       // level 2, this is only known if no portion is `.` or `..`.
-      #walk(f, row, head, dot, sep8) {
-        if (this.#level2 && dotPortion(f, 0, f.length, true, sep8))
+      #walk(f, row, head, dot, sep9) {
+        if (this.#level2 && dotPortion(f, 0, f.length, true, sep9))
           return "maybe";
         const x = row[head ? 0 : 1];
         let s = 0;
-        for (let e = nextSep(f, s, sep8); e !== -1; e = nextSep(f, s, sep8)) {
+        for (let e = nextSep(f, s, sep9); e !== -1; e = nextSep(f, s, sep9)) {
           let next = e + 1;
-          while (next < f.length && isSep(f.charCodeAt(next), sep8))
+          while (next < f.length && isSep(f.charCodeAt(next), sep9))
             next++;
           const hit = typeof x === "string" ? e - s === x.length && f.startsWith(x, s) : e > s && x.testUnchecked(f.slice(s, e));
-          if (hit && !dotPortion(f, next, f.length, dot, sep8))
+          if (hit && !dotPortion(f, next, f.length, dot, sep9))
             return "yes";
-          if (head || dotPortion(f, s, next, dot, sep8))
+          if (head || dotPortion(f, s, next, dot, sep9))
             return "no";
           s = next;
         }
@@ -233667,7 +233696,7 @@ function effectiveRunOptions(opts = {}) {
 }
 function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
   const { timeoutMs, output: mode } = effectiveRunOptions(opts);
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve11, reject) => {
     const child = (0, import_cross_spawn.default)(cmd, args, { cwd, shell: false, windowsHide: true });
     onSpawn?.(child);
     let settled = false;
@@ -233721,7 +233750,7 @@ function runCommand(cwd, cmd, args, opts = {}, onSpawn) {
       if (err)
         reject(err);
       else
-        resolve12(result);
+        resolve11(result);
     }
   });
 }
@@ -233879,6 +233908,17 @@ function git(cwd, args) {
   }
   return String(res.stdout ?? "");
 }
+function resolveProjectPath(file) {
+  return process.platform === "win32" ? fs4.realpathSync.native(file) : fs4.realpathSync(file);
+}
+function projectKey(project) {
+  let key = path5.resolve(project);
+  try {
+    key = resolveProjectPath(key);
+  } catch {
+  }
+  return process.platform === "win32" ? key.toLowerCase() : key;
+}
 function resolveWorkspaceCwd(workspace2, cwd) {
   const within = resolveInside(workspace2, cwd);
   return resolveInside(fs4.realpathSync(workspace2), fs4.realpathSync(within));
@@ -233971,8 +234011,8 @@ function resolveCodexLaunch(options = {}) {
     if (!bin)
       throw new Error(`npm Codex package has no executable entry: ${metadata}`);
     const entry = path6.resolve(root, bin);
-    const relative8 = path6.relative(root, entry);
-    if (relative8.startsWith("..") || path6.isAbsolute(relative8) || !fs5.existsSync(entry))
+    const relative9 = path6.relative(root, entry);
+    if (relative9.startsWith("..") || path6.isAbsolute(relative9) || !fs5.existsSync(entry))
       throw new Error(`npm Codex entry is missing or escapes its package: ${entry}`);
     return { command: node2, argsPrefix: [entry], source, launcher: entry };
   };
@@ -234437,7 +234477,7 @@ async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS, maxDu
     throw new Error("CODEX_WF_MAX_TURN_MS must be between 0 and 2147483647.");
   }
   const runtime = req.runtime ?? await prepareCodexRuntime({ cwd: req.cwd });
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve11, reject) => {
     const outFile = path8.join(fs7.mkdtempSync(path8.join(os2.tmpdir(), "wf-ask-")), "last.txt");
     const baseArgs = req.resumeSessionId ? ["exec", "resume", req.resumeSessionId] : ["exec", "--sandbox", req.sandbox];
     baseArgs.push("--json", "--skip-git-repo-check", ...req.model ? ["-m", req.model] : [], "-o", outFile, "-");
@@ -234552,7 +234592,7 @@ async function codexAsk(req, childOut, timeoutMs = DEFAULT_ASK_TIMEOUT_MS, maxDu
         reject(failure2 ? new ModelTurnError(failure2) : new Error(problem));
         return;
       }
-      resolve12({
+      resolve11({
         runtime,
         text,
         sessionId: parser.sessionId,
@@ -234647,12 +234687,12 @@ function latestReset(limits) {
   return latest;
 }
 function readCodexQuota(runtime, cwd, onChild) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve11) => {
     let child;
     try {
       child = (0, import_cross_spawn3.default)(runtime.command, [...runtime.argsPrefix, "app-server", "--listen", "stdio://"], { cwd, shell: false, windowsHide: true });
     } catch {
-      resolve12(void 0);
+      resolve11(void 0);
       return;
     }
     let settled = false;
@@ -234671,7 +234711,7 @@ function readCodexQuota(runtime, cwd, onChild) {
       child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();
-      resolve12(quota);
+      resolve11(quota);
     }
     const send = (message) => {
       child.stdin?.write(JSON.stringify(message) + "\n");
@@ -234765,7 +234805,7 @@ var init_model_slots = __esm({
       limit(model) {
         return this.state(model).capacity;
       }
-      run(model, task) {
+      run(model, task, signal) {
         const limit = this.state(model);
         return limit.pool.run(async () => {
           const reduction = limit.reduction;
@@ -234782,7 +234822,7 @@ var init_model_slots = __esm({
             }
             throw error2;
           }
-        });
+        }, signal);
       }
       state(model) {
         let limit = this.models.get(model);
@@ -234797,6 +234837,99 @@ var init_model_slots = __esm({
         limit.successes = 0;
         limit.capacity = capacity;
         limit.pool.resize(capacity);
+      }
+    };
+  }
+});
+
+// dist/write-queue.js
+import { lstatSync as lstatSync2 } from "node:fs";
+import { join as join8, relative as relative4, sep as sep4, win32 } from "node:path";
+function pathsOverlap(a, b) {
+  a = fold(a);
+  b = fold(b);
+  return a === "." || b === "." || a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+}
+function normalizeWrites(workspace2, writes) {
+  if (!Array.isArray(writes) || !writes.length)
+    throw new Error("agent writes must be a non-empty array of project-relative paths");
+  const root = resolveProjectPath(workspace2);
+  const paths = /* @__PURE__ */ new Map();
+  for (const raw of writes) {
+    if (typeof raw !== "string" || !raw.trim() || win32.parse(raw).root || raw.includes("\0")) {
+      throw new Error("agent writes must be non-empty project-relative paths");
+    }
+    let current = root;
+    for (const part of raw.split(/[\\/]/)) {
+      if (!part || part === ".")
+        continue;
+      if (process.platform === "win32" && part !== ".." && /:|[. ]$/.test(part))
+        throw new Error("Invalid Windows path in agent writes");
+      current = resolveInside(root, join8(current, part));
+      if (lstatSync2(current, { throwIfNoEntry: false }))
+        current = resolveInside(root, resolveProjectPath(current));
+    }
+    const name = relative4(root, current).split(sep4).join("/") || ".";
+    paths.set(fold(name), name);
+  }
+  return [...paths.values()].sort();
+}
+var fold, WriteQueue;
+var init_write_queue = __esm({
+  "dist/write-queue.js"() {
+    "use strict";
+    init_util2();
+    init_world();
+    fold = (s) => process.platform === "win32" ? s.toLowerCase() : s;
+    WriteQueue = class {
+      tickets = /* @__PURE__ */ new Set();
+      blocked(ticket) {
+        for (const prior of this.tickets) {
+          if (prior === ticket)
+            break;
+          if (prior.workspace !== ticket.workspace || !prior.paths && !ticket.paths)
+            continue;
+          if (!prior.paths || !ticket.paths || prior.paths.some((a) => ticket.paths.some((b) => pathsOverlap(a, b))))
+            return true;
+        }
+        return false;
+      }
+      waits(owner, phase) {
+        const ids = [...this.tickets].filter((t) => t.owner === owner && t.phase === phase && !t.ready.settled).map((t) => t.visitId ?? "");
+        return ids.length ? [...new Set(ids)] : void 0;
+      }
+      cancel(owner, reason) {
+        for (const ticket of this.tickets) {
+          if (ticket.owner !== owner || !ticket.pending)
+            continue;
+          ticket.pending.abort(reason);
+          ticket.ready.reject(reason);
+        }
+      }
+      async run(request, notify, task) {
+        const pending = new AbortController();
+        const ticket = { ...request, workspace: projectKey(request.workspace), ready: new Deferred(), pending };
+        if (!this.blocked(ticket))
+          ticket.ready.resolve();
+        this.tickets.add(ticket);
+        try {
+          if (!ticket.ready.settled) {
+            notify();
+            await ticket.ready.promise;
+            notify();
+          }
+          pending.signal.throwIfAborted();
+          return await task(pending.signal, () => {
+            pending.signal.throwIfAborted();
+            ticket.pending = void 0;
+          });
+        } finally {
+          this.tickets.delete(ticket);
+          for (const next of this.tickets) {
+            if (!next.ready.settled && !this.blocked(next))
+              next.ready.resolve();
+          }
+        }
       }
     };
   }
@@ -234979,6 +235112,7 @@ var init_engine = __esm({
     init_model_failure();
     init_quota_reset();
     init_model_slots();
+    init_write_queue();
     init_util2();
     REALM_BOOTSTRAP = String.raw`
 (() => {
@@ -235164,6 +235298,8 @@ var init_engine = __esm({
       graphCache;
       askPool;
       sharedAskPool;
+      writeQueue;
+      readerSlots = new AbortController();
       modelSlots;
       agentNames = /* @__PURE__ */ new Set();
       anonCounter = 0;
@@ -235211,6 +235347,7 @@ var init_engine = __esm({
         this.onStart = opts.onStart;
         this.askPool = new Pool(opts.meta.maxConcurrency);
         this.sharedAskPool = opts.sharedAskPool ?? new Pool(opts.meta.maxConcurrency);
+        this.writeQueue = opts.writeQueue ?? new WriteQueue();
         this.modelSlots = opts.modelSlots;
         this.autoResumeQuota = opts.autoResumeQuota ?? false;
         this.journal = new Journal(opts.dir, this.readOnly, opts.serializedMeta === void 0);
@@ -235419,6 +235556,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.executing = false;
         this.settled = true;
         this.execGeneration++;
+        this.cancelPendingDispatch();
         try {
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
@@ -235486,7 +235624,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         }
         if (!state)
           this.releaseDispatchGate();
+        else
+          this.cancelPendingDispatch();
         this.notify();
+      }
+      cancelPendingDispatch() {
+        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.readerSlots.abort(DISPATCH_PAUSED);
+        this.readerSlots = new AbortController();
       }
       releaseDispatchGate() {
         this.dispatchGate?.resolve();
@@ -235509,6 +235654,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           throw new Error("Run stopped before dispatch.");
         if (this.meta.pauseState)
           throw DISPATCH_PAUSED;
+      }
+      scheduleWrite(writes, phase, visitId, task) {
+        const paths = writes ?? (this.compile?.writes.length ? ["."] : void 0);
+        return this.writeQueue.run({ owner: this, workspace: this.meta.workspace, paths, phase, visitId }, () => this.notify(), task);
       }
       async dispatch(generation, task) {
         for (; ; ) {
@@ -235835,8 +235984,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           agentName = `@${++this.anonCounter}`;
         }
         let seq = 0;
+        const declared = Array.isArray(opts?.writes) ? [...opts.writes] : opts?.writes;
+        const writes = declared === void 0 ? void 0 : normalizeWrites(this.meta.workspace, declared);
         let prefix2 = opts?.readOnly ? "read-only" : "";
-        let reuseLegacyPrefix = !opts?.readOnly;
+        if (writes)
+          prefix2 = JSON.stringify([prefix2, process.platform === "win32" ? writes.map((s) => s.toLowerCase()).sort() : writes]);
+        const legacyCompatible = !prefix2;
+        let reuseLegacyPrefix = legacyCompatible;
         let reuseImportedPrefix = true;
         const turns = new Pool(1);
         let sessionId;
@@ -235873,8 +236027,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             const legacyKey = legacyKeyForModel(askModel());
             const importedModel = modelId ?? this.meta.resumeCompletedModel ?? askModel();
             const recorded = this.journal.get(key);
-            const legacy = opts?.readOnly ? void 0 : this.journal.get(legacyKey);
-            const imported = this.meta.recomputeDefaultModel && modelId === void 0 ? void 0 : this.lookup(key) ?? this.lookup(keyForModel(importedModel)) ?? (!opts?.readOnly && askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : void 0);
+            const legacy = legacyCompatible ? this.journal.get(legacyKey) : void 0;
+            const imported = this.meta.recomputeDefaultModel && modelId === void 0 ? void 0 : this.lookup(key) ?? this.lookup(keyForModel(importedModel)) ?? (legacyCompatible && askSeq === 1 ? this.lookup(legacyKeyForModel(importedModel)) : void 0);
             const mightReplay = recorded?.k === "ask" || legacy?.k === "ask" || imported?.k === "ask";
             const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
             this.attributeToPhase("asks", phase);
@@ -235884,7 +236038,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             };
             if (!mightReplay)
               queue();
-            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve12, reject) => {
+            return this.facadeOp(`ask ${agentName}#${askSeq}`, (resolve11, reject) => {
               void turns.run(async () => {
                 try {
                   if (generation !== this.execGeneration || this.stopped)
@@ -235898,7 +236052,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     reuseLegacyPrefix = reuseLegacyPrefix && cached2.key === legacyKey;
                     history.push({ prompt: cached2.prompt, result: cached2.result, clarification: cached2.escalated?.answer });
                     this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, visitId, model: cached2.model, tokens: cached2.tokens, cachedTokens: cached2.cachedTokens }, cached2.result);
-                    resolve12(await this.replayValue(cached2, () => cached2.result));
+                    resolve11(await this.replayValue(cached2, () => cached2.result));
                     this.notify();
                     return;
                   }
@@ -235912,7 +236066,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     queue();
                   const send = (task2) => {
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(generation, agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
+                    return this.dispatchAsk(generation, agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly, writes, declared }, sessionId, activityId, key, visitId, phase);
                   };
                   let escalated;
                   let result;
@@ -235938,7 +236092,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     }
                     const reply = await send(task);
                     if (generation !== this.execGeneration || this.stopped) {
-                      resolve12(reply.text);
+                      resolve11(reply.text);
                       return;
                     }
                     write = reply.write;
@@ -235970,7 +236124,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
 Your previous reply failed validation: ${truncate(error2, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                   }
                   if (generation !== this.execGeneration || this.stopped) {
-                    resolve12(result);
+                    resolve11(result);
                     return;
                   }
                   this.journal.append({
@@ -235994,7 +236148,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                   this.notify();
                   this.live(`ask ${agentName}#${askSeq} settled${tokens ? ` (${tokens} tokens${cachedTokens ? `, ${cachedTokens} cached` : ""})` : ""}`);
                   this.enforceBudget();
-                  resolve12(result);
+                  resolve11(result);
                 } catch (err) {
                   if (generation === this.execGeneration) {
                     this.activity.transition(activityId, this.stopped ? "stopped" : "errored", "ask failed", { error: truncate(errLike(err).message, 1e3) });
@@ -236009,12 +236163,12 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
       }
       async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
         let retries = 0;
-        const execute = async (runtime) => {
+        const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
+        const execute = async (runtime, start) => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
           this.checkDispatch(generation);
           this.activity.transition(activityId, "starting", "starting Codex");
           this.notify();
-          const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
           const attempt = async () => {
             if (this.quotaCheck)
               await this.quotaCheck;
@@ -236028,6 +236182,10 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 throw new Error(reason);
               }
             }
+            if (opts?.writes && JSON.stringify(normalizeWrites(this.meta.workspace, opts.declared)) !== JSON.stringify(opts.writes)) {
+              throw new Error("An agent writes path changed while queued. Review the project links before retrying.");
+            }
+            start?.();
             const attemptId = this.activity.beginAttempt(activityId, runtime.version);
             const identity = { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
             const write = sandbox === "read-only" ? void 0 : identity;
@@ -236122,14 +236280,17 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         return this.dispatch(generation, async () => {
           const runtime = await this.prepareRuntime();
           this.checkDispatch(generation);
-          const launch = () => {
-            this.checkDispatch(generation);
-            return this.sharedAskPool.run(() => execute(runtime));
+          const slots = (signal, start) => {
+            const launch = () => {
+              this.checkDispatch(generation);
+              return this.sharedAskPool.run(() => execute(runtime, start), signal);
+            };
+            return this.askPool.run(() => {
+              this.checkDispatch(generation);
+              return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
+            }, signal);
           };
-          return this.askPool.run(() => {
-            this.checkDispatch(generation);
-            return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
-          });
+          return sandbox === "read-only" ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
       }
       prepareRuntime() {
@@ -236366,20 +236527,22 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         }
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
-        return this.facadeOp(`world.run ${cmd}`, (resolve12, reject) => {
-          void this.dispatch(generation, () => {
+        return this.facadeOp(`world.run ${cmd}`, (resolve11, reject) => {
+          void this.dispatch(generation, () => this.scheduleWrite(void 0, phase, visitId, (_, start) => {
+            this.checkDispatch(generation);
+            start();
             const commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
             this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
             return runCommand(commandCwd, cmd, args, options, (child) => this.trackChild(child));
-          }).then((result) => {
+          })).then((result) => {
             if (generation !== this.execGeneration || this.stopped) {
-              resolve12(result);
+              resolve11(result);
               return;
             }
             this.journal.append({ k: "run", key, inputHash, phase, visitId, cmd, args, result });
             this.noteWorldState(inputHash, result.exitCode);
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
-            resolve12(result);
+            resolve11(result);
           }).catch((err) => {
             if (generation === this.execGeneration && !this.stopped && err instanceof WorldError && this.journal.get(key)?.k === "run_started") {
               this.journal.append({
@@ -236417,12 +236580,12 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           });
         }
         const generation = this.execGeneration;
-        return this.facadeOp(label, (resolve12, reject) => {
+        return this.facadeOp(label, (resolve11, reject) => {
           try {
             const result = compute();
             if (generation === this.execGeneration)
               this.journal.append({ ...toEntry(result), key: recordedKey });
-            resolve12(result);
+            resolve11(result);
           } catch (err) {
             const we = err;
             if (we && typeof we === "object" && "code" in we && generation === this.execGeneration) {
@@ -236447,9 +236610,9 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           this.notify();
           this.scheduleSettlementCheck();
         };
-        const promise = new Promise((resolve12, reject) => {
+        const promise = new Promise((resolve11, reject) => {
           run((v) => {
-            resolve12(v);
+            resolve11(v);
             settled();
           }, (e) => {
             reject(e);
@@ -236485,7 +236648,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         });
       }
       artifactFile(id2, p, o) {
-        return this.facadeOp(`artifact.file ${id2}`, (resolve12, reject) => {
+        return this.facadeOp(`artifact.file ${id2}`, (resolve11, reject) => {
           try {
             const resolved = resolveInside(this.meta.workspace, p);
             if (!fs8.existsSync(resolved)) {
@@ -236493,33 +236656,33 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               return;
             }
             this.recordArtifact({ k: "artifact", id: id2, kind: "file", path: p, title: o?.title, description: o?.description, primary: o?.primary, version: 0 });
-            resolve12();
+            resolve11();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactMarkdown(id2, content, o) {
-        return this.facadeOp(`artifact.markdown ${id2}`, (resolve12, reject) => {
+        return this.facadeOp(`artifact.markdown ${id2}`, (resolve11, reject) => {
           try {
             const version3 = Number(this.artifacts.find((a) => a.id === id2)?.version ?? 0) + 1;
             const file = path9.join(this.dir, "artifacts", version3 > 1 ? `${id2}.v${version3}.md` : `${id2}.md`);
             fs8.mkdirSync(path9.dirname(file), { recursive: true });
             fs8.writeFileSync(file, content, "utf8");
             this.recordArtifact({ k: "artifact", id: id2, kind: "markdown", path: file, title: o?.title, description: o?.description, primary: o?.primary, version: version3 });
-            resolve12();
+            resolve11();
           } catch (err) {
             reject(errLike(err));
           }
         });
       }
       artifactChart(id2, spec, options) {
-        return this.facadeOp(`artifact.chart ${id2}`, (resolve12, reject) => {
+        return this.facadeOp(`artifact.chart ${id2}`, (resolve11, reject) => {
           try {
             const changed = this.dashboards.define(id2, spec, options);
             const previous = this.artifacts.find((a) => a.id === id2 && a.kind === "chart");
             if (!changed && previous) {
-              resolve12();
+              resolve11();
               return;
             }
             const version3 = Number(previous?.version ?? 0) + 1;
@@ -236529,7 +236692,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             fs8.writeFileSync(file, renderChart(chart), "utf8");
             this.journal.append({ k: "chart", id: id2, spec, options });
             this.recordArtifact({ k: "artifact", id: id2, kind: "chart", path: file, title: chart.title, description: options?.description, primary: options?.primary, version: version3 });
-            resolve12();
+            resolve11();
           } catch (err) {
             reject(errLike(err));
           }
@@ -236580,7 +236743,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         return this.journal.get(key) ?? (this.importedCache ??= Journal.loadImportedCache(this.dir)).get(key);
       }
       replayValue(entry, decode3) {
-        return this.facadeOp(`replay ${entry.k}`, (resolve12, reject) => {
+        return this.facadeOp(`replay ${entry.k}`, (resolve11, reject) => {
           this.importedReplayOrder ??= new Map([...this.importedCache?.keys() ?? []].map((key, index) => [key, index]));
           const localRank = this.journal.order(entry.key);
           const rank = localRank !== void 0 ? this.importedReplayOrder.size + localRank : this.importedReplayOrder.get(entry.key) ?? Number.MAX_SAFE_INTEGER;
@@ -236588,7 +236751,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             rank,
             deliver: () => {
               try {
-                resolve12(decode3());
+                resolve11(decode3());
               } catch (error2) {
                 reject(error2);
               }
@@ -236705,6 +236868,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           ...this.graphCache,
           nodes: this.graphCache.nodes.map((n) => ({
             ...n,
+            writeWaits: this.writeQueue.waits(this, n.id),
             state: waiting.has(n.id) ? "waiting" : active.has(n.id) ? this.stopped ? "stopped" : "active" : this.phaseNames.has(n.id) ? "settled" : "pending",
             ...this.phaseStats.get(n.id) ?? { asks: 0, worldRuns: 0 }
           }))
@@ -236830,7 +236994,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         return this.activity.output(options);
       }
       waitChange(timeoutMs) {
-        return new Promise((resolve12) => {
+        return new Promise((resolve11) => {
           const storedChanged = () => {
             if (this.isLive())
               return false;
@@ -236848,7 +237012,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             clearTimeout(timer);
             clearInterval(poll);
             this.events.removeListener("change", changed);
-            resolve12(reason);
+            resolve11(reason);
           };
           const changed = () => finish("change");
           const poll = this.isLive() ? void 0 : setInterval(() => {
@@ -236868,6 +237032,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
       runs = /* @__PURE__ */ new Map();
       legacyRunDirs;
       sharedAskPool;
+      writeQueue = new WriteQueue();
       maxActiveAsks;
       modelSlots;
       constructor(workspace2, options = {}) {
@@ -236930,6 +237095,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             meta: meta2,
             sharedAskPool: this.sharedAskPool,
             modelSlots: this.modelSlots,
+            writeQueue: this.writeQueue,
             autoResumeQuota: this.options.autoResumeQuota
           });
           run.saveMeta();
@@ -236999,6 +237165,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             importedCache: imported,
             sharedAskPool: this.sharedAskPool,
             modelSlots: this.modelSlots,
+            writeQueue: this.writeQueue,
             autoResumeQuota: this.options.autoResumeQuota
           });
           let committed = false;
@@ -237047,6 +237214,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             serializedMeta,
             sharedAskPool: this.sharedAskPool,
             modelSlots: this.modelSlots,
+            writeQueue: this.writeQueue,
             autoResumeQuota: this.options.autoResumeQuota,
             readOnly: path9.resolve(root) !== path9.resolve(runsDir),
             onStart: (run) => {
@@ -237457,19 +237625,7 @@ var init_models = __esm({
 });
 
 // dist/history.js
-import * as fs12 from "node:fs";
 import * as path13 from "node:path";
-function resolveProjectPath(file) {
-  return process.platform === "win32" ? fs12.realpathSync.native(file) : fs12.realpathSync(file);
-}
-function projectKey(project) {
-  let key = path13.resolve(project);
-  try {
-    key = resolveProjectPath(key);
-  } catch {
-  }
-  return process.platform === "win32" ? key.toLowerCase() : key;
-}
 function modelKey({ models, model }) {
   const ids = models ?? [model];
   if (!Array.isArray(ids) || !ids.length || ids.some((id2) => typeof id2 !== "string" || !id2.trim()))
@@ -237563,6 +237719,8 @@ var init_history = __esm({
   "dist/history.js"() {
     "use strict";
     init_engine();
+    init_world();
+    init_world();
   }
 });
 
@@ -237698,6 +237856,9 @@ function mountWorkflowUI(document, window) {
   let selection = { phaseId: "" };
   function matches(phaseId, visitId) {
     return (!selection.phaseId || selection.phaseId === phaseId) && (!scope || scope.has(visitId));
+  }
+  function writeWait(node2) {
+    return node2.writeWaits?.some((id2) => !scope || scope.has(id2)) ? "\u041F\u0443\u0442\u044C \u0437\u0430\u043D\u044F\u0442 \u0434\u0440\u0443\u0433\u043E\u0439 \u0437\u0430\u043F\u0438\u0441\u044C\u044E" : "";
   }
   function select2(value = { phaseId: "" }, focusGraph = false) {
     selection = value;
@@ -237964,11 +238125,12 @@ function mountWorkflowUI(document, window) {
         const count3 = scope ? new Set((options.calls || []).filter((a) => a.phaseId === n.id && scope.has(a.visitId)).map((a) => a.name)).size : n.agentCount || 0;
         const outside = active && !active.has(n.id);
         const skipped = outside && !options.truncated && !legacy && !round.visits.some((v) => v.name === n.id) && (turn || route.some((v) => v.exitReason)) && rounds.some((r) => r.loop === round.loop && r.visits.some((v) => v.name === n.id));
-        const state = outside ? "pending" : repeat2 ? "settled" : n.state;
+        const conflict = writeWait(n);
+        const state = outside ? "pending" : conflict ? "waiting" : repeat2 ? "settled" : n.state;
         const tone = n.id === turn ? " returning" : round && n.id === route[0].name ? " entry" : "";
-        const status2 = skipped ? "\u041F\u0440\u043E\u043F\u0443\u0441\u043A" : outside ? options.truncated ? "\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445" : "\u0412\u043D\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438" : n.id === turn ? "\u041F\u043E\u0432\u0442\u043E\u0440" : active && state === "settled" ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : states[state] || states.pending;
+        const status2 = skipped ? "\u041F\u0440\u043E\u043F\u0443\u0441\u043A" : outside ? options.truncated ? "\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445" : "\u0412\u043D\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438" : conflict ? "\u041F\u0443\u0442\u044C \u0437\u0430\u043D\u044F\u0442" : n.id === turn ? "\u041F\u043E\u0432\u0442\u043E\u0440" : active && state === "settled" ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : states[state] || states.pending;
         const hint = n.hint, batch2 = count3 > 1 ? options.agentCount(count3) : "";
-        const title = [n.label, batch2, hint].filter(Boolean).join("\n");
+        const title = [n.label, batch2, conflict, hint].filter(Boolean).join("\n");
         const group = svg("g", {
           transform: "translate(" + p.x + "," + p.y + ")",
           class: "phase-node " + state + tone + (selection.phaseId === n.id ? " selected" : ""),
@@ -238180,7 +238342,7 @@ function mountWorkflowUI(document, window) {
       container.append(el("div", "\u0421\u043D\u0438\u043C\u043E\u043A \u043D\u0435\u043F\u043E\u043B\u043D\u044B\u0439. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, forecast, graph, select: select2, matches, progress, usageValue, agentStates, agentStatus, get selection() {
+  return { row, forecast, graph, select: select2, matches, writeWait, progress, usageValue, agentStates, agentStatus, get selection() {
     return selection;
   } };
 }
@@ -238544,6 +238706,7 @@ function startPanel(environment, mount) {
     const inputs = [...new Set(graph.edges.filter((e) => e.to === n.id).map((e) => e.from))];
     text("phase-detail", [
       scoped ? n.label : n.label + " \u2014 " + (states[n.state] || n.state),
+      ui.writeWait(n),
       agentCount(new Set(calls.map((a) => a.name)).size),
       quantity(scoped ? calls.length : n.asks, "\u0437\u0430\u043F\u0440\u043E\u0441", "\u0437\u0430\u043F\u0440\u043E\u0441\u0430", "\u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432"),
       !scoped && quantity(n.worldRuns, "\u043A\u043E\u043C\u0430\u043D\u0434\u0430", "\u043A\u043E\u043C\u0430\u043D\u0434\u044B", "\u043A\u043E\u043C\u0430\u043D\u0434"),
@@ -239575,7 +239738,7 @@ var init_panel = __esm({
     <button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button>
   </div><a id="agent-output-link" href="#output-title" hidden>\u041A \u0432\u044B\u0432\u043E\u0434\u0443 \u0430\u0433\u0435\u043D\u0442\u0430 \u2193</a><p id="agent-visibility" class="subtle" role="status"></p><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div>
   <div class="output-pane"><div class="output-heading"><h3 id="output-title" tabindex="-1">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div id="detail-links" class="artifact-actions" hidden><a id="ask-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0437\u0430\u043F\u0440\u043E\u0441</a><a id="agent-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0430\u0433\u0435\u043D\u0442\u0430</a><a id="agent-phase-link" hidden>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0437\u0443</a></div><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
-<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0445\u043E\u0434 \u0438\u043B\u0438 \u0444\u0430\u0437\u0443, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u044B, \u0432\u0440\u0435\u043C\u044F \u0438 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div>
+<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0445\u043E\u0434 \u0438\u043B\u0438 \u0444\u0430\u0437\u0443, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u044B, \u0432\u0440\u0435\u043C\u044F \u0438 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442 \u0438\u043B\u0438 \u043F\u0443\u0442\u044C \u0437\u0430\u043D\u044F\u0442</span></div>
 ${TIMELINE}
 <div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><a id="phase-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0444\u0430\u0437\u0443</a><ol id="phase-instances" class="edge-list" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0444\u0430\u0437\u044B" hidden></ol><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
 <section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
@@ -239635,14 +239798,14 @@ ${UI_CSS}
 });
 
 // dist/run-export.js
-import * as fs13 from "node:fs";
+import * as fs12 from "node:fs";
 import * as path14 from "node:path";
 function publishedArtifacts(run) {
   return run.journal.all().filter((entry) => entry.k === "artifact");
 }
 function inside(root, file) {
-  const relative8 = path14.relative(root, file);
-  return relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path14.sep) && !path14.isAbsolute(relative8);
+  const relative9 = path14.relative(root, file);
+  return relative9 !== "" && relative9 !== ".." && !relative9.startsWith(".." + path14.sep) && !path14.isAbsolute(relative9);
 }
 function localArtifact(run, artifact) {
   if (!artifact.path)
@@ -239653,14 +239816,14 @@ function localArtifact(run, artifact) {
     const candidate = path14.resolve(isFile ? root : run.dir, artifact.path);
     if (!inside(root, candidate))
       return void 0;
-    const runRoot = fs13.realpathSync(run.dir);
-    const realRoot = fs13.realpathSync(root);
-    const file = fs13.realpathSync(candidate);
+    const runRoot = fs12.realpathSync(run.dir);
+    const realRoot = fs12.realpathSync(root);
+    const file = fs12.realpathSync(candidate);
     if (!inside(realRoot, file))
       return void 0;
     if (isFile ? inside(path14.dirname(runRoot), file) : !inside(runRoot, realRoot))
       return void 0;
-    const stats = fs13.statSync(file);
+    const stats = fs12.statSync(file);
     if (!stats.isFile())
       return void 0;
     return { file, size: stats.size, name: path14.basename(candidate) };
@@ -239743,7 +239906,7 @@ var init_run_export = __esm({
 });
 
 // dist/viewer.js
-import * as fs14 from "node:fs";
+import * as fs13 from "node:fs";
 import * as path15 from "node:path";
 import { pipeline } from "node:stream";
 import { createServer as createServer2 } from "node:http";
@@ -239787,7 +239950,7 @@ var init_viewer = __esm({
       start() {
         if (this.starting)
           return this.starting;
-        this.starting = new Promise((resolve12, reject) => {
+        this.starting = new Promise((resolve11, reject) => {
           const server2 = createServer2((req, res) => this.handle(req, res));
           this.server = server2;
           server2.on("error", (err) => {
@@ -239802,7 +239965,7 @@ var init_viewer = __esm({
             }
             this.origin = `http://127.0.0.1:${address2.port}`;
             server2.unref();
-            resolve12(this.origin);
+            resolve11(this.origin);
           });
         });
         return this.starting;
@@ -239942,8 +240105,8 @@ var init_viewer = __esm({
         const store = new Store(run.meta.workspace);
         let projectCatalog = false;
         try {
-          const relative8 = path15.relative(project, resolveProjectPath(store.projectSavedDir()));
-          projectCatalog = relative8 !== "" && relative8 !== ".." && !relative8.startsWith(".." + path15.sep) && !path15.isAbsolute(relative8);
+          const relative9 = path15.relative(project, resolveProjectPath(store.projectSavedDir()));
+          projectCatalog = relative9 !== "" && relative9 !== ".." && !relative9.startsWith(".." + path15.sep) && !path15.isAbsolute(relative9);
         } catch {
         }
         const name = params.get("name");
@@ -239996,7 +240159,7 @@ var init_viewer = __esm({
         }
         let descriptor;
         try {
-          descriptor = fs14.openSync(artifact.file, fs14.constants.O_RDONLY | (fs14.constants.O_NOFOLLOW ?? 0) | (fs14.constants.O_NONBLOCK ?? 0));
+          descriptor = fs13.openSync(artifact.file, fs13.constants.O_RDONLY | (fs13.constants.O_NOFOLLOW ?? 0) | (fs13.constants.O_NONBLOCK ?? 0));
         } catch {
           this.error(res, 404, "Published artifact file not available.");
           return;
@@ -240011,7 +240174,7 @@ var init_viewer = __esm({
           res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);
         } else
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        pipeline(fs14.createReadStream(artifact.file, { fd: descriptor, end: download ? void 0 : ARTIFACT_PREVIEW_LIMIT - 1 }), res, () => void 0);
+        pipeline(fs13.createReadStream(artifact.file, { fd: descriptor, end: download ? void 0 : ARTIFACT_PREVIEW_LIMIT - 1 }), res, () => void 0);
       }
       export(run, params, res) {
         const format = params.get("format");
@@ -240120,7 +240283,7 @@ data: ${snapshot}
         this.server = void 0;
         this.starting = void 0;
         if (server2)
-          await new Promise((resolve12) => server2.close(() => resolve12()));
+          await new Promise((resolve11) => server2.close(() => resolve11()));
       }
     };
   }
@@ -240206,6 +240369,7 @@ function inspectionResult(run, recent) {
       id: String(index),
       label: timeline[index].label,
       state: phase.state,
+      writeWaits: phase.writeWaits?.slice(-128).map(inspectionId),
       agentCount: new Set(timeline[index].agents.map((agent) => agent.name)).size,
       hint: phase.branches?.length ? "\u0412\u0435\u0442\u0432\u043B\u0435\u043D\u0438\u0435" : void 0
     })),
@@ -240350,7 +240514,7 @@ var init_mcp_app = __esm({
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + ui.agentStatus(a))].filter(Boolean).join(" \xB7 ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], ui.writeWait(node), node.hint, ...agents.map(a => a.name + " \xB7 " + ui.agentStatus(a))].filter(Boolean).join(" \xB7 ")
         : "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0437\u0443 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.");
     }
     const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
@@ -240635,7 +240799,7 @@ button:hover{background:var(--tint)}
 });
 
 // dist/schedules.js
-import * as fs15 from "node:fs";
+import * as fs14 from "node:fs";
 import * as path16 from "node:path";
 function occurrenceId(schedule) {
   return `wf-scheduled-${sha256(JSON.stringify([schedule.id, schedule.nextAt])).slice(0, 32)}`;
@@ -240727,15 +240891,15 @@ var init_schedules = __esm({
         return path16.join(this.root, id2);
       }
       ids() {
-        if (!fs15.existsSync(this.root))
+        if (!fs14.existsSync(this.root))
           return [];
-        return fs15.readdirSync(this.root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && SCHEDULE_ID.test(entry.name)).map((entry) => entry.name).sort();
+        return fs14.readdirSync(this.root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && SCHEDULE_ID.test(entry.name)).map((entry) => entry.name).sort();
       }
       read(id2) {
         const file = path16.join(this.directory(id2), "schedule.json");
-        if (!fs15.existsSync(file))
+        if (!fs14.existsSync(file))
           return void 0;
-        const schedule = JSON.parse(fs15.readFileSync(file, "utf8"));
+        const schedule = JSON.parse(fs14.readFileSync(file, "utf8"));
         if (schedule?.version !== 1 || schedule.id !== id2 || !schedule.plan || scheduleId(schedule.plan) !== id2 || schedule.plan.scriptDigest !== sha256(schedule.plan.script) || typeof schedule.enabled !== "boolean" || typeof schedule.nextAt !== "string" || !Number.isFinite(Date.parse(schedule.nextAt))) {
           throw new Error(`Invalid or modified schedule ${id2}.`);
         }
@@ -240746,7 +240910,7 @@ var init_schedules = __esm({
       }
       save(schedule) {
         const dir = this.directory(schedule.id);
-        fs15.mkdirSync(dir, { recursive: true, mode: 448 });
+        fs14.mkdirSync(dir, { recursive: true, mode: 448 });
         const release = acquireWorkflowOwner(dir, `schedule ${schedule.id}`);
         try {
           const current = this.read(schedule.id);
@@ -240766,7 +240930,7 @@ var init_schedules = __esm({
       }
       disable(id2) {
         const dir = this.directory(id2);
-        if (!fs15.existsSync(dir))
+        if (!fs14.existsSync(dir))
           throw new Error(`No schedule "${id2}".`);
         const release = acquireWorkflowOwner(dir, `schedule ${id2}`);
         try {
@@ -240827,7 +240991,7 @@ var init_schedules = __esm({
             }
           }
           const plan = schedule.plan;
-          if (fs15.realpathSync(plan.workspace) !== plan.workspace || !fs15.statSync(plan.workspace).isDirectory()) {
+          if (fs14.realpathSync(plan.workspace) !== plan.workspace || !fs14.statSync(plan.workspace).isDirectory()) {
             throw new Error("The scheduled workspace is no longer the approved working directory.");
           }
           run = this.findRun(runId) ?? this.engine.createRun({
@@ -240862,13 +241026,13 @@ var init_schedules = __esm({
       findRun(id2) {
         if (!/^wf-scheduled-[a-f0-9]{32}$/.test(id2))
           throw new Error("Invalid scheduled run id.");
-        if (!fs15.existsSync(path16.join(this.engine.runsDir(), id2, "meta.json")))
+        if (!fs14.existsSync(path16.join(this.engine.runsDir(), id2, "meta.json")))
           return void 0;
         return this.engine.getRun(id2);
       }
       checkDraft(run, plan) {
         const meta2 = run.meta;
-        if (run.readOnly || meta2.workspace !== plan.workspace || meta2.scriptDigest !== plan.scriptDigest || sha256(fs15.readFileSync(meta2.scriptPath, "utf8")) !== plan.scriptDigest || JSON.stringify(meta2.savedWorkflow) !== JSON.stringify(plan.savedWorkflow) || JSON.stringify(meta2.args) !== JSON.stringify(plan.args) || (meta2.model ?? null) !== plan.model || meta2.sandbox !== plan.permissions.sandbox || meta2.worldCommands !== plan.permissions.worldCommands || meta2.maxTokens !== plan.maxTokens || meta2.maxConcurrency !== plan.maxConcurrency) {
+        if (run.readOnly || meta2.workspace !== plan.workspace || meta2.scriptDigest !== plan.scriptDigest || sha256(fs14.readFileSync(meta2.scriptPath, "utf8")) !== plan.scriptDigest || JSON.stringify(meta2.savedWorkflow) !== JSON.stringify(plan.savedWorkflow) || JSON.stringify(meta2.args) !== JSON.stringify(plan.args) || (meta2.model ?? null) !== plan.model || meta2.sandbox !== plan.permissions.sandbox || meta2.worldCommands !== plan.permissions.worldCommands || meta2.maxTokens !== plan.maxTokens || meta2.maxConcurrency !== plan.maxConcurrency) {
           throw new Error(`Reserved draft ${run.id} differs from the approved schedule.`);
         }
       }
@@ -240877,7 +241041,7 @@ var init_schedules = __esm({
 });
 
 // dist/tools.js
-import * as fs16 from "node:fs";
+import * as fs15 from "node:fs";
 import * as path17 from "node:path";
 import * as vm2 from "node:vm";
 import { createHmac, randomBytes as randomBytes4 } from "node:crypto";
@@ -241158,7 +241322,7 @@ async function saveWorkflow(ctx, args) {
   }
   const workspace2 = await selectWorkspace(ctx, sourceRun && args.workspace === void 0 ? { workspace: sourceRun.meta.workspace } : args);
   const catalog = new Store(workspace2);
-  const script = sourceRun ? fs16.readFileSync(sourceRun.meta.scriptPath, "utf8") : oneOf(args, "script", "script_path", (value) => fs16.readFileSync(path17.resolve(workspace2, String(value)), "utf8"));
+  const script = sourceRun ? fs15.readFileSync(sourceRun.meta.scriptPath, "utf8") : oneOf(args, "script", "script_path", (value) => fs15.readFileSync(path17.resolve(workspace2, String(value)), "utf8"));
   if (script === void 0)
     throw new Error("a saved workflow script is required");
   if (sourceRun?.meta.scriptDigest && sourceRun.meta.scriptDigest !== sha256(script)) {
@@ -241214,7 +241378,7 @@ function preparedScript(run) {
   if (run.meta.status !== "awaiting_confirmation") {
     throw new Error("run " + run.id + " is " + run.meta.status + ", not awaiting confirmation");
   }
-  const script = fs16.readFileSync(run.meta.scriptPath, "utf8");
+  const script = fs15.readFileSync(run.meta.scriptPath, "utf8");
   if (run.meta.scriptDigest && sha256(script) !== run.meta.scriptDigest) {
     throw new Error("Workflow script changed after preparation. Prepare the current script for confirmation again.");
   }
@@ -241296,6 +241460,9 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
     return draftView(ctx, run, script, compiled);
   });
 }
+function draftWrites(workspace2, { writes }) {
+  return writes.length ? writes.map(({ agent, paths }) => ({ agent, paths: paths && normalizeWrites(workspace2, paths) })) : void 0;
+}
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
   if (!compiled.ok)
     throw new Error(formatDiagnostics(compiled.diagnostics));
@@ -241327,6 +241494,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
       commands: compiled.commands,
       namedSubagents: compiled.agentNames.length,
       roles: compiled.agentNames,
+      writes: draftWrites(run.meta.workspace, compiled),
       holes: compiled.holes.map((hole) => hole.name),
       models: {
         default: run.meta.model ?? "(codex default)",
@@ -241344,10 +241512,10 @@ async function workflowRerun(ctx, args) {
     throw new Error("Select a finished workflow run to rerun.");
   }
   const scriptPath = path17.join(source.dir, "script.ts");
-  if (!scriptDigest || !fs16.lstatSync(scriptPath, { throwIfNoEntry: false })?.isFile()) {
+  if (!scriptDigest || !fs15.lstatSync(scriptPath, { throwIfNoEntry: false })?.isFile()) {
     throw new Error("The source run has no regular script with a recorded digest to verify.");
   }
-  const script = fs16.readFileSync(scriptPath, "utf8");
+  const script = fs15.readFileSync(scriptPath, "utf8");
   if (sha256(script) !== scriptDigest)
     throw new Error("The source run's script changed since preparation.");
   const compiled = compileWorkflow(scriptPath, script, "run");
@@ -241356,6 +241524,7 @@ async function workflowRerun(ctx, args) {
   if (worldCommands === "deny" && compiled.commands.length) {
     throw new Error("External command execution is denied for this workflow.");
   }
+  draftWrites(workspace2, compiled);
   const draft = ctx.engine.createRun({
     name,
     workspace: workspace2,
@@ -241405,7 +241574,7 @@ async function workflowCreate(ctx, args, plan) {
   } else if (source === "path") {
     const p = String(args.path);
     const resolved = path17.resolve(workspace2, p);
-    script = fs16.readFileSync(resolved, "utf8");
+    script = fs15.readFileSync(resolved, "utf8");
     name = name ?? path2name(resolved);
   } else {
     script = String(args.script);
@@ -241425,6 +241594,11 @@ async function workflowCreate(ctx, args, plan) {
   const worldCommands = worldCommandPolicy(args.world_commands);
   if (worldCommands === "deny" && compiled.commands.length) {
     return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
+  }
+  try {
+    draftWrites(workspace2, compiled);
+  } catch (error2) {
+    return { text: json({ compiled: false, diagnostics: error2.message, draftPath }) };
   }
   const run = engine.createRun({
     plan,
@@ -241477,8 +241651,8 @@ function workflowAmend(ctx, args) {
       throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
     if (!old.isLive())
       old.assertCanReplay();
-    const before = fs16.readFileSync(old.meta.scriptPath, "utf8");
-    const script = oneOf(args, "script", "path", (value) => fs16.readFileSync(path17.resolve(old.meta.workspace, String(value)), "utf8"));
+    const before = fs15.readFileSync(old.meta.scriptPath, "utf8");
+    const script = oneOf(args, "script", "path", (value) => fs15.readFileSync(path17.resolve(old.meta.workspace, String(value)), "utf8"));
     if (script === before)
       throw new Error("script_unchanged: the proposed script equals the one used by the run");
     const after = script ?? before;
@@ -241511,7 +241685,7 @@ function workflowFillHole(ctx, args) {
   const run = ctx.engine.getRun(reqRunId(args));
   const prepare = () => {
     run.assertWritable();
-    const fill = oneOf(args, "script", "path", (value) => fs16.readFileSync(path17.resolve(run.meta.workspace, String(value)), "utf8"));
+    const fill = oneOf(args, "script", "path", (value) => fs15.readFileSync(path17.resolve(run.meta.workspace, String(value)), "utf8"));
     if (fill === void 0)
       throw new Error("pass the fill body as script or path");
     const holeKey = String(args.hole ?? "");
@@ -241519,7 +241693,7 @@ function workflowFillHole(ctx, args) {
     if (!hole) {
       throw new Error(`run ${run.id} is ${run.meta.status} and waits at no hole "${holeKey}"; holes: ${[...run.holesPending.values()].map((item) => item.name).join(", ") || "none"}`);
     }
-    const before = fs16.readFileSync(run.meta.scriptPath, "utf8");
+    const before = fs15.readFileSync(run.meta.scriptPath, "utf8");
     const { source: after, spliced } = spliceHoleFills(before, { [hole.name]: fill });
     if (!spliced.includes(hole.name))
       throw new Error(`no unfilled hole named "${hole.name}" in this run's script`);
@@ -241569,6 +241743,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
     workspace: run.meta.workspace,
     scriptPath: run.meta.scriptPath,
     phases: compiled.phases,
+    writes: draftWrites(run.meta.workspace, compiled),
     estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : void 0),
     changes: {
       diff: revisionDiff(before, after),
@@ -241629,7 +241804,7 @@ async function evalSnippet(ctx, args) {
   const workspace2 = await selectWorkspace(ctx, args);
   if (args.code === void 0 === (args.path === void 0))
     throw new Error("pass exactly one of code / path");
-  const code = args.code !== void 0 ? String(args.code) : fs16.readFileSync(path17.resolve(workspace2, String(args.path)), "utf8");
+  const code = args.code !== void 0 ? String(args.code) : fs15.readFileSync(path17.resolve(workspace2, String(args.path)), "utf8");
   const timeoutMs = clamp(Number(args.timeout_ms ?? 6e4), 1e3, 6e5);
   const snippetPath = path17.join(workspace2, ".codex-workflow", "drafts", "snippet.ts");
   const compiled = compileWorkflow(snippetPath, code, "snippet");
@@ -241639,10 +241814,22 @@ async function evalSnippet(ctx, args) {
   if (compiled.commands.length && args.allow_commands !== true) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
+  const snippet = { ended: false };
   const logs = [];
   const bridge2 = {
     log: (...values) => logs.push(values.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ")),
-    worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd) ? runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o) : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+    worldRun: async (cmd, cargs = [], o = {}) => {
+      if (snippet.ended)
+        throw new Error("Snippet already ended.");
+      if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+        throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+      }
+      return ctx.engine.writeQueue.run({ owner: snippet, workspace: workspace2 }, () => {
+      }, (_, start) => {
+        start();
+        return runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o);
+      });
+    },
     filesGlob: (pattern) => globFiles(workspace2, pattern),
     filesRead: (file, o) => readFileCapped(workspace2, file, o?.maxBytes),
     filesGrep: (pattern, glob, o) => grepFiles(workspace2, pattern, glob, o?.maxResults),
@@ -241654,17 +241841,19 @@ async function evalSnippet(ctx, args) {
   };
   const context = realmContext(bridge2);
   const execJs = buildExecSource(code);
-  const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
-  main2.catch(() => void 0);
   let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-  });
   let result;
   try {
+    const main2 = new vm2.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
+    main2.catch(() => void 0);
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+    });
     result = await Promise.race([main2, timeout]);
   } finally {
     clearTimeout(timer);
+    snippet.ended = true;
+    ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
   }
   return { text: json({ compiled: true, logs, result }) };
 }
@@ -241698,13 +241887,13 @@ async function callerWorkspace(ctx, args, required2 = false) {
   if (value === void 0)
     return void 0;
   try {
-    if (typeof value !== "string" || !path17.isAbsolute(value) || !fs16.existsSync(value) || !fs16.statSync(value).isDirectory()) {
+    if (typeof value !== "string" || !path17.isAbsolute(value) || !fs15.existsSync(value) || !fs15.statSync(value).isDirectory()) {
       throw new Error("workspace must be an existing absolute working directory");
     }
-    const workspace2 = fs16.realpathSync(value);
+    const workspace2 = fs15.realpathSync(value);
     if (!explicit && ctx.pluginRoot) {
-      const relative8 = path17.relative(fs16.realpathSync(ctx.pluginRoot), workspace2);
-      if (relative8 === "" || !relative8.startsWith(".." + path17.sep) && relative8 !== ".." && !path17.isAbsolute(relative8)) {
+      const relative9 = path17.relative(fs15.realpathSync(ctx.pluginRoot), workspace2);
+      if (relative9 === "" || !relative9.startsWith(".." + path17.sep) && relative9 !== ".." && !path17.isAbsolute(relative9)) {
         throw new Error("caller workspace is unknown: pass workspace as the absolute project working directory, not the plugin directory");
       }
     }
@@ -241755,6 +241944,7 @@ var init_tools = __esm({
     init_models();
     init_viewer();
     init_history();
+    init_write_queue();
     init_mcp_app();
     init_schedules();
     init_planner();
@@ -242862,7 +243052,7 @@ var init_stdio2 = __esm({
         if (this._process) {
           throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
         }
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve11, reject) => {
           this._process = (0, import_cross_spawn4.default)(this._serverParams.command, this._serverParams.args ?? [], {
             // merge default env with server env because mcp server needs some env vars
             env: {
@@ -242879,7 +243069,7 @@ var init_stdio2 = __esm({
             this.onerror?.(error2);
           });
           this._process.on("spawn", () => {
-            resolve12();
+            resolve11();
           });
           this._process.on("close", (_code) => {
             this._process = void 0;
@@ -242944,22 +243134,22 @@ var init_stdio2 = __esm({
         if (this._process) {
           const processToClose = this._process;
           this._process = void 0;
-          const closePromise = new Promise((resolve12) => {
+          const closePromise = new Promise((resolve11) => {
             processToClose.once("close", () => {
-              resolve12();
+              resolve11();
             });
           });
           try {
             processToClose.stdin?.end();
           } catch {
           }
-          await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
+          await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
           if (processToClose.exitCode === null) {
             try {
               processToClose.kill("SIGTERM");
             } catch {
             }
-            await Promise.race([closePromise, new Promise((resolve12) => setTimeout(resolve12, 2e3).unref())]);
+            await Promise.race([closePromise, new Promise((resolve11) => setTimeout(resolve11, 2e3).unref())]);
           }
           if (processToClose.exitCode === null) {
             try {
@@ -242971,15 +243161,15 @@ var init_stdio2 = __esm({
         this._readBuffer.clear();
       }
       send(message) {
-        return new Promise((resolve12) => {
+        return new Promise((resolve11) => {
           if (!this._process?.stdin) {
             throw new Error("Not connected");
           }
           const json2 = serializeMessage(message);
           if (this._process.stdin.write(json2)) {
-            resolve12();
+            resolve11();
           } else {
-            this._process.stdin.once("drain", resolve12);
+            this._process.stdin.once("drain", resolve11);
           }
         });
       }
@@ -242993,20 +243183,20 @@ __export(doctor_exports, {
   demo: () => demo,
   doctor: () => doctor
 });
-import * as fs17 from "node:fs";
+import * as fs16 from "node:fs";
 import * as os5 from "node:os";
 import * as path18 from "node:path";
 function directoryCheck(directory2, forStorage = false) {
   try {
     let candidate = directory2;
-    let stat = fs17.statSync(candidate, { throwIfNoEntry: false });
+    let stat = fs16.statSync(candidate, { throwIfNoEntry: false });
     while (forStorage && !stat) {
       candidate = path18.dirname(candidate);
-      stat = fs17.statSync(candidate, { throwIfNoEntry: false });
+      stat = fs16.statSync(candidate, { throwIfNoEntry: false });
     }
     if (!stat?.isDirectory())
       throw new Error(candidate + " is not a directory");
-    fs17.accessSync(candidate, fs17.constants.R_OK | fs17.constants.X_OK | fs17.constants.W_OK);
+    fs16.accessSync(candidate, fs16.constants.R_OK | fs16.constants.X_OK | fs16.constants.W_OK);
     return { ok: true, path: directory2 };
   } catch (error2) {
     return { ok: false, path: directory2, error: error2.message };
@@ -243068,11 +243258,11 @@ async function doctor(entry, pluginRoot2, workspace2) {
   return { ok: Object.values(checks).every((check) => check.ok), checks };
 }
 async function demo(entry) {
-  const root = fs17.mkdtempSync(path18.join(os5.tmpdir(), "workflow-demo-"));
+  const root = fs16.mkdtempSync(path18.join(os5.tmpdir(), "workflow-demo-"));
   try {
     const workspace2 = path18.join(root, "project");
-    fs17.mkdirSync(workspace2);
-    fs17.writeFileSync(path18.join(workspace2, "sample.txt"), "First line\nSecond line\n", "utf8");
+    fs16.mkdirSync(workspace2);
+    fs16.writeFileSync(path18.join(workspace2, "sample.txt"), "First line\nSecond line\n", "utf8");
     const env = {
       CODEX_WF_ROOT: workspace2,
       CODEX_HOME: path18.join(root, "codex-home"),
@@ -243116,7 +243306,7 @@ async function demo(entry) {
       return { status: status2, phases, reports, result };
     });
   } finally {
-    fs17.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs16.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 var MCP_TIMEOUT;
@@ -243133,13 +243323,13 @@ var init_doctor = __esm({
 });
 
 // dist/maintenance.js
-import * as fs18 from "node:fs";
+import * as fs17 from "node:fs";
 import * as path19 from "node:path";
 function runLogs(dir) {
-  const root = fs18.realpathSync(dir);
+  const root = fs17.realpathSync(dir);
   return LOGS.flatMap((name) => {
     const file = path19.join(root, name);
-    const stat = fs18.lstatSync(file, { throwIfNoEntry: false });
+    const stat = fs17.lstatSync(file, { throwIfNoEntry: false });
     return stat?.isFile() ? [{ name, bytes: stat.size, mtime: stat.mtimeMs, inode: stat.ino }] : [];
   });
 }
@@ -243163,13 +243353,13 @@ function pruneRunLogs(engine, options) {
   for (const candidate of runs) {
     const run = engine.getRun(candidate.run_id);
     run.withOwnership(() => {
-      const root = fs18.realpathSync(run.dir);
-      const store = fs18.realpathSync(engine.runsDir());
+      const root = fs17.realpathSync(run.dir);
+      const store = fs17.realpathSync(engine.runsDir());
       if (path19.dirname(root) !== store || path19.basename(root) !== run.id || !RETAINED_STATUSES.has(run.meta.status) || JSON.stringify(runLogs(root)) !== JSON.stringify(candidate.files)) {
         throw new Error("Logs for " + run.id + " changed. Review a new preview.");
       }
       for (const file of candidate.files)
-        fs18.unlinkSync(path19.join(root, file.name));
+        fs17.unlinkSync(path19.join(root, file.name));
       run.meta.logsPruned = true;
       run.saveMeta();
       removed++;
@@ -243190,7 +243380,7 @@ var init_maintenance = __esm({
 
 // dist/run-publish.js
 import { createHash as createHash5 } from "node:crypto";
-import * as fs19 from "node:fs";
+import * as fs18 from "node:fs";
 import * as os6 from "node:os";
 import * as path20 from "node:path";
 function destinationPath(destination, run) {
@@ -243199,19 +243389,19 @@ function destinationPath(destination, run) {
   const resolved = path20.resolve(destination);
   let parent;
   try {
-    parent = fs19.realpathSync(path20.dirname(resolved));
-    if (!fs19.statSync(parent).isDirectory())
+    parent = fs18.realpathSync(path20.dirname(resolved));
+    if (!fs18.statSync(parent).isDirectory())
       throw new Error("Not a directory.");
   } catch (error2) {
     throw new Error("The publication destination parent must be an existing directory.", { cause: error2 });
   }
   const target = path20.join(parent, path20.basename(resolved));
-  const history = fs19.realpathSync(path20.dirname(run.dir));
-  const relative8 = path20.relative(history, target);
-  if (!relative8 || !path20.isAbsolute(relative8) && relative8 !== ".." && !relative8.startsWith(".." + path20.sep)) {
+  const history = fs18.realpathSync(path20.dirname(run.dir));
+  const relative9 = path20.relative(history, target);
+  if (!relative9 || !path20.isAbsolute(relative9) && relative9 !== ".." && !relative9.startsWith(".." + path20.sep)) {
     throw new Error("The publication destination cannot be inside run history.");
   }
-  if (fs19.lstatSync(target, { throwIfNoEntry: false }))
+  if (fs18.lstatSync(target, { throwIfNoEntry: false }))
     throw new Error("The publication destination already exists.");
   return target;
 }
@@ -243249,25 +243439,25 @@ function hashAttachment(source, copy, id2) {
   let input;
   let output;
   try {
-    input = fs19.openSync(source, fs19.constants.O_RDONLY | (fs19.constants.O_NOFOLLOW ?? 0) | (fs19.constants.O_NONBLOCK ?? 0));
-    if (!fs19.fstatSync(input).isFile())
+    input = fs18.openSync(source, fs18.constants.O_RDONLY | (fs18.constants.O_NOFOLLOW ?? 0) | (fs18.constants.O_NONBLOCK ?? 0));
+    if (!fs18.fstatSync(input).isFile())
       throw new Error("Not a regular file.");
     if (copy)
-      output = fs19.openSync(copy, "wx", 384);
-    for (let count2 = fs19.readSync(input, buffer); count2 > 0; count2 = fs19.readSync(input, buffer)) {
+      output = fs18.openSync(copy, "wx", 384);
+    for (let count2 = fs18.readSync(input, buffer); count2 > 0; count2 = fs18.readSync(input, buffer)) {
       const chunk = buffer.subarray(0, count2);
       bytes += count2;
       hash.update(chunk);
       if (output !== void 0)
-        fs19.writeFileSync(output, chunk);
+        fs18.writeFileSync(output, chunk);
     }
   } catch (error2) {
     throw new Error(`Attachment ${id2} is unavailable.`, { cause: error2 });
   } finally {
     if (input !== void 0)
-      fs19.closeSync(input);
+      fs18.closeSync(input);
     if (output !== void 0)
-      fs19.closeSync(output);
+      fs18.closeSync(output);
   }
   return { bytes, sha256: hash.digest("hex") };
 }
@@ -243289,39 +243479,39 @@ function attachmentFiles(run, selections, scratch) {
     if (!source)
       throw new Error(`Attachment ${selection} is unavailable.`);
     const extension = path20.extname(source.name).toLowerCase();
-    const relative8 = `attachments/${String(files.length + 1).padStart(3, "0")}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ".bin"}`;
+    const relative9 = `attachments/${String(files.length + 1).padStart(3, "0")}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ".bin"}`;
     const attachment = { id: id2, version: artifact.version };
-    files.push({ path: relative8, ...hashAttachment(source.file, scratch ? path20.join(scratch, relative8) : void 0, id2), attachment });
+    files.push({ path: relative9, ...hashAttachment(source.file, scratch ? path20.join(scratch, relative9) : void 0, id2), attachment });
   }
   return files;
 }
 function removeTemp(parent, directory2) {
-  if (fs19.lstatSync(directory2, { throwIfNoEntry: false })?.isDirectory() && path20.dirname(fs19.realpathSync(directory2)) === parent) {
-    fs19.rmSync(directory2, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  if (fs18.lstatSync(directory2, { throwIfNoEntry: false })?.isDirectory() && path20.dirname(fs18.realpathSync(directory2)) === parent) {
+    fs18.rmSync(directory2, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 }
 function setSharePermissions(directory2, mode) {
-  for (const entry of fs19.readdirSync(directory2, { withFileTypes: true })) {
+  for (const entry of fs18.readdirSync(directory2, { withFileTypes: true })) {
     const child = path20.join(directory2, entry.name);
     if (entry.isDirectory())
       setSharePermissions(child, mode);
     else
-      fs19.chmodSync(child, mode & 420);
+      fs18.chmodSync(child, mode & 420);
   }
-  fs19.chmodSync(directory2, mode);
+  fs18.chmodSync(directory2, mode);
 }
 function installBundle(scratch, destination) {
   const parent = path20.dirname(destination);
-  const mode = process.platform === "win32" ? void 0 : 448 | fs19.statSync(parent).mode & 1069;
-  const staged = fs19.mkdtempSync(path20.join(parent, ".workflow-publish-"));
+  const mode = process.platform === "win32" ? void 0 : 448 | fs18.statSync(parent).mode & 1069;
+  const staged = fs18.mkdtempSync(path20.join(parent, ".workflow-publish-"));
   try {
-    for (const name of fs19.readdirSync(scratch)) {
-      fs19.cpSync(path20.join(scratch, name), path20.join(staged, name), { recursive: true, force: false, errorOnExist: true });
+    for (const name of fs18.readdirSync(scratch)) {
+      fs18.cpSync(path20.join(scratch, name), path20.join(staged, name), { recursive: true, force: false, errorOnExist: true });
     }
     if (mode !== void 0)
       setSharePermissions(staged, mode);
     try {
-      fs19.mkdirSync(destination);
+      fs18.mkdirSync(destination);
     } catch (error2) {
       if (error2.code === "EEXIST")
         throw new Error("The publication destination already exists.", { cause: error2 });
@@ -243329,11 +243519,11 @@ function installBundle(scratch, destination) {
     }
     try {
       if (mode !== void 0)
-        fs19.chmodSync(destination, mode);
-      fs19.renameSync(staged, path20.join(destination, "bundle"));
+        fs18.chmodSync(destination, mode);
+      fs18.renameSync(staged, path20.join(destination, "bundle"));
     } catch (error2) {
       try {
-        fs19.rmdirSync(destination);
+        fs18.rmdirSync(destination);
       } catch {
       }
       throw error2;
@@ -243349,11 +243539,11 @@ function publishRun(run, options) {
   if (include.some((name) => name !== "result" && name !== "reports"))
     throw new Error("Publication --include must be result or reports.");
   const destination = destinationPath(options.destination, run);
-  const temporary = fs19.realpathSync(os6.tmpdir());
-  const scratch = confirmation === void 0 ? void 0 : fs19.mkdtempSync(path20.join(temporary, "wf-publish-private-"));
+  const temporary = fs18.realpathSync(os6.tmpdir());
+  const scratch = confirmation === void 0 ? void 0 : fs18.mkdtempSync(path20.join(temporary, "wf-publish-private-"));
   try {
     if (scratch && options.attachments.length)
-      fs19.mkdirSync(path20.join(scratch, "attachments"));
+      fs18.mkdirSync(path20.join(scratch, "attachments"));
     const attachments = attachmentFiles(run, options.attachments, scratch);
     const data = shareableReport(run, include, attachments);
     const report = format === "markdown" ? exportMarkdown(data) : JSON.stringify(data, null, 2) + "\n";
@@ -243369,8 +243559,8 @@ function publishRun(run, options) {
       return { published: false, destination, manifest, report, confirmation: digest2 };
     if (confirmation !== digest2)
       throw new Error("The publication confirmation is stale. Review a new preview.");
-    fs19.writeFileSync(path20.join(scratch, reportPath), report);
-    fs19.writeFileSync(path20.join(scratch, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+    fs18.writeFileSync(path20.join(scratch, reportPath), report);
+    fs18.writeFileSync(path20.join(scratch, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     installBundle(scratch, destination);
     return { published: true, destination, manifest, confirmation: digest2 };
   } finally {
@@ -243392,7 +243582,7 @@ __export(remote_exports, {
   remoteCli: () => remoteCli,
   remoteWorker: () => remoteWorker
 });
-import * as fs20 from "node:fs";
+import * as fs19 from "node:fs";
 import * as path21 from "node:path";
 import { parseArgs } from "node:util";
 function record5(value) {
@@ -243431,7 +243621,7 @@ function loadJob(job) {
   try {
     if (!file || !path21.isAbsolute(file))
       throw new Error();
-    config2 = JSON.parse(fs20.readFileSync(file, "utf8"));
+    config2 = JSON.parse(fs19.readFileSync(file, "utf8"));
   } catch {
     throw new RemoteError("Worker configuration must be a readable JSON file at an absolute CODEX_WF_REMOTE_CONFIG path.");
   }
@@ -243470,11 +243660,11 @@ async function handleRemote(input, pluginRoot2) {
   const runFile = path21.join(receiptDir, "run-id");
   const reserved = { version: 1, job, requestId, status: "reserved" };
   const currentClaim = () => {
-    if (!fs20.existsSync(receiptDir))
+    if (!fs19.existsSync(receiptDir))
       throw new RemoteError("Unknown remote request.");
-    if (!fs20.existsSync(claimFile))
+    if (!fs19.existsSync(claimFile))
       return void 0;
-    const claim3 = JSON.parse(fs20.readFileSync(claimFile, "utf8"));
+    const claim3 = JSON.parse(fs19.readFileSync(claimFile, "utf8"));
     if (claim3.workspace !== target.workspace || claim3.workflow !== target.workflow) {
       throw new RemoteError("Remote request no longer belongs to this job.");
     }
@@ -243483,9 +243673,9 @@ async function handleRemote(input, pluginRoot2) {
   const status2 = (claim3) => {
     if (!claim3)
       return reserved;
-    if (!fs20.existsSync(runFile))
+    if (!fs19.existsSync(runFile))
       return reserved;
-    const run2 = engine.getRun(fs20.readFileSync(runFile, "utf8"));
+    const run2 = engine.getRun(fs19.readFileSync(runFile, "utf8"));
     if (run2.meta.workspace !== claim3.canonicalWorkspace || run2.meta.savedWorkflow?.name !== claim3.workflow) {
       throw new RemoteError("Remote request no longer belongs to this job.");
     }
@@ -243500,12 +243690,12 @@ async function handleRemote(input, pluginRoot2) {
       throw new RemoteError("Remote request ID is already bound to another plan.");
     return status2(claim3);
   };
-  if (op === "run" && fs20.existsSync(receiptDir))
+  if (op === "run" && fs19.existsSync(receiptDir))
     return repeat2();
   let canonicalWorkspace;
   try {
-    canonicalWorkspace = fs20.realpathSync(target.workspace);
-    if (!fs20.statSync(canonicalWorkspace).isDirectory())
+    canonicalWorkspace = fs19.realpathSync(target.workspace);
+    if (!fs19.statSync(canonicalWorkspace).isDirectory())
       throw new Error();
   } catch {
     throw new RemoteError("Configured remote workspace is unavailable.");
@@ -243543,9 +243733,9 @@ async function handleRemote(input, pluginRoot2) {
     return { plan, confirmation: approved };
   if (confirmation !== approved)
     throw new RemoteError("Plan changed or confirmation does not match. Run remote prepare again.");
-  fs20.mkdirSync(path21.dirname(receiptDir), { recursive: true, mode: 448 });
+  fs19.mkdirSync(path21.dirname(receiptDir), { recursive: true, mode: 448 });
   try {
-    fs20.mkdirSync(receiptDir, { mode: 448 });
+    fs19.mkdirSync(receiptDir, { mode: 448 });
   } catch (error2) {
     if (error2.code !== "EEXIST")
       throw error2;
@@ -243694,7 +243884,7 @@ __export(workflow_check_exports, {
   checkWorkflow: () => checkWorkflow
 });
 import { closeSync as closeSync6, constants as constants4, fstatSync as fstatSync3, openSync as openSync7, readSync as readSync3, statSync as statSync11 } from "node:fs";
-import { resolve as resolve10 } from "node:path";
+import { resolve as resolve9 } from "node:path";
 function readWorkflow(file) {
   const stats = statSync11(file);
   if (!stats.isFile())
@@ -243725,7 +243915,7 @@ function invalid(file, format, message, line = 0) {
   return { ok: false, file, format, diagnostics: [diagnostic] };
 }
 function checkWorkflow(input) {
-  const file = resolve10(input);
+  const file = resolve9(input);
   const format = file.toLowerCase().endsWith(".dwf.ts") ? "zcode-typescript-body" : "typescript";
   let source;
   try {
@@ -243814,8 +244004,8 @@ function watchRecord(run) {
   };
 }
 function outputLine(record6) {
-  return new Promise((resolve12, reject) => {
-    process.stdout.write(record6 + "\n", (error2) => error2 ? reject(error2) : resolve12());
+  return new Promise((resolve11, reject) => {
+    process.stdout.write(record6 + "\n", (error2) => error2 ? reject(error2) : resolve11());
   });
 }
 async function watch(engine, id2, timeoutMs) {
@@ -244669,12 +244859,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve12) => {
+    return new Promise((resolve11) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve12();
+        resolve11();
       } else {
-        this._stdout.once("drain", resolve12);
+        this._stdout.once("drain", resolve11);
       }
     });
   }
@@ -244705,7 +244895,7 @@ function address(key) {
 }
 function expectProof(socket, proof) {
   const bytes = Buffer.from(proof);
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve11, reject) => {
     let offset = 0;
     const closed = () => reject(new Error("Workflow service closed during handshake."));
     socket.once("close", closed);
@@ -244721,7 +244911,7 @@ function expectProof(socket, proof) {
         socket.setTimeout(0);
         socket.off("data", read);
         socket.off("close", closed);
-        resolve12();
+        resolve11();
       }
     };
     socket.on("data", read);

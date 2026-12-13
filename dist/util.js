@@ -115,12 +115,23 @@ export class Pool {
             this.queue.shift()();
         }
     }
-    async run(task) {
-        await new Promise((ready) => {
+    async run(task, signal) {
+        signal?.throwIfAborted();
+        await new Promise((resolve, reject) => {
+            const cancel = () => {
+                this.queue.splice(this.queue.indexOf(ready), 1);
+                reject(signal.reason);
+            };
+            const ready = () => {
+                signal?.removeEventListener("abort", cancel);
+                resolve();
+            };
+            signal?.addEventListener("abort", cancel, { once: true });
             this.queue.push(ready);
             this.wake();
         });
         try {
+            signal?.throwIfAborted();
             return await task();
         }
         finally {

@@ -10,6 +10,7 @@ import * as world from "./world.js";
 import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
 import { historicalEstimate, listRunPage, projectKey } from "./history.js";
+import { normalizeWrites } from "./write-queue.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate } from "./planner.js";
@@ -754,6 +755,9 @@ function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.met
         return draftView(ctx, run, script, compiled);
     });
 }
+function draftWrites(workspace, { writes }) {
+    return writes.length ? writes.map(({ agent, paths }) => ({ agent, paths: paths && normalizeWrites(workspace, paths) })) : undefined;
+}
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
     if (!compiled.ok)
         throw new Error(formatDiagnostics(compiled.diagnostics));
@@ -786,6 +790,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
             commands: compiled.commands,
             namedSubagents: compiled.agentNames.length,
             roles: compiled.agentNames,
+            writes: draftWrites(run.meta.workspace, compiled),
             holes: compiled.holes.map((hole) => hole.name),
             models: {
                 default: run.meta.model ?? "(codex default)",
@@ -815,6 +820,7 @@ async function workflowRerun(ctx, args) {
     if (worldCommands === "deny" && compiled.commands.length) {
         throw new Error("External command execution is denied for this workflow.");
     }
+    draftWrites(workspace, compiled);
     const draft = ctx.engine.createRun({
         name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
         args: structuredClone(source.meta.args), rerunOf: source.id, plan: source.meta.plan,
@@ -876,6 +882,12 @@ async function workflowCreate(ctx, args, plan) {
     const worldCommands = worldCommandPolicy(args.world_commands);
     if (worldCommands === "deny" && compiled.commands.length) {
         return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
+    }
+    try {
+        draftWrites(workspace, compiled);
+    }
+    catch (error) {
+        return { text: json({ compiled: false, diagnostics: error.message, draftPath }) };
     }
     const run = engine.createRun({
         plan,
@@ -1024,6 +1036,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
         workspace: run.meta.workspace,
         scriptPath: run.meta.scriptPath,
         phases: compiled.phases,
+        writes: draftWrites(run.meta.workspace, compiled),
         estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
         changes: {
             diff: revisionDiff(before, after),
@@ -1095,12 +1108,21 @@ async function evalSnippet(ctx, args) {
     if (compiled.commands.length && args.allow_commands !== true) {
         throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
     }
+    const snippet = { ended: false };
     const logs = [];
     const bridge = {
         log: (...values) => logs.push(values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")),
-        worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd)
-            ? world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o)
-            : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+        worldRun: async (cmd, cargs = [], o = {}) => {
+            if (snippet.ended)
+                throw new Error("Snippet already ended.");
+            if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+                throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+            }
+            return ctx.engine.writeQueue.run({ owner: snippet, workspace }, () => { }, (_, start) => {
+                start();
+                return world.runCommand(world.resolveWorkspaceCwd(workspace, o.cwd ?? "."), cmd, cargs, o);
+            });
+        },
         filesGlob: (pattern) => world.globFiles(workspace, pattern),
         filesRead: (file, o) => world.readFileCapped(workspace, file, o?.maxBytes),
         filesGrep: (pattern, glob, o) => world.grepFiles(workspace, pattern, glob, o?.maxResults),
@@ -1112,18 +1134,20 @@ async function evalSnippet(ctx, args) {
     };
     const context = realmContext(bridge);
     const execJs = buildExecSource(code);
-    const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
-    main.catch(() => undefined);
     let timer;
-    const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
-    });
     let result;
     try {
+        const main = new vm.Script(execJs, { filename: snippetPath }).runInContext(context, { timeout: WORKFLOW_SYNC_TIMEOUT_MS });
+        main.catch(() => undefined);
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`snippet exceeded its ${timeoutMs}ms timeout`)), timeoutMs);
+        });
         result = await Promise.race([main, timeout]);
     }
     finally {
         clearTimeout(timer);
+        snippet.ended = true;
+        ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
     }
     return { text: json({ compiled: true, logs, result }) };
 }

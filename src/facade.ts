@@ -50,6 +50,8 @@ declare function agent(name?: string, opts?: {
   model?: string | ModelRef;
   /** Narrow this agent to a read-only Codex sandbox. */
   readOnly?: boolean;
+  /** Files or directories this writer may edit, relative to the project. Scheduling only. */
+  writes?: string[];
 }): Subagent;
 interface Subagent {
   ask<T = string>(prompt: string): Promise<T>;

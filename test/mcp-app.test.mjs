@@ -261,7 +261,13 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
     historical:{ count:9, p50Ms:5000, p50Tokens:52, extra:"PRIVATE_FORECAST" } };
   meta.progress = { total:2, usage:20 };
   snapshot.durationMs = 7000;
+  snapshot.phaseGraph.nodes[0].writeWaits = ["PRIVATE_VISIT2"];
   const { diagram, timeline, attempts: projected, usageBreakdown } = show();
+  assert.match(document.getElementById("graph").textContent, /путь занят/i);
+  assert.deepEqual(diagram.nodes[0].writeWaits, [diagram.visits[1].visitId]);
+  delete snapshot.phaseGraph.nodes[0].writeWaits;
+  show();
+  assert.doesNotMatch(document.getElementById("graph").textContent, /путь занят/i);
   const forecast = document.getElementById("forecast");
   assert.match(forecast.textContent, /9.*5 с.*52.*Факт.*7 с.*20/);
   assert.doesNotMatch(forecast.textContent, /p90/);

@@ -862,6 +862,20 @@ test("loop graph paths, keyboard selection and analysis warnings stay interactiv
   assert.equal(app.document.querySelector('#graph svg'),null);
 });
 
+test("a conflicting write shows its reason on the graph until the path is released", async t => {
+  const state = snapshot();
+  state.phaseGraph.nodes[0].writeWaits = ["v1"];
+  const app = mount(t, { snapshot:state });
+  await app.ready();
+  const node = () => app.document.querySelector('[data-phase="Work"]');
+  assert.match(node().querySelector(".node-status").textContent, /путь занят/i);
+  assert.match(node().getAttribute("aria-label"), /путь занят/i);
+  app.click('[data-phase="Work"]');
+  assert.match(app.document.getElementById("phase-detail").textContent, /запис/i);
+  app.emit(snapshot());
+  assert.doesNotMatch(node().textContent, /путь занят/i);
+});
+
 test("phase stacks count distinct agents and expose branch hints on hover and selection",async(t)=>{
   const state=snapshot();
   state.phaseGraph.nodes[0].branches=["if (score < 5) → Review · else → Publish"];

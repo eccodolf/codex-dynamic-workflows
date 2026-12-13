@@ -14,7 +14,7 @@ export class ModelSlots {
     limit(model) {
         return this.state(model).capacity;
     }
-    run(model, task) {
+    run(model, task, signal) {
         const limit = this.state(model);
         return limit.pool.run(async () => {
             const reduction = limit.reduction;
@@ -33,7 +33,7 @@ export class ModelSlots {
                 }
                 throw error;
             }
-        });
+        }, signal);
     }
     state(model) {
         let limit = this.models.get(model);

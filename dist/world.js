@@ -250,6 +250,17 @@ function git(cwd, args) {
     }
     return String(res.stdout ?? "");
 }
+export function resolveProjectPath(file) {
+    return process.platform === "win32" ? fs.realpathSync.native(file) : fs.realpathSync(file);
+}
+export function projectKey(project) {
+    let key = path.resolve(project);
+    try {
+        key = resolveProjectPath(key);
+    }
+    catch { /* Historical projects can be offline. */ }
+    return process.platform === "win32" ? key.toLowerCase() : key;
+}
 export function resolveWorkspaceCwd(workspace, cwd) {
     const within = resolveInside(workspace, cwd);
     return resolveInside(fs.realpathSync(workspace), fs.realpathSync(within));
