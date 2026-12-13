@@ -34,6 +34,7 @@ test("killing the host after an edit cannot dispatch the writer again", async (t
   const edits = path.join(ws, "writes.txt");
   await waitFor(() => fs.existsSync(edits));
   assert.equal(new Engine(ws).getRun(run_id).snapshot().writeOutcome, undefined, "another live owner is still working");
+  assert.equal(rpcBody(await owner.call("workflow_pause", { run_id })).snapshot.pauseState, "pausing");
   await owner.close();
   fs.writeFileSync(path.join(ws, "release-reply"), "");
 
@@ -52,6 +53,18 @@ test("killing the host after an edit cannot dispatch the writer again", async (t
   assert.ok(draft.confirmation);
   assert.equal(readStubCalls(ws).length, 1);
   assert.equal(fs.readFileSync(edits, "utf8"), "edit\n");
+});
+
+test("failure to launch a correction cannot clear a prior writable turn", (t) => {
+  const ws = makeWorkspace("wf-correction-journal");
+  const journal = new Journal(ws);
+  t.after(() => { journal.close(); fs.rmSync(ws, { recursive: true, force: true }); });
+  const marker = { key: "key", askId: "writer", executionId: "current" };
+  journal.append({ k: "ask_started", ...marker, attempt: 1 });
+  journal.append({ k: "ask_finished", ...marker, attempt: 1, needsCorrection: true });
+  journal.append({ k: "ask_started", ...marker, attempt: 2 });
+  journal.append({ k: "ask_finished", ...marker, attempt: 2 });
+  assert.ok(new Journal(ws, true).unfinishedWrite);
 });
 
 test("only the matching writable attempt can settle or enter the amendment cache", (t) => {

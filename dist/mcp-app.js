@@ -22,13 +22,14 @@ export const MCP_APP_TOOL = {
         additionalProperties: false,
     },
 };
+const pauseState = (meta) => meta.pauseState === "pausing" || meta.pauseState === "paused" ? meta.pauseState : undefined;
 const number = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 function tableRow(meta) {
     const { id, name, status, createdAt, estimatedUSD, progress } = meta;
     const stats = progress && number(progress.total) !== undefined && number(progress.usage) !== undefined
         ? { total: progress.total, done: number(progress.done), failed: number(progress.failed), usage: progress.usage } : undefined;
     return {
-        run_id: id, name: truncate(name, 160), status,
+        run_id: id, name: truncate(name, 160), status, pauseState: pauseState(meta),
         createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : undefined,
         estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : undefined,
         progress: stats,
@@ -112,6 +113,7 @@ export function inspectionResult(run, recent) {
         run_id: run.id,
         name: truncate(run.meta.name, 160),
         status: run.meta.status,
+        pauseState: pauseState(run.meta),
         execution: snapshot.execution,
         phases: counts(snapshot.phases),
         questions: counts(snapshot.questions),
@@ -263,7 +265,12 @@ const bridge = `(() => {
     previousHeight = height;
     send({ method: "ui/notifications/size-changed", params: { height } });
   };
-  const statusLabel = (status) => Object.hasOwn(statuses, status) ? statuses[status] : "Статус неизвестен";
+  const statusLabel = ({ status, pauseState }) => {
+    const label = Object.hasOwn(statuses, status) ? statuses[status] : "Статус неизвестен";
+    if (!pauseState) return label;
+    const queue = pauseState === "pausing" ? "Пауза очереди · Завершаются операции" : "Очередь на паузе";
+    return status === "running" ? queue : label + " · " + queue;
+  };
   function drawTimeline(summary) {
     const stages = summary.timeline || [];
     const timeline = element("timeline");
@@ -327,7 +334,7 @@ const bridge = `(() => {
     if (key !== tableKey) {
       const focused = table.contains(document.activeElement) && document.activeElement.dataset.run;
       table.replaceChildren(...summary.runs.map(run =>
-        ui.row(run, run.run_id === selected, inspect, statusLabel(run.status))));
+        ui.row(run, run.run_id === selected, inspect, statusLabel(run))));
       if (focused) Array.from(table.querySelectorAll("button")).find(b => b.dataset.run === focused)?.focus({ preventScroll: true });
       tableKey = key;
     }
@@ -337,7 +344,7 @@ const bridge = `(() => {
     if (!selected) return;
     set("run-id", selected);
     set("run-name", summary.name);
-    set("message", statusLabel(summary.status));
+    set("message", statusLabel(summary));
     set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "Не подтверждено");
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");

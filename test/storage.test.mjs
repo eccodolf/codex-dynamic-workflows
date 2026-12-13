@@ -118,7 +118,7 @@ test("all legacy mutation entry points refuse writes, including an unstarted run
   const engine=new Engine(f.project,{runsRoot:f.runsRoot,legacyRunDirs:[oldEngine.runsDir()]});
   const run=engine.getRun(old.id),ctx={engine,store:new Store(f.project)};
   for(const action of [()=>run.resume(),()=>run.answerQuestion("q","a"),()=>run.supersede("wf-next-run"),()=>run.failRun("no"),()=>run.saveMeta(),()=>run.journal.append({k:"log",line:"no"})]) assert.throws(action,/read.only|legacy/i);
-  for(const name of ["workflow_start","workflow_resume","workflow_stop","workflow_amend"]){
+  for(const name of ["workflow_start","workflow_pause","workflow_resume","workflow_stop","workflow_amend"]){
     const response=await callTool(ctx,name,{run_id:old.id});
     assert.equal(response.isError,true,name);
     assert.match(response.text,/read.only|legacy/i);

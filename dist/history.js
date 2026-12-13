@@ -92,6 +92,7 @@ export function listRunPage(engine, filters = {}) {
                 id,
                 name: meta.name,
                 status: meta.status,
+                pauseState: meta.pauseState,
                 workspace: meta.workspace,
                 readOnly,
                 execution: executionState(dir, meta.status, !!live, readOnly),

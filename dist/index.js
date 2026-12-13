@@ -229873,7 +229873,7 @@ var init_journal = __esm({
           const previous = this.writes.get(entry.key);
           if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
             return;
-          this.writes.set(entry.key, { ...entry, state: "open" });
+          this.writes.set(entry.key, { ...entry, state: "open", needsCorrection: previous?.needsCorrection });
         } else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
           const write = entry.key && this.writes.get(entry.key);
           if (write || entry.executionId !== void 0) {
@@ -229884,7 +229884,11 @@ var init_journal = __esm({
             } else {
               if (write.state !== "open" || write.executionId !== entry.executionId || write.askId !== entry.askId || write.attempt !== entry.attempt)
                 return;
-              write.state = entry.k === "question" ? "question" : "finished";
+              if (entry.k === "ask_finished") {
+                write.needsCorrection ||= entry.needsCorrection;
+                write.state = write.needsCorrection ? "interrupted" : "finished";
+              } else
+                write.state = entry.k === "question" ? "question" : "finished";
             }
           }
         } else if (entry.k === "outcome") {
@@ -234813,6 +234817,7 @@ function loadRunMeta(dir, serializedMeta) {
   if (successor) {
     meta2.supersededBy = successor.id;
     meta2.status = "superseded";
+    delete meta2.pauseState;
     meta2.finishedAt ??= successor.createdAt;
     delete meta2.quotaResumeAt;
     delete meta2.quotaResumeContext;
@@ -234938,7 +234943,7 @@ function stringify(v) {
     return String(v);
   }
 }
-var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, WorkflowOwnershipError, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
+var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, DISPATCH_PAUSED, WorkflowOwnershipError, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
 var init_engine = __esm({
   "dist/engine.js"() {
     "use strict";
@@ -235111,6 +235116,7 @@ var init_engine = __esm({
     RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
     RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
     AMEND_SUCCESSOR = "amend-successor";
+    DISPATCH_PAUSED = Symbol("dispatch paused");
     WorkflowOwnershipError = class extends Error {
     };
     process.on("unhandledRejection", (reason) => onUnhandledWorkflowRejection.getStore()?.(reason));
@@ -235148,6 +235154,7 @@ var init_engine = __esm({
       phaseSeq = 0;
       phaseNames = /* @__PURE__ */ new Set();
       children = /* @__PURE__ */ new Set();
+      dispatchGate;
       channels = /* @__PURE__ */ new Set();
       questionSeq = 0;
       /** Phase marker seen last; asks and world.runs are attributed to it as an approximate timeline. */
@@ -235288,6 +235295,8 @@ var init_engine = __esm({
           this.meta.finishedAt = void 0;
           this.meta.progress = void 0;
           this.meta.modelFailure = void 0;
+          if (this.meta.pauseState)
+            this.meta.pauseState = "paused";
           this.setStatus("running");
           const source = fs8.readFileSync(this.meta.scriptPath, "utf8");
           if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
@@ -235397,6 +235406,11 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         try {
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
+          this.releaseDispatchGate();
+          if (status2 !== "waiting_holes" && status2 !== "stopped")
+            delete this.meta.pauseState;
+          else if (this.meta.pauseState)
+            this.meta.pauseState = "paused";
           this.meta.status = status2;
           const { tokens, attempts } = this.observedUsage();
           this.meta.progress = this.progress(void 0, tokens);
@@ -235430,12 +235444,77 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.notify();
       }
       stopped = false;
+      pause() {
+        this.withOwnership(() => {
+          const { status: status2, quotaResumeAt } = this.meta;
+          if (this.executing && this.stopped)
+            throw new Error(`run ${this.id} is stopping`);
+          if (this.meta.pauseState === "paused")
+            return;
+          if (status2 !== "running" && status2 !== "waiting_holes" && !(status2 === "stopped" && quotaResumeAt !== void 0)) {
+            throw new Error(`run ${this.id} is ${status2}; only a running, waiting or quota-scheduled run can pause`);
+          }
+          this.setPauseState(this.children.size ? "pausing" : "paused");
+        });
+      }
+      setPauseState(state) {
+        const previous = this.meta.pauseState;
+        if (previous === state)
+          return;
+        this.meta.pauseState = state;
+        try {
+          this.saveMeta();
+        } catch (error2) {
+          this.meta.pauseState = previous;
+          throw error2;
+        }
+        if (!state)
+          this.releaseDispatchGate();
+        this.notify();
+      }
+      releaseDispatchGate() {
+        this.dispatchGate?.resolve();
+        this.dispatchGate = void 0;
+      }
+      trackChild(child) {
+        this.children.add(child);
+        child.once("close", () => {
+          if (this.children.delete(child) && !this.children.size && this.meta.pauseState === "pausing") {
+            try {
+              this.setPauseState("paused");
+            } catch (error2) {
+              this.recordWarning(`The queue is held but its paused state could not be saved: ${errLike(error2).message}`);
+            }
+          }
+        });
+      }
+      checkDispatch(generation) {
+        if (generation !== this.execGeneration || this.stopped)
+          throw new Error("Run stopped before dispatch.");
+        if (this.meta.pauseState)
+          throw DISPATCH_PAUSED;
+      }
+      async dispatch(generation, task) {
+        for (; ; ) {
+          try {
+            this.checkDispatch(generation);
+            return await task();
+          } catch (error2) {
+            if (error2 !== DISPATCH_PAUSED)
+              throw error2;
+            if (generation === this.execGeneration && this.meta.pauseState) {
+              await (this.dispatchGate ??= new Deferred()).promise;
+            }
+          }
+        }
+      }
       stop(reason) {
         this.withOwnership(() => this.stopOwned(reason));
       }
       stopOwned(reason, quotaResume) {
         if (TERMINAL_STATUSES.has(this.meta.status)) {
-          if (this.meta.status === "stopped" && this.meta.quotaResumeAt !== void 0) {
+          if (this.meta.status === "stopped" && (this.meta.quotaResumeAt !== void 0 || this.meta.pauseState)) {
+            delete this.meta.pauseState;
             delete this.meta.quotaResumeAt;
             delete this.meta.quotaResumeContext;
             this.saveMeta();
@@ -235444,6 +235523,9 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           return;
         }
         this.stopped = true;
+        if (this.meta.modelFailure?.category !== "quota")
+          delete this.meta.pauseState;
+        this.releaseDispatchGate();
         this.meta.stopReason = reason;
         this.meta.quotaResumeAt = quotaResume?.at;
         this.meta.quotaResumeContext = quotaResume && { home: codexHome(), accountHash: quotaResume.accountHash };
@@ -235476,6 +235558,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             throw new Error("An unstarted plan requires an approved draft.");
           if (this.meta.rerunOf && !this.meta.startedAt)
             throw new Error("An unstarted rerun requires an approved draft.");
+          if (this.executing && this.meta.pauseState && !this.stopped) {
+            this.setPauseState();
+            return;
+          }
           if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
           this.assertCanReplay();
@@ -235484,12 +235570,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           }
           this.stopped = false;
           this.meta.stopReason = void 0;
+          delete this.meta.pauseState;
           void this.startExecution();
         });
       }
       canAutoResumeQuota() {
         const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
-        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
+        return this.autoResumeQuota && !this.meta.pauseState && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
       }
       async resumeAfterQuota(now, signal) {
         const { quotaResumeAt, quotaResumeContext, codexRuntime, status: status2, stopReason, modelFailure, scriptDigest, workspace: workspace2 } = this.meta;
@@ -235643,6 +235730,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       supersede(successorId) {
         this.withOwnership(() => {
           this.meta.supersededBy = successorId;
+          delete this.meta.pauseState;
           if (TERMINAL_STATUSES.has(this.meta.status))
             this.setStatus("superseded", successorId);
           else
@@ -235806,13 +235894,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                   reuseImportedPrefix = false;
                   if (mightReplay)
                     queue();
-                  const send = (task2) => this.askPool.run(() => {
-                    if (generation !== this.execGeneration || this.stopped) {
-                      throw new Error("Run stopped before queued ask started.");
-                    }
+                  const send = (task2) => {
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
-                  });
+                    return this.dispatchAsk(generation, agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
+                  };
                   let escalated;
                   let result;
                   let tokens;
@@ -235859,7 +235944,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     if (error2 === void 0)
                       break;
                     if (write)
-                      this.journal.append({ k: "ask_finished", key, ...write });
+                      this.journal.append({ k: "ask_finished", key, ...write, needsCorrection: true });
                     if (corrections++)
                       throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(reply.text, 800)}`);
                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -235906,23 +235991,18 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         };
       }
-      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
-        const generation = this.execGeneration;
-        const launch = () => this.sharedAskPool.run(async () => {
+      async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
+        let retries = 0;
+        const execute = async (runtime) => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
-          if (!current())
-            throw new Error("Run stopped before a shared agent slot opened.");
-          this.activity.transition(activityId, "starting", "checking Codex launcher");
+          this.checkDispatch(generation);
+          this.activity.transition(activityId, "starting", "starting Codex");
           this.notify();
-          const runtime = await this.prepareRuntime();
           const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
-          if (!current())
-            throw new Error("Run stopped before Codex launch.");
           const attempt = async () => {
             if (this.quotaCheck)
               await this.quotaCheck;
-            if (!current())
-              throw new Error("Run stopped before Codex launch.");
+            this.checkDispatch(generation);
             const cap = this.meta.maxTokens;
             if (cap !== void 0) {
               const spent = this.spentTokens();
@@ -235964,7 +236044,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 killProcessTree(child);
                 return;
               }
-              this.children.add(child);
+              this.trackChild(child);
               child.once("spawn", () => {
                 if (!current()) {
                   killProcessTree(child);
@@ -235974,7 +236054,6 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 this.notify();
               });
               child.once("close", () => {
-                this.children.delete(child);
                 if (current()) {
                   this.activity.processExited(activityId, attemptId);
                   this.notify();
@@ -235991,7 +236070,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 this.recordWarning(w);
             return { ...res, write };
           };
-          for (let retries = 0; ; retries++) {
+          for (; ; retries++) {
             try {
               return await attempt();
             } catch (error2) {
@@ -236008,10 +236087,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               if (failure2 && current()) {
                 let quotaResume;
                 if (failure2.category === "quota" && /^You['’]ve hit your usage limit\.(?:\s|$)/.test(failure2.message) && this.canAutoResumeQuota()) {
-                  this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => {
-                    this.children.add(child);
-                    child.once("close", () => this.children.delete(child));
-                  });
+                  this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => this.trackChild(child));
                   const quota = await this.quotaCheck;
                   if (!current())
                     throw error2;
@@ -236026,8 +236102,19 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               throw error2;
             }
           }
+        };
+        return this.dispatch(generation, async () => {
+          const runtime = await this.prepareRuntime();
+          this.checkDispatch(generation);
+          const launch = () => {
+            this.checkDispatch(generation);
+            return this.sharedAskPool.run(() => execute(runtime));
+          };
+          return this.askPool.run(() => {
+            this.checkDispatch(generation);
+            return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
+          });
         });
-        return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
       }
       prepareRuntime() {
         if (!this.runtimePromise) {
@@ -236264,17 +236351,10 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
         return this.facadeOp(`world.run ${cmd}`, (resolve12, reject) => {
-          let commandCwd;
-          try {
-            commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
+          void this.dispatch(generation, () => {
+            const commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
             this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
-          } catch (error2) {
-            reject(error2);
-            return;
-          }
-          runCommand(commandCwd, cmd, args, options, (child) => {
-            this.children.add(child);
-            child.once("close", () => this.children.delete(child));
+            return runCommand(commandCwd, cmd, args, options, (child) => this.trackChild(child));
           }).then((result) => {
             if (generation !== this.execGeneration || this.stopped) {
               resolve12(result);
@@ -236285,7 +236365,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
             resolve12(result);
           }).catch((err) => {
-            if (generation === this.execGeneration && !this.stopped && err instanceof WorldError) {
+            if (generation === this.execGeneration && !this.stopped && err instanceof WorldError && this.journal.get(key)?.k === "run_started") {
               this.journal.append({
                 k: "run",
                 key,
@@ -236674,6 +236754,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           id: this.id,
           name: this.meta.name,
           status: this.meta.status,
+          pauseState: this.meta.pauseState,
           stopReason: this.meta.stopReason,
           modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
           quotaResumeAt: this.meta.quotaResumeAt,
@@ -236867,6 +236948,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             id: id2,
             name: opts.name ?? old.meta.name,
             status: "running",
+            pauseState: old.meta.pauseState && "paused",
             createdAt: (/* @__PURE__ */ new Date()).toISOString(),
             workspace: old.meta.workspace,
             workspaceFingerprint: gitWorkspaceFingerprint(old.meta.workspace),
@@ -237445,6 +237527,7 @@ function listRunPage(engine, filters = {}) {
         id: id2,
         name: meta2.name,
         status: meta2.status,
+        pauseState: meta2.pauseState,
         workspace: meta2.workspace,
         readOnly,
         execution: executionState(dir, meta2.status, !!live, readOnly),
@@ -238336,7 +238419,16 @@ function startPanel(environment, mount) {
       return "idle";
     return s.execution || (s.status === "running" ? s.monitor?.owned ? "local" : "unknown" : "idle");
   }
+  function queueStatus(s, label) {
+    if (!s.pauseState)
+      return label;
+    const queue = s.pauseState === "pausing" ? "\u041F\u0430\u0443\u0437\u0430 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \xB7 \u0417\u0430\u0432\u0435\u0440\u0448\u0430\u044E\u0442\u0441\u044F \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438" : "\u041E\u0447\u0435\u0440\u0435\u0434\u044C \u043D\u0430 \u043F\u0430\u0443\u0437\u0435";
+    return label === statuses.running ? queue : label + " \xB7 " + queue;
+  }
   function runStatus2(s) {
+    return queueStatus(s, executionStatus(s));
+  }
+  function executionStatus(s) {
     if (s.status !== "running")
       return statuses[s.status] || s.status;
     const execution = visibleExecution(s);
@@ -238344,6 +238436,8 @@ function startPanel(environment, mount) {
       return executionNames[execution] || executionNames.unknown;
     if (!s.questions?.length)
       return statuses.running;
+    if (s.pauseState === "paused")
+      return "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442";
     return s.monitor?.agents?.some((item) => workingStates.has(item.state)) ? "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 \u043D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442" : "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442";
   }
   function drawExecution(s) {
@@ -238361,6 +238455,8 @@ function startPanel(environment, mount) {
     else if (execution === "interrupted" || s.status === "stopped" && !s.stopReason?.startsWith("budget_exceeded")) {
       message = "\u0412 Codex \u043C\u043E\u0436\u043D\u043E \u0432\u043E\u0437\u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u044D\u0442\u043E\u0442 \u0437\u0430\u043F\u0443\u0441\u043A \u0441 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0448\u0430\u0433\u043E\u0432.";
       prompt = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430 " + s.id + " \u0438 \u0434\u043E\u0436\u0434\u0438\u0441\u044C \u043C\u043E\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0434 workflow_resume.";
+    } else if (s.pauseState) {
+      message = "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043C\u043E\u0436\u043D\u043E \u0432 Codex.";
     } else if (s.status === "awaiting_confirmation") {
       message = "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043F\u043B\u0430\u043D \u0437\u0430\u043F\u0443\u0441\u043A\u0430 \u0432 Codex.";
       prompt = "\u041F\u043E\u043A\u0430\u0436\u0438 \u043F\u043B\u0430\u043D \u0437\u0430\u043F\u0443\u0441\u043A\u0430 " + s.id + " \u0438 \u0434\u043E\u0436\u0434\u0438\u0441\u044C \u043C\u043E\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0434 workflow_start.";
@@ -238719,7 +238815,7 @@ function startPanel(environment, mount) {
       target.scrollTop = following ? target.scrollHeight : scroll;
     }
     const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number4(matching.length) + " \u0438\u0437 " + number4(scoped.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number4(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
-    text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. \u0418\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
+    text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
   }
   async function loadOutput() {
     const epoch = outputEpoch, targetCursor = wantedCursor;
@@ -238944,12 +239040,12 @@ function startPanel(environment, mount) {
       updateExportLinks();
       $("run-exports").hidden = false;
     }
-    const stamp = JSON.stringify([s.status, s.readOnly, s.result, s.reports, s.artifacts, s.artifactVersions]);
+    const stamp = JSON.stringify([s.status, s.pauseState, s.readOnly, s.result, s.reports, s.artifacts, s.artifactVersions]);
     if (resultStamp === stamp)
       return;
     resultStamp = stamp;
     text("result", s.result !== void 0 ? valueText(s.result) : ["completed", "stopped", "errored", "superseded"].includes(s.status) ? "\u0418\u0442\u043E\u0433 workflow \u0432 \u044D\u0442\u043E\u0439 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u2014 \u0432 \u043A\u043E\u043D\u0441\u043E\u043B\u0438 \u0432\u044B\u0448\u0435." : "\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.");
-    text("result-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435" : statuses[s.status] || s.status);
+    text("result-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435" : queueStatus(s, statuses[s.status] || s.status));
     const artifacts = (s.artifacts || []).map((item) => {
       const card = el("article", void 0, "artifact-entry" + (item.primary ? " primary" : ""));
       card.append(el("strong", (item.primary ? "\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 " : "") + (item.title || item.id)), el("code", item.path || "\u041F\u0443\u0442\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"), el("p", (item.kind || "\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442") + " \xB7 \u0432\u0435\u0440\u0441\u0438\u044F " + (item.version || 1), "subtle"));
@@ -239003,7 +239099,7 @@ function startPanel(environment, mount) {
     $("run-lineage").hidden = !(s.lineage?.predecessor || s.lineage?.successor);
   }
   function historyRow(item) {
-    return ui.row(item, item.id === run, runLink(item.id), item.status === "running" && item.execution && item.execution !== "local" ? executionNames[item.execution] : statuses[item.status] || item.status);
+    return ui.row(item, item.id === run, runLink(item.id), queueStatus(item, item.status === "running" && item.execution && item.execution !== "local" ? executionNames[item.execution] : statuses[item.status] || item.status));
   }
   async function loadHistory(more = false) {
     if (!run || !token)
@@ -239180,7 +239276,7 @@ function startPanel(environment, mount) {
     last = s;
     if (paused)
       return;
-    if (historyFilters && s.progress && (s.status !== displayed?.status || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
+    if (historyFilters && s.progress && (s.status !== displayed?.status || s.pauseState !== displayed?.pauseState || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
       const current = $("history-runs").querySelector(".current");
       if (current) {
         const focused = current.contains(document.activeElement);
@@ -239312,7 +239408,7 @@ function startPanel(environment, mount) {
     if (!paused && last)
       render(last);
     drawOutput();
-    text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0435\u0442\u0441\u044F" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+    text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
   });
   $("agent-search").addEventListener("input", () => {
     linkedAgent = "";
@@ -239441,7 +239537,7 @@ var init_panel = __esm({
 <a class="skip" href="#main">\u041A \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u043C\u0443</a>
 <header class="topbar" data-od-id="topbar"><div class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4v7m0 0h17m-17 0v13m17-13v13"/><circle cx="5" cy="4" r="3"/><circle cx="5" cy="24" r="3"/><circle cx="22" cy="24" r="3"/></svg><span>Workflow<span class="brand-sub">\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043F\u0430\u043D\u0435\u043B\u044C</span></span></div><nav aria-label="\u0420\u0430\u0437\u0434\u0435\u043B\u044B"><a href="#history-section">\u0418\u0441\u0442\u043E\u0440\u0438\u044F</a><a href="#saved-section">\u0428\u0430\u0431\u043B\u043E\u043D\u044B</a><a href="#monitor-section">\u0410\u0433\u0435\u043D\u0442\u044B</a><a href="#graph-section">\u0413\u0440\u0430\u0444</a><a href="#charts-section">\u041C\u0435\u0442\u0440\u0438\u043A\u0438</a><a href="#results-section">\u0418\u0442\u043E\u0433\u0438</a></nav><span id="connection" class="connection" role="status">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026</span>${THEME_BUTTON}</header>
 <main id="main">
-<div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
+<div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false" title="\u0423\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435\u043C \u043F\u0430\u043D\u0435\u043B\u0438. \u041E\u0447\u0435\u0440\u0435\u0434\u044C\u044E \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 Codex.">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
 <section id="notice" class="notice" role="alert" hidden><h2>\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</h2><p id="notice-text"></p></section>
 <p class="run-context"><span id="history-state"></span>\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u043F\u0430\u043F\u043A\u0430: <code id="workspace">\u2014</code><span id="cli-runtime"></span></p>
 <nav id="run-lineage" aria-label="\u0412\u0435\u0440\u0441\u0438\u0438 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" class="artifact-actions" hidden><a id="run-predecessor" hidden></a><a id="run-successor" hidden></a></nav>
@@ -240023,6 +240119,7 @@ function tableRow(meta2) {
     run_id: id2,
     name: truncate(name, 160),
     status: status2,
+    pauseState: pauseState(meta2),
     createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : void 0,
     estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : void 0,
     progress: stats
@@ -240116,6 +240213,7 @@ function inspectionResult(run, recent) {
     run_id: run.id,
     name: truncate(run.meta.name, 160),
     status: run.meta.status,
+    pauseState: pauseState(run.meta),
     execution: snapshot.execution,
     phases: counts(snapshot.phases),
     questions: counts(snapshot.questions),
@@ -240151,7 +240249,7 @@ function inspectionResult(run, recent) {
     structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data, ...comparison }
   };
 }
-var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
+var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, pauseState, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
 var init_mcp_app = __esm({
   "dist/mcp-app.js"() {
     "use strict";
@@ -240178,6 +240276,7 @@ var init_mcp_app = __esm({
         additionalProperties: false
       }
     };
+    pauseState = (meta2) => meta2.pauseState === "pausing" || meta2.pauseState === "paused" ? meta2.pauseState : void 0;
     number3 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
     inspectionId = (id2) => shortHash(id2, 20);
     bridge = `(() => {
@@ -240300,7 +240399,12 @@ var init_mcp_app = __esm({
     previousHeight = height;
     send({ method: "ui/notifications/size-changed", params: { height } });
   };
-  const statusLabel = (status) => Object.hasOwn(statuses, status) ? statuses[status] : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D";
+  const statusLabel = ({ status, pauseState }) => {
+    const label = Object.hasOwn(statuses, status) ? statuses[status] : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D";
+    if (!pauseState) return label;
+    const queue = pauseState === "pausing" ? "\u041F\u0430\u0443\u0437\u0430 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \xB7 \u0417\u0430\u0432\u0435\u0440\u0448\u0430\u044E\u0442\u0441\u044F \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438" : "\u041E\u0447\u0435\u0440\u0435\u0434\u044C \u043D\u0430 \u043F\u0430\u0443\u0437\u0435";
+    return status === "running" ? queue : label + " \xB7 " + queue;
+  };
   function drawTimeline(summary) {
     const stages = summary.timeline || [];
     const timeline = element("timeline");
@@ -240364,7 +240468,7 @@ var init_mcp_app = __esm({
     if (key !== tableKey) {
       const focused = table.contains(document.activeElement) && document.activeElement.dataset.run;
       table.replaceChildren(...summary.runs.map(run =>
-        ui.row(run, run.run_id === selected, inspect, statusLabel(run.status))));
+        ui.row(run, run.run_id === selected, inspect, statusLabel(run))));
       if (focused) Array.from(table.querySelectorAll("button")).find(b => b.dataset.run === focused)?.focus({ preventScroll: true });
       tableKey = key;
     }
@@ -240374,7 +240478,7 @@ var init_mcp_app = __esm({
     if (!selected) return;
     set("run-id", selected);
     set("run-name", summary.name);
-    set("message", statusLabel(summary.status));
+    set("message", statusLabel(summary));
     set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E");
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "\u2014");
@@ -240690,11 +240794,20 @@ var init_schedules = __esm({
           const runId = occurrenceId(schedule);
           const previousId = schedule.lastOccurrence?.runId;
           if (previousId && previousId !== runId) {
-            const previous = this.findRun(previousId);
+            let previous = this.findRun(previousId);
+            const seen = /* @__PURE__ */ new Set();
+            while (previous?.meta.supersededBy) {
+              if (seen.has(previous.id))
+                throw new Error("Circular amendment history for scheduled run " + previousId);
+              seen.add(previous.id);
+              previous = this.engine.getRun(previous.meta.supersededBy);
+            }
+            if (previous?.meta.pauseState)
+              return { scheduleId: id2, state: "busy", runId: previous.id };
             if (previous && previous.meta.status === "running") {
               const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
               if (state !== "interrupted")
-                return { scheduleId: id2, state: "busy", runId: previousId };
+                return { scheduleId: id2, state: "busy", runId: previous.id };
             }
           }
           const plan = schedule.plan;
@@ -240755,7 +240868,7 @@ import { createHmac, randomBytes as randomBytes4 } from "node:crypto";
 async function callTool(ctx, name, args) {
   const { engine, store } = ctx;
   try {
-    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
+    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_pause", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
       await callerWorkspace(ctx, args);
     switch (name) {
       case "workflow_plan": {
@@ -240868,6 +240981,11 @@ async function callTool(ctx, name, args) {
         const reason = await run.waitChange(timeoutMs);
         const snapshot = engine.getRun(run.id).snapshot();
         return { text: json({ ...snapshot, timedOut: reason === "timeout" }) };
+      }
+      case "workflow_pause": {
+        const run = engine.getRun(reqRunId(args));
+        run.pause();
+        return { text: json({ paused: true, snapshot: run.snapshot() }) };
       }
       case "workflow_stop": {
         const run = engine.getRun(reqRunId(args));
@@ -241760,13 +241878,18 @@ var init_tools = __esm({
         }
       },
       {
+        name: "workflow_pause",
+        description: "Pause new asks, retries and external commands. Active work finishes. Use workflow_resume to continue.",
+        inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
         name: "workflow_stop",
         description: "Stop a running or waiting run. Interrupting a writable ask may prevent resume and amendment.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false }
       },
       {
         name: "workflow_resume",
-        description: "Resume a stopped or interrupted run, replaying settled steps without spending tokens. An unknown write outcome blocks resume and amendment. Verify effects before approving a fresh workflow_rerun.",
+        description: "Continue a paused live queue in place. For stopped or interrupted runs, replay settled steps without spending tokens. An unknown write outcome blocks replay and amendment. Verify effects before approving a fresh workflow_rerun.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
       },
       {
@@ -243663,6 +243786,7 @@ function watchRecord(run) {
     id: run.id,
     name: run.meta.name.slice(0, 256),
     status: run.meta.status,
+    pauseState: run.meta.pauseState,
     execution: snapshot.execution,
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,
@@ -244657,7 +244781,7 @@ function startService(id2, engine, attach) {
     }).catch(() => socket.destroy());
   });
   const timer = setInterval(() => {
-    if (clients || [...engine.runs.values()].some((run) => run.isLive() || run.meta.quotaResumeAt !== void 0 && run.meta.status === "stopped" && run.meta.stopReason === "model_quota")) {
+    if (clients || [...engine.runs.values()].some((run) => run.isLive() || !run.meta.pauseState && run.meta.quotaResumeAt !== void 0 && run.meta.status === "stopped" && run.meta.stopReason === "model_quota")) {
       idleSince = Date.now();
     } else if (Date.now() - idleSince >= 3e3) {
       clearInterval(timer);

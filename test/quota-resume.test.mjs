@@ -182,6 +182,26 @@ test("an unresolved writable attempt blocks even an already scheduled quota resu
   assert.equal(f.probes().length, 3);
 });
 
+test("a paused quota timer survives a restart and only resumes on request", async t => {
+  const f = fixture(t);
+  const run = f.makeRun(f.engine(), "FIXTURE_QUOTA_ONCE");
+  await run.startExecution();
+  assert.equal(run.meta.quotaResumeAt, f.dueAt);
+  run.pause();
+  f.setAccount("fixture-account", true);
+  const restored = f.engine();
+  assert.deepEqual(await restored.resumeDueQuotaRuns(f.dueAt), []);
+  assert.equal(f.probes().length, 3);
+  const current = restored.getRun(run.id);
+  assert.equal(current.meta.pauseState, "paused");
+  current.resume();
+  await waitFor(() => !current.isLive());
+  assert.equal(current.meta.status, "completed");
+  assert.equal(current.meta.pauseState, undefined);
+  assert.equal(current.meta.quotaAutoResumes, undefined);
+  assert.equal(f.calls("FIXTURE_QUOTA_ONCE").length, 2);
+});
+
 test("explicit stop cancels a quota resume that was already scheduled", async (t) => {
   const f = fixture(t);
   const run = f.makeRun(f.engine(), "FIXTURE_QUOTA_ALWAYS");

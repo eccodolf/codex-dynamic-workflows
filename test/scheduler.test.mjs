@@ -30,6 +30,178 @@ after(() => {
   fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
+test("pause drains active asks, yields slots and resumes the same live queue", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1, adaptiveModelSlots: true });
+  const run = limited.createRun({ name: "pause", maxConcurrency: 1, script: `
+    return await Promise.all([agent("A").ask("WRITE_THEN_WAIT pause-A"), agent("B").ask("pause-B")]);
+  ` });
+  const args = { run_id: run.id };
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => fs.existsSync(path.join(workspace, "writes.txt")));
+    const response = await callTool({ ...ctx, engine: limited }, "workflow_pause", args);
+    assert.equal(response.isError, undefined, response.text);
+    assert.equal(JSON.parse(response.text).snapshot.pauseState, "pausing");
+    run.resume();
+    assert.equal(run.meta.pauseState, undefined, "a live writable turn can continue without replay");
+    run.pause();
+    fs.writeFileSync(path.join(workspace, "release-reply"), "");
+    await waitFor(() => run.meta.pauseState === "paused");
+    assert.equal(new Engine(workspace).getRun(run.id).snapshot().pauseState, "paused");
+    assert.equal(readStubCalls(workspace).length, 1);
+    const other = limited.createRun({ name: "other", script: workflowFixture('return await agent().ask("other-run");') });
+    await other.startExecution();
+    assert.equal(other.meta.status, "completed");
+    assert.deepEqual(readStubCalls(workspace).map(c => c.prompt.includes("other-run")), [false, true]);
+    const resumed = await callTool({ ...ctx, engine: limited }, "workflow_resume", args);
+    assert.equal(resumed.isError, undefined, resumed.text);
+    await execution;
+    assert.equal(run.meta.status, "completed");
+    assert.equal(run.meta.pauseState, undefined);
+    assert.equal(run.snapshot().replayedAsks, 0);
+    assert.equal(readStubCalls(workspace).filter(c => c.prompt.includes("pause-")).length, 2);
+    assert.equal(fs.readFileSync(path.join(workspace, "writes.txt"), "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+  }
+});
+
+test("stopping at a paused writable correction cannot repeat the original edits", async () => {
+  const ws = makeWorkspace("wf-paused-correction");
+  const owner = new Engine(ws);
+  const run = owner.createRun({ name: "typed edit", sandbox: "workspace-write", script: workflowFixture(`
+    interface Verdict { approved: boolean; feedback: string }
+    return await agent("writer").ask<Verdict>("BADJSON WRITE_THEN_WAIT");
+  `) });
+  const edit = path.join(ws, "writes.txt");
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => fs.existsSync(edit));
+    run.pause();
+    fs.writeFileSync(path.join(ws, "release-reply"), "");
+    await waitFor(() => run.dispatchGate);
+    run.stop("stop before correction");
+    await execution;
+    const restored = new Engine(ws).getRun(run.id);
+    assert.equal(restored.snapshot().writeOutcome, "unknown");
+    assert.throws(() => restored.resume(), /unknown/);
+    assert.throws(() => owner.amendRun(restored, { name: "retry edit" }), /unknown/);
+    assert.equal(fs.readFileSync(edit, "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+    run.journal.close();
+    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("a slow launcher probe holds no agent permits when paused", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1, adaptiveModelSlots: true });
+  const run = limited.createRun({ name: "slow probe", script: workflowFixture('return await agent().ask("slow-probe");') });
+  let release;
+  run.prepareRuntime = () => new Promise(resolve => { release = resolve; });
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => release);
+    run.pause();
+    assert.equal(run.meta.pauseState, "paused");
+    assert.equal(limited.sharedAskPool.active, 0);
+    assert.equal(run.askPool.active, 0);
+    const other = limited.createRun({ name: "independent", script: workflowFixture('return await agent().ask("other-probe");') });
+    await other.startExecution();
+    assert.equal(other.meta.status, "completed");
+  } finally {
+    run.stop("cleanup");
+    release?.();
+    await execution;
+  }
+});
+
+test("a pause while waiting for the shared slot prevents launch and survives retuning", async () => {
+  const limited = new Engine(workspace, { maxActiveAsks: 1 });
+  const run = limited.createRun({ name: "shared pause", script: workflowFixture('return await agent().ask("shared-pause");') });
+  let release;
+  const blocker = limited.sharedAskPool.run(() => new Promise(resolve => { release = resolve; }));
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => limited.sharedAskPool.queue.length);
+    run.pause();
+    assert.equal(run.meta.pauseState, "paused");
+    run.setMaxConcurrency(4);
+    release();
+    await blocker;
+    await waitFor(() => run.dispatchGate);
+    assert.equal(limited.sharedAskPool.active, 0);
+    assert.equal(readStubCalls(workspace).some(c => c.prompt.includes("shared-pause")), false);
+    run.resume();
+    await execution;
+    assert.equal(run.meta.status, "completed");
+    assert.equal(readStubCalls(workspace).filter(c => c.prompt.includes("shared-pause")).length, 1);
+  } finally {
+    release?.();
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+  }
+});
+
+test("a clarification and a corrective request wait for resume without holding permits", async () => {
+  for (const prompt of ["ESCALATE pause-clarification", "BADJSON pause-correction"]) {
+    const run = engine.createRun({ name: prompt, script: workflowFixture(`
+      interface Verdict { approved: boolean; feedback: string }
+      return await agent("review").ask<Verdict>("${prompt}");
+    `) });
+    const before = readStubCalls(workspace).length;
+    const pauseOnRetry = () => {
+      if (run.snapshot().monitor.agents[0]?.state === "retrying") {
+        run.events.off("change", pauseOnRetry);
+        run.pause();
+      }
+    };
+    if (prompt.startsWith("BADJSON")) run.events.on("change", pauseOnRetry);
+    const execution = run.startExecution();
+    try {
+      if (prompt.startsWith("ESCALATE")) {
+        await waitFor(() => run.questionsPending.size);
+        run.pause();
+        assert.equal(run.snapshot().questions.length, 1);
+        run.answerQuestion([...run.questionsPending.keys()][0], "96");
+      }
+      await waitFor(() => run.dispatchGate);
+      assert.equal(run.meta.pauseState, "paused");
+      assert.equal(readStubCalls(workspace).length, before + 1);
+      assert.equal(run.askPool.active, 0);
+      run.resume();
+      await execution;
+      assert.equal(run.meta.status, "completed");
+      assert.equal(run.snapshot().result.approved, true);
+      assert.equal(readStubCalls(workspace).length, before + 2);
+    } finally {
+      if (run.isLive()) run.stop("cleanup");
+      await execution;
+    }
+  }
+});
+
+test("an amendment inherits a paused queue and only the successor can resume", async () => {
+  const old = engine.createRun({ name: "pause amendment", script: workflowFixture('return await hole("gate", "hold");') });
+  await old.startExecution();
+  old.pause();
+  const run = engine.amendRun(old, { script: workflowFixture('return await agent().ask("paused-successor");') });
+  try {
+    await waitFor(() => run.dispatchGate);
+    assert.equal(old.meta.status, "superseded");
+    assert.equal(old.meta.pauseState, undefined);
+    assert.equal(run.meta.pauseState, "paused");
+    assert.equal(readStubCalls(workspace).some(c => c.prompt.includes("paused-successor")), false);
+    run.resume();
+    await waitFor(() => !run.isLive());
+    assert.equal(run.meta.status, "completed");
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+  }
+});
+
 test("parallel asks on one agent resume the same session in order", async () => {
   const run = engine.createRun({ name: "fifo", maxConcurrency: 2, script: `
     const reviewer = agent("reviewer");

@@ -221,10 +221,17 @@ export class ScheduleStore {
       const runId = occurrenceId(schedule);
       const previousId = schedule.lastOccurrence?.runId;
       if (previousId && previousId !== runId) {
-        const previous = this.findRun(previousId);
+        let previous = this.findRun(previousId);
+        const seen = new Set<string>();
+        while (previous?.meta.supersededBy) {
+          if (seen.has(previous.id)) throw new Error("Circular amendment history for scheduled run " + previousId);
+          seen.add(previous.id);
+          previous = this.engine.getRun(previous.meta.supersededBy);
+        }
+        if (previous?.meta.pauseState) return { scheduleId: id, state: "busy", runId: previous.id };
         if (previous && previous.meta.status === "running") {
           const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
-          if (state !== "interrupted") return { scheduleId: id, state: "busy", runId: previousId };
+          if (state !== "interrupted") return { scheduleId: id, state: "busy", runId: previous.id };
         }
       }
       const plan = schedule.plan;

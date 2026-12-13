@@ -106,7 +106,7 @@ export function startService(id: string, engine: Engine, attach: (socket: net.So
   });
   const timer = setInterval(() => {
     if (clients || [...engine.runs.values()].some(run => run.isLive() ||
-        (run.meta.quotaResumeAt !== undefined && run.meta.status === "stopped" && run.meta.stopReason === "model_quota"))) {
+        (!run.meta.pauseState && run.meta.quotaResumeAt !== undefined && run.meta.status === "stopped" && run.meta.stopReason === "model_quota"))) {
       idleSince = Date.now();
     } else if (Date.now() - idleSince >= 3000) {
       clearInterval(timer);

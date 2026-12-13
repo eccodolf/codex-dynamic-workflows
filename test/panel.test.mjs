@@ -632,6 +632,23 @@ test("a rejected output request preserves the pause status",async(t)=>{
   assert.match(app.document.getElementById("output").textContent,/recovered output/);
 });
 
+test("a paused dispatch queue can be inspected with live or frozen display", async t => {
+  const app = mount(t);
+  await app.ready();
+  const status = app.document.getElementById("run-status");
+  app.emit({ ...app.state, pauseState: "pausing" });
+  assert.match(status.textContent, /Завершаются операции/);
+  app.click("#pause");
+  app.emit({ ...app.state, pauseState: "paused" });
+  assert.match(status.textContent, /Завершаются операции/);
+  assert.doesNotMatch(app.document.getElementById("connection").textContent, /исполнение продолжается/);
+  app.click("#pause");
+  assert.equal(status.textContent, "Очередь на паузе");
+  assert.equal(app.document.getElementById("pause").getAttribute("aria-pressed"), "false");
+  app.emit({ ...app.state, status: "waiting_holes" });
+  assert.match(status.textContent, /Ожидает продолжения.*Очередь на паузе/);
+});
+
 test("display pause, follow and copy never stop work or lose incoming output",async(t)=>{
   const app=mount(t);await app.ready();
   const consoleView=app.document.getElementById("output");

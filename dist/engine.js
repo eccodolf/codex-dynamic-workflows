@@ -181,6 +181,7 @@ const TERMINAL_STATUSES = new Set(["completed", "errored", "superseded", "stoppe
 const RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
 const RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
 const AMEND_SUCCESSOR = "amend-successor";
+const DISPATCH_PAUSED = Symbol("dispatch paused");
 function committedAmendment(dir) {
     const file = path.join(dir, AMEND_SUCCESSOR);
     if (!fs.existsSync(file))
@@ -205,6 +206,7 @@ function loadRunMeta(dir, serializedMeta) {
     if (successor) {
         meta.supersededBy = successor.id;
         meta.status = "superseded";
+        delete meta.pauseState;
         meta.finishedAt ??= successor.createdAt;
         delete meta.quotaResumeAt;
         delete meta.quotaResumeContext;
@@ -323,6 +325,7 @@ export class WfRun {
     phaseSeq = 0;
     phaseNames = new Set();
     children = new Set();
+    dispatchGate;
     channels = new Set();
     questionSeq = 0;
     /** Phase marker seen last; asks and world.runs are attributed to it as an approximate timeline. */
@@ -465,6 +468,8 @@ export class WfRun {
             this.meta.finishedAt = undefined;
             this.meta.progress = undefined;
             this.meta.modelFailure = undefined;
+            if (this.meta.pauseState)
+                this.meta.pauseState = "paused";
             this.setStatus("running");
             const source = fs.readFileSync(this.meta.scriptPath, "utf8");
             if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
@@ -577,6 +582,11 @@ export class WfRun {
         try {
             this.activity.finishPending("stopped", `run ${status}`);
             this.killChildren();
+            this.releaseDispatchGate();
+            if (status !== "waiting_holes" && status !== "stopped")
+                delete this.meta.pauseState;
+            else if (this.meta.pauseState)
+                this.meta.pauseState = "paused";
             this.meta.status = status;
             const { tokens, attempts } = this.observedUsage();
             this.meta.progress = this.progress(undefined, tokens);
@@ -616,12 +626,81 @@ export class WfRun {
         this.notify();
     }
     stopped = false;
+    pause() {
+        this.withOwnership(() => {
+            const { status, quotaResumeAt } = this.meta;
+            if (this.executing && this.stopped)
+                throw new Error(`run ${this.id} is stopping`);
+            if (this.meta.pauseState === "paused")
+                return;
+            if (status !== "running" && status !== "waiting_holes" && !(status === "stopped" && quotaResumeAt !== undefined)) {
+                throw new Error(`run ${this.id} is ${status}; only a running, waiting or quota-scheduled run can pause`);
+            }
+            this.setPauseState(this.children.size ? "pausing" : "paused");
+        });
+    }
+    setPauseState(state) {
+        const previous = this.meta.pauseState;
+        if (previous === state)
+            return;
+        this.meta.pauseState = state;
+        try {
+            this.saveMeta();
+        }
+        catch (error) {
+            this.meta.pauseState = previous;
+            throw error;
+        }
+        if (!state)
+            this.releaseDispatchGate();
+        this.notify();
+    }
+    releaseDispatchGate() {
+        this.dispatchGate?.resolve();
+        this.dispatchGate = undefined;
+    }
+    trackChild(child) {
+        this.children.add(child);
+        child.once("close", () => {
+            if (this.children.delete(child) && !this.children.size && this.meta.pauseState === "pausing") {
+                try {
+                    this.setPauseState("paused");
+                }
+                catch (error) {
+                    this.recordWarning(`The queue is held but its paused state could not be saved: ${errLike(error).message}`);
+                }
+            }
+        });
+    }
+    checkDispatch(generation) {
+        if (generation !== this.execGeneration || this.stopped)
+            throw new Error("Run stopped before dispatch.");
+        if (this.meta.pauseState)
+            throw DISPATCH_PAUSED;
+    }
+    async dispatch(generation, task) {
+        for (;;) {
+            try {
+                this.checkDispatch(generation);
+                return await task();
+            }
+            catch (error) {
+                if (error !== DISPATCH_PAUSED)
+                    throw error;
+                // A pause during acquisition must unwind every pool before we wait.
+                if (generation === this.execGeneration && this.meta.pauseState) {
+                    await (this.dispatchGate ??= new Deferred()).promise;
+                }
+            }
+        }
+    }
     stop(reason) {
         this.withOwnership(() => this.stopOwned(reason));
     }
     stopOwned(reason, quotaResume) {
         if (TERMINAL_STATUSES.has(this.meta.status)) {
-            if (this.meta.status === "stopped" && this.meta.quotaResumeAt !== undefined) {
+            if (this.meta.status === "stopped" && (this.meta.quotaResumeAt !== undefined || this.meta.pauseState)) {
+                delete this.meta.pauseState;
                 delete this.meta.quotaResumeAt;
                 delete this.meta.quotaResumeContext;
                 this.saveMeta();
@@ -630,6 +709,9 @@ export class WfRun {
             return;
         }
         this.stopped = true;
+        if (this.meta.modelFailure?.category !== "quota")
+            delete this.meta.pauseState;
+        this.releaseDispatchGate();
         this.meta.stopReason = reason;
         this.meta.quotaResumeAt = quotaResume?.at;
         this.meta.quotaResumeContext = quotaResume && { home: codexHome(), accountHash: quotaResume.accountHash };
@@ -666,6 +748,10 @@ export class WfRun {
                 throw new Error("An unstarted plan requires an approved draft.");
             if (this.meta.rerunOf && !this.meta.startedAt)
                 throw new Error("An unstarted rerun requires an approved draft.");
+            if (this.executing && this.meta.pauseState && !this.stopped) {
+                this.setPauseState();
+                return;
+            }
             if (this.executing)
                 throw new Error(`run ${this.id} is executing in this process`);
             this.assertCanReplay();
@@ -674,12 +760,13 @@ export class WfRun {
             }
             this.stopped = false;
             this.meta.stopReason = undefined;
+            delete this.meta.pauseState;
             void this.startExecution();
         });
     }
     canAutoResumeQuota() {
         const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
-        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite &&
+        return this.autoResumeQuota && !this.meta.pauseState && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite &&
             !quotaAutoResumes && (maxTokens === undefined || this.spentTokens() < maxTokens);
     }
     async resumeAfterQuota(now, signal) {
@@ -848,6 +935,7 @@ export class WfRun {
     supersede(successorId) {
         this.withOwnership(() => {
             this.meta.supersededBy = successorId;
+            delete this.meta.pauseState;
             if (TERMINAL_STATUSES.has(this.meta.status))
                 this.setStatus("superseded", successorId);
             else
@@ -1011,15 +1099,12 @@ export class WfRun {
                             if (mightReplay)
                                 queue();
                             // Re-park an unanswered escalation instead of paying for another dispatch.
-                            const send = (task) => this.askPool.run(() => {
-                                if (generation !== this.execGeneration || this.stopped) {
-                                    throw new Error("Run stopped before queued ask started.");
-                                }
+                            const send = (task) => {
                                 const context = !sessionId && history.length
                                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                                     : "";
-                                return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
-                            });
+                                return this.dispatchAsk(generation, agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
+                            };
                             let escalated;
                             let result;
                             let tokens;
@@ -1066,7 +1151,7 @@ export class WfRun {
                                 if (error === undefined)
                                     break;
                                 if (write)
-                                    this.journal.append({ k: "ask_finished", key, ...write });
+                                    this.journal.append({ k: "ask_finished", key, ...write, needsCorrection: true });
                                 if (corrections++)
                                     throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(reply.text, 800)}`);
                                 this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -1101,23 +1186,18 @@ export class WfRun {
             },
         };
     }
-    async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
-        const generation = this.execGeneration;
-        const launch = () => this.sharedAskPool.run(async () => {
+    async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
+        let retries = 0;
+        const execute = async (runtime) => {
             const current = () => this.executing && !this.stopped && generation === this.execGeneration;
-            if (!current())
-                throw new Error("Run stopped before a shared agent slot opened.");
-            this.activity.transition(activityId, "starting", "checking Codex launcher");
+            this.checkDispatch(generation);
+            this.activity.transition(activityId, "starting", "starting Codex");
             this.notify();
-            const runtime = await this.prepareRuntime();
             const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
-            if (!current())
-                throw new Error("Run stopped before Codex launch.");
             const attempt = async () => {
                 if (this.quotaCheck)
                     await this.quotaCheck;
-                if (!current())
-                    throw new Error("Run stopped before Codex launch.");
+                this.checkDispatch(generation);
                 const cap = this.meta.maxTokens;
                 if (cap !== undefined) {
                     const spent = this.spentTokens();
@@ -1159,7 +1239,7 @@ export class WfRun {
                         killProcessTree(child);
                         return;
                     }
-                    this.children.add(child);
+                    this.trackChild(child);
                     child.once("spawn", () => {
                         if (!current()) {
                             killProcessTree(child);
@@ -1169,7 +1249,6 @@ export class WfRun {
                         this.notify();
                     });
                     child.once("close", () => {
-                        this.children.delete(child);
                         if (current()) {
                             this.activity.processExited(activityId, attemptId);
                             this.notify();
@@ -1187,7 +1266,7 @@ export class WfRun {
                         this.recordWarning(w);
                 return { ...res, write };
             };
-            for (let retries = 0;; retries++) {
+            for (;; retries++) {
                 try {
                     return await attempt();
                 }
@@ -1206,10 +1285,7 @@ export class WfRun {
                         let quotaResume;
                         if (failure.category === "quota" && /^You['’]ve hit your usage limit\.(?:\s|$)/.test(failure.message) &&
                             this.canAutoResumeQuota()) {
-                            this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => {
-                                this.children.add(child);
-                                child.once("close", () => this.children.delete(child));
-                            });
+                            this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, child => this.trackChild(child));
                             const quota = await this.quotaCheck;
                             if (!current())
                                 throw error;
@@ -1224,8 +1300,19 @@ export class WfRun {
                     throw error;
                 }
             }
+        };
+        return this.dispatch(generation, async () => {
+            const runtime = await this.prepareRuntime();
+            this.checkDispatch(generation);
+            const launch = () => {
+                this.checkDispatch(generation);
+                return this.sharedAskPool.run(() => execute(runtime));
+            };
+            return this.askPool.run(() => {
+                this.checkDispatch(generation);
+                return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
+            });
         });
-        return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
     }
     prepareRuntime() {
         if (!this.runtimePromise) {
@@ -1463,19 +1550,10 @@ export class WfRun {
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
         return this.facadeOp(`world.run ${cmd}`, (resolve, reject) => {
-            let commandCwd;
-            try {
-                commandCwd = world.resolveWorkspaceCwd(this.meta.workspace, cwd);
+            void this.dispatch(generation, () => {
+                const commandCwd = world.resolveWorkspaceCwd(this.meta.workspace, cwd);
                 this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
-            }
-            catch (error) {
-                reject(error);
-                return;
-            }
-            world
-                .runCommand(commandCwd, cmd, args, options, (child) => {
-                this.children.add(child);
-                child.once("close", () => this.children.delete(child));
+                return world.runCommand(commandCwd, cmd, args, options, child => this.trackChild(child));
             })
                 .then((result) => {
                 if (generation !== this.execGeneration || this.stopped) {
@@ -1488,7 +1566,7 @@ export class WfRun {
                 resolve(result);
             })
                 .catch((err) => {
-                if (generation === this.execGeneration && !this.stopped && err instanceof world.WorldError) {
+                if (generation === this.execGeneration && !this.stopped && err instanceof world.WorldError && this.journal.get(key)?.k === "run_started") {
                     this.journal.append({
                         k: "run",
                         key,
@@ -1898,6 +1976,7 @@ export class WfRun {
             id: this.id,
             name: this.meta.name,
             status: this.meta.status,
+            pauseState: this.meta.pauseState,
             stopReason: this.meta.stopReason,
             modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
             quotaResumeAt: this.meta.quotaResumeAt,
@@ -2160,6 +2239,7 @@ export class Engine {
                 id,
                 name: opts.name ?? old.meta.name,
                 status: "running",
+                pauseState: old.meta.pauseState && "paused",
                 createdAt: new Date().toISOString(),
                 workspace: old.meta.workspace,
                 workspaceFingerprint: world.gitWorkspaceFingerprint(old.meta.workspace),

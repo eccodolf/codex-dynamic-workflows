@@ -191,6 +191,7 @@ test("only the owning MCP process can change a running workflow, and recovery wo
 
   for (const [tool, extra] of [
     ["workflow_stop", {}],
+    ["workflow_pause", {}],
     ["workflow_resume", {}],
     ["workflow_amend", { script: workflowFixture("return 2;") }],
   ]) {
@@ -201,8 +202,12 @@ test("only the owning MCP process can change a running workflow, and recovery wo
   assert.equal(rpcBody(await owner.call("workflow_status", args)).status, "running");
   assert.equal(rpcBody(await observer.call("workflow_list_runs", {})).runs.length, 1);
 
+  assert.equal(rpcBody(await owner.call("workflow_pause", args)).snapshot.pauseState, "paused");
   await owner.close();
-  assert.equal(rpcBody(await observer.call("workflow_resume", args)).snapshot.monitor.owned, true);
+  assert.equal(rpcBody(await observer.call("workflow_status", args)).pauseState, "paused");
+  const resumed = rpcBody(await observer.call("workflow_resume", args)).snapshot;
+  assert.equal(resumed.monitor.owned, true);
+  assert.equal(resumed.pauseState, undefined);
   rpcBody(await observer.call("workflow_stop", args));
   const ended = rpcBody(await observer.call("workflow_status", args));
   assert.equal(ended.status, "stopped");

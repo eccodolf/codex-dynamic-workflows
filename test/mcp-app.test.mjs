@@ -231,7 +231,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   const post = data => listen({ source:parent, origin:"https://host.example", data:{ jsonrpc:"2.0", ...data } });
   post({ id:1, result:{ protocolVersion:"2026-01-26" } });
   const meta = { id:"wf-one", name:"One", status:"completed", createdAt:new Date().toISOString() };
-  const other = { ...meta, id:"wf-two", name:"Two" };
+  const other = { ...meta, id:"wf-two", name:"Two", status:"waiting_holes", pauseState:"paused" };
   const agents = [1, 2].map(i => ({
     phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
     id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
@@ -252,6 +252,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   };
   function show(current = meta) {
     const params = inspectionResult({ id:current.id, meta:current, snapshot:() => snapshot }, [meta, other]);
+    assert.equal(params.structuredContent.runs[1].pauseState, "paused");
     assert.doesNotMatch(JSON.stringify(params), /PRIVATE_/);
     post({ method:"ui/notifications/tool-result", params });
     return params.structuredContent;
@@ -517,13 +518,14 @@ test("the widget refreshes the project list and selects another run through its 
     ...updated,
     structuredContent: {
       ...updated.structuredContent,
-      status: "running", execution: "other_session",
+      status: "running", execution: "other_session", pauseState: "paused",
       timeline: [{ label: "Review", state: "active", dependencies: [{ label: "Prepare", kind: "data" },
         { label: "Prepare", kind: "control" }, { label: "Prepare", kind: "loop" }],
         agents: [{ name: "reviewer <img>", state: "running" }, { name: "checker", state: "queued" }] }],
     },
   };
   post({ method: "ui/notifications/tool-result", params: running });
+  assert.match(document.getElementById("message").textContent, /Очередь на паузе/);
   const timeline = document.getElementById("timeline");
   assert.match(timeline.textContent, /Review.*Prepare.*reviewer <img> · В работе.*checker · В очереди/s);
   assert.equal(timeline.querySelector(".dependencies").textContent, "Связи: из «Prepare», повтор из «Prepare»");
