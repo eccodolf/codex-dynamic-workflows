@@ -37,9 +37,16 @@ Legacy history is read-only: view it, but do not try to resume, amend or relocat
 For a generated plan pass `workspace`, `task` and any independent scopes as
 `items`. Let the planner choose between mapreduce, pipeline, adversarial,
 consensus, treesearch and hybrid, or specify the requested `strategy`.
+An explicit strategy always wins. Automatic selection prioritizes voting
+and comparison over edits across multiple scopes. Show the reason from
+`summary.plan.reason` when available.
 Keep the default read-only mode for analysis. Use workspace-write only for
 requested edits. Show the stages, script, permissions, token estimate, time
 and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
+Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
+If `max` is null, say the upper bound is unknown. Use `basis` to explain the
+numeric estimate. Even when `overBudget` is false, actual usage may exceed
+the cap. Review the refreshed estimate after draft changes or amendments.
 Pass the approved draft's confirmation to `workflow_start`. Check the final
 verification report and surface any rejected result and remaining changes.
 
@@ -289,6 +296,11 @@ Use `workflow_amend` when the script itself needs a correction.
   After review, prepare a fresh draft with `workflow_rerun` only if repeating the
   whole script is safe. Otherwise prepare a revised draft with `workflow_create`.
   Show the draft and obtain explicit approval before starting.
+- Resolve a writable agent's clarification in the original run before amending.
+  If the run stopped while waiting, resume it to reopen the same question.
+  If the token budget prevents completion, verify the edits and external effects
+  with the owner. Use `workflow_create` with a higher `max_tokens` for the
+  remaining work only. Include the clarification and omit completed edits.
 - Terminal states: `completed` · `errored` (the script failed — fix it and
   `workflow_amend`) · `stopped` (`workflow_resume`, or amend) · `superseded` (an amendment
   replaced it — read the successor).
@@ -304,8 +316,8 @@ Use `workflow_amend` when the script itself needs a correction.
 - Typed replies are validated against the declared interface's fields (missing required
   fields trigger the corrective retry, then a hard error naming them) — so declare
   exactly the fields your control flow branches on, and no more.
-- A stalled subagent turn is killed after 30 minutes without progress. A read-only
-  turn retries once automatically.
+- A stalled subagent turn is killed after 30 minutes without progress. Only read-only
+  turns automatically retry a stall or transient connection failure, at most once.
 - The snapshot carries a per-agent cost breakdown (`agents`, with cached-token share)
   and a per-phase timeline (`phasesTimeline`) — quote them when the user asks what a run
   cost or where the time went.

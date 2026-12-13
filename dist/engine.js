@@ -459,7 +459,7 @@ export class WfRun {
                 this.failRun({ name: "ScriptError", message: `the script no longer compiles:\n${formatDiagnostics(compiled.diagnostics)}` });
                 return;
             }
-            this.meta.estimatedUSD = estimate(compiled.askSites, source.length, this.meta.maxConcurrency, this.meta.plan).costUSD;
+            this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
             if (this.meta.worldCommands === "deny" && compiled.commands.length) {
                 this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
                 return;
@@ -1077,7 +1077,6 @@ export class WfRun {
             const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
             if (!current())
                 throw new Error("Run stopped before Codex launch.");
-            let observedEffects = false;
             const attempt = async () => {
                 if (this.quotaCheck)
                     await this.quotaCheck;
@@ -1111,8 +1110,6 @@ export class WfRun {
                     onEvent: (event) => {
                         if (!current())
                             return;
-                        if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool")
-                            observedEffects = true;
                         if (event.kind === "usage") {
                             this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, visitId, tokens: event.tokens, cachedTokens: event.cachedTokens });
                         }
@@ -1144,7 +1141,8 @@ export class WfRun {
                         }
                     });
                 }).catch((error) => {
-                    if (write && current() && (!launched || (error instanceof ModelTurnError && !observedEffects))) {
+                    // A failed CLI can have written files even when its event stream showed no effects.
+                    if (write && current() && !launched) {
                         this.journal.append({ k: "ask_finished", key, ...write });
                     }
                     throw error;
@@ -1162,7 +1160,7 @@ export class WfRun {
                     const failure = error instanceof ModelTurnError ? error.failure : undefined;
                     const stalled = isAskTimeout(error);
                     const retryable = stalled || failure?.category === "transient";
-                    if (retries === 0 && retryable && current() && (sandbox === "read-only" || (!stalled && !observedEffects))) {
+                    if (retries === 0 && retryable && current() && sandbox === "read-only") {
                         const reason = stalled ? "Codex turn timed out" : "transient model connection";
                         this.live(`ask ${agent}: ${reason}; retrying once`);
                         this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: undefined });
@@ -1841,7 +1839,7 @@ export class WfRun {
             name: this.meta.name,
             status: this.meta.status,
             stopReason: this.meta.stopReason,
-            modelFailure: this.meta.modelFailure,
+            modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
             quotaResumeAt: this.meta.quotaResumeAt,
             quotaAutoResumes: this.meta.quotaAutoResumes,
             logsPruned: this.meta.logsPruned ?? false,
@@ -2083,6 +2081,13 @@ export class Engine {
             if (old.meta.supersededBy)
                 throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
             old.assertCanReplay();
+            // Only a same-run resume can re-park a clarification. Amendments import settled answers.
+            if (old.journal.all().some((e) => e.k === "question" && e.executionId && e.key && !old.journal.get(e.key))) {
+                if (old.meta.stopReason?.startsWith("budget_exceeded")) {
+                    throw new Error("The budget ran out before the writable clarification settled. An amendment could repeat edits. Review the diff and external effects with the owner, then use workflow_create with higher max_tokens for only the remaining work. Include the clarification and exclude completed edits. Get approval before starting.");
+                }
+                throw new Error("Resolve the writable agent's clarification in this run and let the ask finish before amending.");
+            }
             const id = newId("wf");
             const dir = path.join(this.runsDir(), id);
             fs.mkdirSync(dir, { recursive: true });

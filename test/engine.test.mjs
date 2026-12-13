@@ -481,6 +481,62 @@ return "done anyway";
   assert.equal(run.snapshot().error.name, "UnawaitedWork");
 });
 
+test("a dropped file change event cannot cause a retry after a transient failure", async () => {
+  const run = await runScript('return await agent("writer").ask("WRITE_THEN_FAIL");');
+  const snapshot = new Engine(ws).getRun(run.id).snapshot();
+  assert.equal(snapshot.modelFailure.category, "transient");
+  assert.match(snapshot.warnings.join(" "), /oversized/);
+  assert.equal(readStubCalls(ws).filter((c) => c.prompt.includes("WRITE_THEN_FAIL")).length, 1);
+  assert.equal(fs.readFileSync(path.join(ws, "oversized.txt"), "utf8"), "edit\n");
+  assert.equal(snapshot.writeOutcome, "unknown");
+  assert.throws(() => run.resume(), /unknown/);
+  assert.throws(() => engine.amendRun(run, {}), /unknown/);
+});
+
+test("an amendment must wait for a writable clarification to settle", async () => {
+  const script = workflowFixture('return await agent("writer").ask("ESCALATE WRITE_THEN_WAIT");');
+  const run = engine.createRun({ name: "clarify edit", script });
+  fs.writeFileSync(path.join(ws, "release-reply"), "");
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => run.questionsPending.size === 1);
+    const [id] = run.questionsPending.keys();
+    const settings = { maxConcurrency: 1 };
+    assert.throws(() => engine.amendRun(run, settings), /clarification/);
+    run.stop("disconnect");
+    await execution;
+    const reopened = new Engine(ws).getRun(run.id);
+    assert.throws(() => engine.amendRun(reopened, settings), /clarification/);
+    reopened.resume();
+    await waitFor(() => reopened.questionsPending.has(id));
+    reopened.answerQuestion(id, "94");
+    await waitFor(() => reopened.meta.status === "completed");
+    const revised = engine.amendRun(reopened, settings);
+    await waitFor(() => revised.meta.status === "completed");
+    assert.equal(revised.snapshot().result, "94");
+    assert.equal(fs.readFileSync(path.join(ws, "writes.txt"), "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("test cleanup");
+    await execution;
+  }
+});
+
+test("a budget stop after answering a writable clarification explains how to continue safely", async () => {
+  const script = workflowFixture('interface Verdict { approved: boolean } return await agent("writer").ask<Verdict>("ESCALATE budget");');
+  const run = engine.createRun({ name: "clarification budget", script, maxTokens: 500 });
+  const calls = readStubCalls(ws).length;
+  const execution = run.startExecution();
+  await waitFor(() => run.questionsPending.size === 1);
+  run.answerQuestion([...run.questionsPending.keys()][0], "94");
+  await execution;
+  assert.match(run.meta.stopReason, /budget_exceeded \(1234\/500 tokens\)/);
+  const reopened = new Engine(ws).getRun(run.id);
+  assert.throws(() => engine.amendRun(reopened, { maxTokens: 3000 }),
+    /budget.*owner.*workflow_create.*higher max_tokens.*remaining work/i);
+  assert.equal(reopened.meta.supersededBy, undefined);
+  assert.equal(readStubCalls(ws).length, calls + 1);
+});
+
 test("stopping an active writer blocks replay even if a late answer reaches the journal", async () => {
   const script = workflowFixture('return await agent("writer").ask("SLOW stopping-write");');
   const run = engine.createRun({ name: "stopping-write", script, sandbox: "danger-full-access" });
