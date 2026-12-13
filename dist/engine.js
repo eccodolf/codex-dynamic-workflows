@@ -52,9 +52,10 @@ const REALM_BOOTSTRAP = String.raw `
   // Each function activation and loop pass owns its cursor. A later sibling
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
-    path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
-    mark(name, branchId) {
-      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+    path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
+    mark(name, branchId, marker = name) {
+      this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+      this.visits.set(marker, this.id);
     },
     branch(id) {
       if (this.id) wf.trace?.(this.id, id);
@@ -97,7 +98,7 @@ const REALM_BOOTSTRAP = String.raw `
   checkLoop.frame = frame;
   Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, cursor = frame(), branchId) => cursor.mark(name, branchId);
+  globalThis.phase = (name, cursor = frame(), branchId, marker) => cursor.mark(name, branchId, marker);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();

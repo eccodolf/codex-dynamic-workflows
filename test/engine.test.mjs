@@ -114,6 +114,17 @@ test("a return from finally overrides the pending loop break", async () => {
   assert.equal(run.snapshot().phaseInstances[0].exitReason, "return");
 });
 
+test("a break in finally cancels the pending return for enclosing loops", async () => {
+  const run = await runScript(`
+for (let i = 0; i < 2; i++) {
+  phase("Outer");
+  while (true) { phase("Inner"); try { return 1; } finally { break; } }
+}
+return 2;`);
+  assert.equal(run.snapshot().result, 2);
+  assert.deepEqual(run.snapshot().phaseInstances.map(v => v.exitReason), [undefined, "break", "condition", "break"]);
+});
+
 test("a final pass without a marker still records the loop exit", async () => {
   const run = await runScript('for (let i = 0; i < 2; i++) { if (i === 0) phase("X"); if (i === 1) break; }');
   const visits = run.snapshot().phaseInstances;

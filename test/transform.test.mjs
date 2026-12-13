@@ -112,6 +112,20 @@ test("a markerless async function captures the visit at invocation", async () =>
   assert.deepEqual(reports, [[2, "v2"], [1, "v1"]]);
 });
 
+test("deferred promise callbacks retain the lexical visit before the next same-name phase", async () => {
+  const reports = [];
+  let visits = 0;
+  await execute(`
+    phase("T");
+    const p = Promise.resolve().then(() => report(1));
+    phase("T");
+    await Promise.all([p, Promise.resolve(report(2))]);`, {
+    phase: () => "v" + ++visits,
+    report: (item, _tag, _site, _phase, visitId) => reports.push([item, visitId]),
+  });
+  assert.deepEqual(reports, [[2, "v2"], [1, "v1"]]);
+});
+
 test("adding a visit cursor preserves strict function receivers", async () => {
   const value = await execute('function check() { "use strict"; phase("Check"); return this === undefined; } return check();');
   assert.equal(value, true);

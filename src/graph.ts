@@ -9,12 +9,14 @@ export interface PhaseGraph {
 
 export interface EffectSite {
   phase: string;
+  marker?: number;
   id: string;
 }
 
 type Sources = Set<string>;
 interface Flow {
   phase: string;
+  marker?: number;
   frontier: Sources;
   values: Map<string, Sources>;
   returned: Sources;
@@ -49,11 +51,12 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
     const key = JSON.stringify([from, to, kind]);
     if (!edgeKeys.has(key)) { edgeKeys.add(key); graph.edges.push({ from, to, kind }); }
   }
-  function stamp(n: ts.Node, phase: string): void {
+  function stamp(n: ts.Node, phase: string, marker?: number): void {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
-      if (previous.phase !== phase) {
+      if (previous.phase !== phase || previous.marker !== marker) {
         previous.phase = "";
+        previous.marker = undefined;
         warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
       }
       return;
@@ -61,7 +64,7 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
-    sites.set(n.getStart(sf), { phase, id: `site-${shortHash(key, 16)}-${occurrence}` });
+    sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
   }
   function unwrap(n: ts.Expression): ts.Expression {
     while (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isParenthesizedExpression(n)) n = n.expression;
@@ -219,8 +222,8 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
       if (named(n.expression, "phase")) {
         const id = addNode(n, "phase");
         for (const from of f.frontier) edge(from, id, "control");
-        f.phase = id; f.frontier = new Set();
-        stamp(n, id);
+        f.phase = id; f.marker = n.getStart(sf); f.frontier = new Set();
+        stamp(n, id, f.marker);
         return new Set();
       }
       if (named(n.expression, "future")) {
@@ -235,7 +238,7 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
         stamp(n, id);
         const fill = n.arguments[2];
         if (fill && (ts.isArrowFunction(fill) || ts.isFunctionExpression(fill))) {
-          const child = fork(f); child.phase = id; child.frontier = new Set([id]);
+          const child = fork(f); child.phase = id; child.marker = undefined; child.frontier = new Set([id]);
           return closure(fill, child);
         }
         return new Set([id]);
@@ -250,7 +253,7 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
           hint(f, "Promise." + prop.name.text);
         }
         if (prop.name.text === "ask" || (named(prop.expression, "world") && prop.name.text === "run")) {
-          stamp(n, f.phase);
+          stamp(n, f.phase, f.marker);
           for (const from of inputs) edge(from, f.phase, "data");
           return new Set(f.phase ? [f.phase] : []);
         }
@@ -261,7 +264,7 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
         }
         return union(inputs, expression(prop.expression, f));
       }
-      if (named(n.expression, "report")) stamp(n, f.phase);
+      if (named(n.expression, "report")) stamp(n, f.phase, f.marker);
       const helper = ts.isIdentifier(n.expression) && helpers.get(n.expression.text);
       if (helper) {
         const key = n.expression.getText(sf);

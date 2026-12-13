@@ -162,8 +162,8 @@ export function buildExecSource(source: string, holeBindings: Record<number, str
         for (let p = node.parent; p && !ts.isFunctionLike(p); p = p.parent) {
           if (!ts.isIterationStatement(p, false)) continue;
           const state = loops.get(p);
-          // A finally return can supersede an earlier break, but its expression may still throw.
-          if (state) value = call(state, "control", f.createStringLiteral("return"), value ?? f.createVoidZero());
+          // Cancel an earlier jump only after evaluation. The loop's finally observes an actual return.
+          if (state) value = call(state, "control", f.createVoidZero(), value ?? f.createVoidZero());
         }
         return f.updateReturnStatement(result, value);
       }
@@ -232,7 +232,9 @@ export function buildExecSource(source: string, holeBindings: Record<number, str
           ]);
         }
         if (ts.isIdentifier(node.expression) && node.expression.text === "phase" && node.arguments.length === 1) {
-          return f.updateCallExpression(node, node.expression, undefined, [...node.arguments, cursor, branchOf(node)]);
+          return f.updateCallExpression(node, node.expression, undefined, [
+            ...node.arguments, cursor, branchOf(node), f.createNumericLiteral(node.getStart(sf)),
+          ]);
         }
         const bindings = holeBindings[node.getStart(sf)];
         if (bindings || ts.isIdentifier(node.expression) && node.expression.text === "hole") {
@@ -250,8 +252,9 @@ export function buildExecSource(source: string, holeBindings: Record<number, str
         const site = sites.get(node.getStart(sf));
         const args = node.arguments.map((a) => ts.visitNode(a, visit) as ts.Expression);
         const phase = ts.factory.createStringLiteral(site?.phase ?? "");
+        // A later marker with the same name cannot replace a deferred callback's lexical visit.
         const visitId = site?.phase
-          ? f.createElementAccessExpression(f.createPropertyAccessExpression(cursor, "visits"), phase)
+          ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === undefined ? phase : f.createNumericLiteral(site.marker))
           : f.createVoidZero();
         if (isAsk && ts.isPropertyAccessExpression(node.expression)) {
           const t = node.typeArguments?.[0];

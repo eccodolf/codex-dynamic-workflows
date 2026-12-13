@@ -228076,11 +228076,12 @@ function analyzePhases(source) {
       graph.edges.push({ from, to, kind });
     }
   }
-  function stamp(n, phase) {
+  function stamp(n, phase, marker) {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
-      if (previous.phase !== phase) {
+      if (previous.phase !== phase || previous.marker !== marker) {
         previous.phase = "";
+        previous.marker = void 0;
         warning(n, "A helper is reached from multiple phases; its phase ownership is ambiguous and left unassigned.");
       }
       return;
@@ -228088,7 +228089,7 @@ function analyzePhases(source) {
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
-    sites.set(n.getStart(sf), { phase, id: `site-${shortHash(key, 16)}-${occurrence}` });
+    sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
   }
   function unwrap(n) {
     while (import_typescript.default.isAsExpression(n) || import_typescript.default.isSatisfiesExpression(n) || import_typescript.default.isParenthesizedExpression(n))
@@ -228288,8 +228289,9 @@ function analyzePhases(source) {
         for (const from of f.frontier)
           edge(from, id2, "control");
         f.phase = id2;
+        f.marker = n.getStart(sf);
         f.frontier = /* @__PURE__ */ new Set();
-        stamp(n, id2);
+        stamp(n, id2, f.marker);
         return /* @__PURE__ */ new Set();
       }
       if (named(n.expression, "future")) {
@@ -228308,6 +228310,7 @@ function analyzePhases(source) {
         if (fill && (import_typescript.default.isArrowFunction(fill) || import_typescript.default.isFunctionExpression(fill))) {
           const child = fork(f);
           child.phase = id2;
+          child.marker = void 0;
           child.frontier = /* @__PURE__ */ new Set([id2]);
           return closure(fill, child);
         }
@@ -228324,7 +228327,7 @@ function analyzePhases(source) {
           hint(f, "Promise." + prop.name.text);
         }
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
-          stamp(n, f.phase);
+          stamp(n, f.phase, f.marker);
           for (const from of inputs)
             edge(from, f.phase, "data");
           return new Set(f.phase ? [f.phase] : []);
@@ -228342,7 +228345,7 @@ function analyzePhases(source) {
         return union2(inputs, expression(prop.expression, f));
       }
       if (named(n.expression, "report"))
-        stamp(n, f.phase);
+        stamp(n, f.phase, f.marker);
       const helper = import_typescript.default.isIdentifier(n.expression) && helpers.get(n.expression.text);
       if (helper) {
         const key = n.expression.getText(sf);
@@ -229393,7 +229396,7 @@ function buildExecSource(source, holeBindings = {}) {
             continue;
           const state = loops.get(p);
           if (state)
-            value = call(state, "control", f.createStringLiteral("return"), value ?? f.createVoidZero());
+            value = call(state, "control", f.createVoidZero(), value ?? f.createVoidZero());
         }
         return f.updateReturnStatement(result3, value);
       }
@@ -229463,7 +229466,12 @@ function buildExecSource(source, holeBindings = {}) {
           ]);
         }
         if (import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "phase" && node2.arguments.length === 1) {
-          return f.updateCallExpression(node2, node2.expression, void 0, [...node2.arguments, cursor, branchOf(node2)]);
+          return f.updateCallExpression(node2, node2.expression, void 0, [
+            ...node2.arguments,
+            cursor,
+            branchOf(node2),
+            f.createNumericLiteral(node2.getStart(sf))
+          ]);
         }
         const bindings = holeBindings[node2.getStart(sf)];
         if (bindings || import_typescript4.default.isIdentifier(node2.expression) && node2.expression.text === "hole") {
@@ -229485,7 +229493,7 @@ function buildExecSource(source, holeBindings = {}) {
         const site = sites.get(node2.getStart(sf));
         const args = node2.arguments.map((a) => import_typescript4.default.visitNode(a, visit));
         const phase = import_typescript4.default.factory.createStringLiteral(site?.phase ?? "");
-        const visitId = site?.phase ? f.createElementAccessExpression(f.createPropertyAccessExpression(cursor, "visits"), phase) : f.createVoidZero();
+        const visitId = site?.phase ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
         if (isAsk && import_typescript4.default.isPropertyAccessExpression(node2.expression)) {
           const t = node2.typeArguments?.[0];
           const typeName = t?.getText(sf);
@@ -234872,9 +234880,10 @@ var init_engine = __esm({
   // Each function activation and loop pass owns its cursor. A later sibling
   // cannot change the visit captured at dispatch, even across an await.
   const frame = (parent, path = parent?.path ?? [], previous) => ({
-    path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
-    mark(name, branchId) {
-      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+    path, previous, parentVisitId: parent?.id, visits: new Map(parent?.visits),
+    mark(name, branchId, marker = name) {
+      this.id = this.previous = wf.phase?.(name, path, this.parentVisitId, this.previous, branchId);
+      this.visits.set(marker, this.id);
     },
     branch(id) {
       if (this.id) wf.trace?.(this.id, id);
@@ -234917,7 +234926,7 @@ var init_engine = __esm({
   checkLoop.frame = frame;
   Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, cursor = frame(), branchId) => cursor.mark(name, branchId);
+  globalThis.phase = (name, cursor = frame(), branchId, marker) => cursor.mark(name, branchId, marker);
   globalThis.log = (...values) => wf.log(...values);
   globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
