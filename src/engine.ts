@@ -398,6 +398,7 @@ export class WfRun {
   private askPool: Pool;
   private readonly sharedAskPool: Pool;
   private readonly writeQueue: WriteQueue;
+  private readerSlots = new AbortController();
   private readonly modelSlots?: ModelSlots;
   private agentNames = new Set<string>();
   private anonCounter = 0;
@@ -675,7 +676,7 @@ export class WfRun {
     this.settled = true;
     // An orphaned Codex process must never settle a stopped execution's ask.
     this.execGeneration++;
-    this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    this.cancelPendingDispatch();
     try {
       this.activity.finishPending("stopped", `run ${status}`);
       this.killChildren();
@@ -738,8 +739,14 @@ export class WfRun {
     try { this.saveMeta(); }
     catch (error) { this.meta.pauseState = previous; throw error; }
     if (!state) this.releaseDispatchGate();
-    else this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    else this.cancelPendingDispatch();
     this.notify();
+  }
+
+  private cancelPendingDispatch(): void {
+    this.writeQueue.cancel(this, DISPATCH_PAUSED);
+    this.readerSlots.abort(DISPATCH_PAUSED);
+    this.readerSlots = new AbortController();
   }
 
   private releaseDispatchGate(): void {
@@ -1412,7 +1419,7 @@ export class WfRun {
           return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
         }, signal);
       };
-      return sandbox === "read-only" ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+      return sandbox === "read-only" ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
     });
   }
 
@@ -2246,7 +2253,7 @@ export class Engine {
   readonly runs = new Map<string, WfRun>();
   private readonly legacyRunDirs: Set<string>;
   private readonly sharedAskPool: Pool;
-  private readonly writeQueue = new WriteQueue();
+  readonly writeQueue = new WriteQueue();
   readonly maxActiveAsks: number;
   private readonly modelSlots?: ModelSlots;
 

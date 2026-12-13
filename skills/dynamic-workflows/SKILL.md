@@ -104,7 +104,8 @@ Rules the compiler enforces:
   Show `summary.writes` when reviewing the draft. A `null` path list is computed
   at runtime. Overlapping writers in the same engine and checkout wait before
   taking a model slot. In a workflow with declarations, an undeclared writer
-  or `world.run` reserves the entire checkout. Use `readOnly: true` for readers.
+  or `world.run` reserves the entire checkout. Snippet commands also wait for
+  declared writes. Use `readOnly: true` for readers.
   Declarations schedule turns only. They grant no permissions or isolation.
 - **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.
 - Phases and holes have literal names, unique among themselves.

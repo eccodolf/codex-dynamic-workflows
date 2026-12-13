@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { Engine } from "../dist/engine.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
-import { makeWorkspace, workflowFixture } from "./helpers.mjs";
+import { makeWorkspace, waitFor, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -47,6 +47,53 @@ test("snippets require an explicit choice to execute external commands", async (
   const allowed = await callTool(ctx, "workflow_eval_snippet", { code, allow_commands: true });
   assert.equal(allowed.isError, undefined, allowed.text);
   assert.equal(JSON.parse(allowed.text).result, 0);
+});
+
+test("snippet commands wait for declared writes and a queued timeout cannot launch later", async () => {
+  let release;
+  const owner = {};
+  const blocker = engine.writeQueue.run({ owner, workspace, paths: ["src"] }, () => {}, (_, start) => {
+    start();
+    return new Promise(resolve => { release = resolve; });
+  });
+  const code = 'return await world.run("node", ["-e", "require(\'fs\').appendFileSync(\'snippet-log\', \'run\')"]);';
+  const execute = timeout_ms => callTool(ctx, "workflow_eval_snippet", { code, timeout_ms, allow_commands: true });
+  const log = path.join(workspace, "snippet-log");
+  try {
+    const timedOut = await execute(1000);
+    assert.equal(timedOut.isError, true, timedOut.text);
+    assert.match(timedOut.text, /timeout/);
+    assert.equal(engine.writeQueue.tickets.size, 1);
+    const waiting = execute(10000);
+    await waitFor(() => engine.writeQueue.tickets.size === 2);
+    assert.equal(fs.existsSync(log), false);
+    release();
+    const done = await waiting;
+    assert.equal(JSON.parse(done.text).result.exitCode, 0);
+    assert.equal(fs.readFileSync(log, "utf8"), "run");
+  } finally {
+    release();
+    await blocker;
+  }
+});
+
+test("a timed-out snippet keeps its active command's claim until the child exits", async () => {
+  const command = `
+    const fs = require("node:fs");
+    fs.writeFileSync("snippet-active", "");
+    const timer = setInterval(() => { if (fs.existsSync("snippet-release")) clearInterval(timer); }, 20);
+    setTimeout(() => clearInterval(timer), 10000).unref();
+  `;
+  const code = `return await world.run("node", ["-e", ${JSON.stringify(command)}]);`;
+  try {
+    const timedOut = await callTool(ctx, "workflow_eval_snippet", { code, timeout_ms: 1500, allow_commands: true });
+    assert.match(timedOut.text, /timeout/);
+    await waitFor(() => fs.existsSync(path.join(workspace, "snippet-active")));
+    assert.equal(engine.writeQueue.tickets.size, 1);
+  } finally {
+    fs.writeFileSync(path.join(workspace, "snippet-release"), "");
+    await waitFor(() => engine.writeQueue.tickets.size === 0);
+  }
 });
 
 test("completed run snapshots retain elapsed execution time after reopening", async () => {

@@ -561,7 +561,10 @@ Across runs in the same engine and checkout, overlapping writers wait before
 taking a model slot. A directory includes its descendants. When a workflow
 declares scopes, a writer with no declaration and each `world.run` reserve
 the whole checkout. Two workflows without declarations keep their previous
-parallelism. Read-only agents bypass the write queue. The graph shows when a
+parallelism. Approved `workflow_eval_snippet` commands also wait for declared
+writes. If the snippet times out, queued commands are canceled and active
+commands retain their reservation until they exit. Read-only agents bypass the
+write queue. The graph shows when a
 path is busy. A clarification releases the reservation until the next turn.
 
 Declarations coordinate scheduling only. They grant no permissions, provide
