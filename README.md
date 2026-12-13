@@ -217,6 +217,15 @@ the graph is a conservative analysis of the supported DSL, not a JavaScript proo
 Runtime effects carry lexical phase stamps so interleaved futures stay in their own
 phase. The existing `phasesTimeline` remains available alongside `phaseGraph`.
 
+In `phaseInstances`, each new `visitId` identifies one execution of a marker.
+`loopPath` lists passes from outermost to innermost. The last pass is also
+available as `loop` and `iteration`. Where observed, `parentVisitId` identifies
+the enclosing visit, `previousVisitId` the preceding visit on the same path,
+`branchId` the selected arm, and `exitReason` how the loop ended or continued.
+Join requests in `monitor.agents` by `visitId` when two branches share a phase
+name. On resume, earlier visits are marked `historical`, and replaying a saved
+answer adds no model usage. Older journals may lack these links.
+
 Automatic agent telemetry does **not** require `artifact.chart` or tagged reports.
 Every ask gets queue/start/process/question/retry/terminal states in `snapshot.monitor`,
 including the observed PID, CLI version, requested model, lexical phase and time of the
@@ -450,6 +459,9 @@ the whole script, so remove any already applied work from a new draft if needed.
 Only read-only turns automatically retry transient connection failures.
 Saved questions reopen under their original IDs. Resolve a writable agent's
 question in the original run and let its ask settle before amending.
+If the token budget prevents this, review the effects with the owner. Use
+`workflow_create` with a higher `max_tokens` to prepare only the remaining
+work. Include the clarification and leave out completed edits.
 Older journals without writable attempt markers retain their previous
 replay behavior.
 

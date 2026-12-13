@@ -100,7 +100,7 @@ return results;
   const execution = run.startExecution();
   try {
     await waitFor(() => run.holesPending.size === 1);
-    assert.deepEqual(run.fillHole("many", "local *= 2; return noReceiver() ? local : -1;"), { ok: true, restarted: false });
+    assert.deepEqual(run.fillHole("many", "local *= 2; report(local); return noReceiver() ? local : -1;"), { ok: true, restarted: false });
   } finally {
     fs.writeFileSync(release, "");
   }
@@ -109,4 +109,7 @@ return results;
   assert.deepEqual(run.snapshot().result, [
     { value: 42, local: 42 }, { value: 14, local: 14 }, { value: 6, local: 6 },
   ]);
+  const visits = run.snapshot().phaseInstances;
+  assert.equal(new Set(visits.map(v => v.visitId)).size, 3);
+  assert.deepEqual(run.journal.all().filter(e => e.k === "report").map(e => e.visitId), visits.map(v => v.visitId));
 });
