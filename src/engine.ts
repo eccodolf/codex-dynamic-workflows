@@ -8,7 +8,7 @@ import type { ChildProcess } from "node:child_process";
 import { compileWorkflow, formatDiagnostics, type CompileResult } from "./compiler.js";
 import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform.js";
 import { validateResult } from "./result-schema.js";
-import { estimate, type Plan } from "./planner.js";
+import { estimate, type Forecast, type Plan } from "./planner.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
 import { Journal, type CacheEntry, type ExitReason, type JournalEntry, type LoopPass, type WriteAttempt } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
@@ -40,6 +40,10 @@ export interface RunMeta {
   startedAt?: string;
   finishedAt?: string;
   estimatedUSD?: number;
+  forecast?: Forecast;
+  forecastModel?: string;
+  models?: string[];
+  replayedAsks?: number;
   progress?: { total: number; done?: number; failed?: number; usage: number };
   scriptDigest?: string;
   plan?: Plan;
@@ -558,7 +562,7 @@ export class WfRun {
         return;
       }
 
-      this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+      this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
       if (this.meta.worldCommands === "deny" && compiled.commands.length) {
         this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
         return;
@@ -657,7 +661,18 @@ export class WfRun {
       this.activity.finishPending("stopped", `run ${status}`);
       this.killChildren();
       this.meta.status = status;
-      this.meta.progress = this.progress();
+      const { tokens, attempts } = this.observedUsage();
+      this.meta.progress = this.progress(undefined, tokens);
+      if (this.replayedAsks) this.meta.replayedAsks = this.replayedAsks;
+      if (status === "completed" && attempts.size) {
+        // An empty list marks incomplete usage or unknown routing, never a fallback to the default.
+        const models = new Set<string>();
+        for (const attempt of attempts.values()) {
+          if (!attempt.model || attempt.tokens === undefined) { models.clear(); break; }
+          models.add(attempt.model);
+        }
+        this.meta.models = [...models].sort();
+      }
       if (status !== "waiting_holes") this.meta.finishedAt = new Date().toISOString();
       this.journal.append({ k: "outcome", result: this.result, error: this.error });
       this.journal.append({
@@ -1977,6 +1992,7 @@ export class WfRun {
       monitor,
       usageBreakdown,
       estimatedUSD: this.meta.estimatedUSD,
+      forecast: this.meta.forecast,
       progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
       replayedAsks: this.replayedAsks,
       holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2000) })),
@@ -2210,7 +2226,7 @@ export class Engine {
 
   amendRun(
     old: WfRun,
-    opts: { script?: string; name?: string; maxConcurrency?: number; maxTokens?: number | null; model?: string; completedSteps?: "reuse" | "recompute"; sandbox?: RunMeta["sandbox"]; worldCommands?: RunMeta["worldCommands"] },
+    opts: { script?: string; name?: string; maxConcurrency?: number; maxTokens?: number | null; model?: string; completedSteps?: "reuse" | "recompute"; sandbox?: RunMeta["sandbox"]; worldCommands?: RunMeta["worldCommands"]; forecast?: Forecast },
   ): WfRun {
     return old.withOwnership(() => {
       if (old.meta.supersededBy) throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
@@ -2248,6 +2264,7 @@ export class Engine {
         args: old.meta.args,
         savedWorkflow: old.meta.savedWorkflow,
         plan: old.meta.scriptDigest === sha256(script) ? old.meta.plan : undefined,
+        forecast: opts.forecast,
         supersedes: old.id,
         amendmentCandidate: true,
       };

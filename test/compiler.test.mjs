@@ -211,6 +211,7 @@ void pick;
 `));
   assert.equal(r.ok, true, formatDiagnostics(r.diagnostics));
   assert.deepEqual(r.models, ["m-judge", "m-scout"]);
+  assert.equal(r.usesDefaultModel, true);
   // a key outside the table is a type error — the router's type decides what exists
   const bad = compile(`
 const ROUTES = { judge: "m-judge" } as const;
@@ -235,4 +236,5 @@ await agent("a", { model: m }).ask("hi");
   const ok = compile(workflowFixture(`await agent("a", { model: "m-lit" }).ask("hi");`));
   assert.equal(ok.ok, true, formatDiagnostics(ok.diagnostics));
   assert.deepEqual(ok.models, ["m-lit"]);
+  assert.equal(ok.usesDefaultModel, false);
 });

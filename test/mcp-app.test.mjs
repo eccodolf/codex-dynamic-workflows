@@ -212,7 +212,14 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
     post({ method:"ui/notifications/tool-result", params });
     return params.structuredContent;
   }
+  meta.forecast = { minutes:2, tokens:100, private:"PRIVATE_META",
+    historical:{ count:9, p50Ms:5000, p50Tokens:52, extra:"PRIVATE_FORECAST" } };
+  meta.progress = { total:2, usage:20 };
+  snapshot.durationMs = 7000;
   const { diagram, timeline, attempts: projected, usageBreakdown } = show();
+  const forecast = document.getElementById("forecast");
+  assert.match(forecast.textContent, /9.*5 с.*52.*Факт.*7 с.*20/);
+  assert.doesNotMatch(forecast.textContent, /p90/);
   const right = timeline[0].agents[1];
   assert.ok(right.askId && right.visitId);
   assert.equal(timeline[0].phaseId, diagram.nodes[0].id);
@@ -242,6 +249,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   document.querySelector('[data-phase="0"]').dispatchEvent(enter);
   assert.ok(document.querySelector('[data-phase="0"].selected'));
   show(other);
+  assert.equal(forecast.hidden, true);
   assert.equal(document.querySelector(".phase-node.selected"), null);
   assert.equal(document.querySelectorAll("#history-runs tr").length, 2);
   document.getElementById("theme-toggle").click();

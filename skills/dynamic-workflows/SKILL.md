@@ -47,6 +47,10 @@ Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
 If `max` is null, say the upper bound is unknown. Use `basis` to explain the
 numeric estimate. Even when `overBudget` is false, actual usage may exceed
 the cap. Review the refreshed estimate after draft changes or amendments.
+When `summary.estimate.historical` is present, show its sample count,
+`p50Ms` and `p50Tokens`. Include `p90Ms` and `p90Tokens` when available.
+Otherwise show the static estimate. Keep USD labelled as a reference amount.
+Use the saved forecast in the monitors to compare with the actual run.
 Pass the approved draft's confirmation to `workflow_start`. Check the final
 verification report and surface any rejected result and remaining changes.
 

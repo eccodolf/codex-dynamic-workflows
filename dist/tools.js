@@ -9,7 +9,7 @@ import { buildExecSource, spliceHoleFills } from "./transform.js";
 import * as world from "./world.js";
 import { listCodexModels, readConfigDefaultModel } from "./models.js";
 import { WorkflowViewer } from "./viewer.js";
-import { listRunPage, projectKey } from "./history.js";
+import { historicalEstimate, listRunPage, projectKey } from "./history.js";
 import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate } from "./planner.js";
@@ -397,8 +397,7 @@ export async function callTool(ctx, name, args) {
                         approved.add(fingerprint);
                         return { text: json({ allowed: true, run_id: run.id, scope: "session", settings }) };
                     }
-                    configureDraft(run, args);
-                    return { text: json(draftView(ctx, run, script)) };
+                    return { text: json(prepareDraft(ctx, run, script, args)) };
                 });
             }
             case "workflow_start": {
@@ -427,6 +426,8 @@ export async function callTool(ctx, name, args) {
                     }
                     if (session || args.confirmation !== undefined)
                         pinDraftModel(run, settings.model);
+                    if (run.meta.forecast && run.meta.forecastModel !== (settings.model ?? undefined))
+                        delete run.meta.forecast.historical;
                     void run.startExecution();
                     return { text: json({ started: true, dashboardUrl, snapshot: run.snapshot() }) };
                 });
@@ -469,7 +470,11 @@ export async function callTool(ctx, name, args) {
                 const run = engine.getRun(reqRunId(args));
                 if (typeof args.max_concurrency !== "number")
                     throw new Error("max_concurrency must be an integer from 1 to 64");
-                run.setMaxConcurrency(args.max_concurrency);
+                if (run.meta.status === "awaiting_confirmation") {
+                    prepareDraft(ctx, run, preparedScript(run), { max_concurrency: args.max_concurrency });
+                }
+                else
+                    run.setMaxConcurrency(args.max_concurrency);
                 return { text: json({ tuned: true, snapshot: run.snapshot() }) };
             }
             case "workflow_amend":
@@ -691,30 +696,45 @@ function pinDraftModel(run, model) {
         throw error;
     }
 }
-function configureDraft(run, args) {
-    const concurrency = args.max_concurrency;
+function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
+    if (!compiled.ok)
+        throw new Error(formatDiagnostics(compiled.diagnostics));
+    const concurrency = args?.max_concurrency;
     if (concurrency !== undefined && (typeof concurrency !== "number" || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)) {
         throw new Error("max_concurrency must be an integer from 1 to 64");
     }
-    const requestedModel = args.model;
+    const requestedModel = args?.model;
     if (requestedModel !== undefined && requestedModel !== null && (typeof requestedModel !== "string" || !requestedModel.trim())) {
         throw new Error("model must be a nonempty string or null");
     }
-    if (requestedModel === undefined && concurrency === undefined)
+    if (args && requestedModel === undefined && concurrency === undefined)
         throw new Error("Pass model or max_concurrency to change the draft.");
-    const old = run.meta.model;
-    if (requestedModel !== undefined)
-        run.meta.model = requestedModel === null ? undefined : requestedModel;
-    try {
-        if (typeof concurrency === "number")
-            run.setMaxConcurrency(concurrency);
-        else
-            run.saveMeta();
-    }
-    catch (error) {
-        run.meta.model = old;
-        throw error;
-    }
+    return run.withOwnership(() => {
+        const meta = run.meta;
+        const model = requestedModel === null ? undefined : typeof requestedModel === "string" ? requestedModel : meta.model;
+        const forecastModel = model ?? readConfigDefaultModel();
+        const maxConcurrency = typeof concurrency === "number" ? concurrency : meta.maxConcurrency;
+        const { minutes, tokens, costUSD } = estimate(compiled, script.length, Math.min(maxConcurrency, ctx.engine.maxActiveAsks));
+        let models = compiled.models;
+        if (compiled.usesDefaultModel)
+            models = forecastModel ? [...models, forecastModel] : [];
+        const historical = historicalEstimate(ctx.engine, {
+            ...meta, maxConcurrency, model: forecastModel, models: models.length ? models : undefined,
+        });
+        const old = { ...meta };
+        Object.assign(meta, { model, forecastModel, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
+        try {
+            if (typeof concurrency === "number")
+                run.setMaxConcurrency(concurrency);
+            else
+                run.saveMeta();
+        }
+        catch (error) {
+            run.meta = old;
+            throw error;
+        }
+        return draftView(ctx, run, script, compiled);
+    });
 }
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
     if (!compiled.ok)
@@ -737,7 +757,10 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
         summary: {
             plan: run.meta.plan,
-            estimate: estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
+            estimate: {
+                ...estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
+                historical: run.meta.forecastModel === (settings.model ?? undefined) ? run.meta.forecast?.historical : undefined,
+            },
             permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
             phases: compiled.phases,
             commands: compiled.commands,
@@ -778,7 +801,7 @@ async function workflowRerun(ctx, args) {
     });
     return {
         text: json({
-            ...draftView(ctx, draft, script, compiled),
+            ...prepareDraft(ctx, draft, script, undefined, compiled),
             next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start.",
         }),
     };
@@ -836,7 +859,6 @@ async function workflowCreate(ctx, args, plan) {
     }
     const run = engine.createRun({
         plan,
-        estimatedUSD: estimate(compiled, script.length, engine.maxActiveAsks).costUSD,
         worldCommands,
         name: name ?? "workflow",
         script,
@@ -848,7 +870,8 @@ async function workflowCreate(ctx, args, plan) {
         args: runArgs,
         savedWorkflow,
     });
-    const settings = draftSettings(run);
+    const draft = prepareDraft(ctx, run, script, undefined, compiled);
+    const settings = draft.settings;
     const fingerprint = draftFingerprint(run, script, settings);
     const session = args.use_session_consent === true && draftSession(ctx).approved.has(fingerprint);
     const shouldStart = session || (mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true);
@@ -861,7 +884,8 @@ async function workflowCreate(ctx, args, plan) {
     }
     return {
         text: json({
-            ...draftView(ctx, run, script, compiled),
+            ...draft,
+            status: run.meta.status,
             draftPath,
             savedWorkflow,
             args: savedWorkflow ? runArgs : undefined,
@@ -910,7 +934,8 @@ function workflowAmend(ctx, args) {
         const plan = revisionPlan(ctx, old, "amend", before, after, settings, compiled);
         if (!approveRevision(args, plan.confirmation))
             return { text: json(plan) };
-        const run = engine.amendRun(old, { script: after, ...settings });
+        const { minutes, tokens } = plan.estimate;
+        const run = engine.amendRun(old, { script: after, ...settings, forecast: { minutes, tokens } });
         return { text: json({ amended: true, oldRun: old.id, run_id: run.id, snapshot: run.snapshot() }) };
     };
     return old.withOwnership(prepare);

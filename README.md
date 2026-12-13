@@ -112,6 +112,18 @@ of $2.50 per million input and $15 per million output tokens. Your Codex
 subscription, model, tools, retries, loops and caching can change actual usage.
 `overBudget` is advisory. The engine enforces `max_tokens` using observed usage.
 
+When comparable completed runs exist, `summary.estimate.historical` adds their
+count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
+(`p50Tokens`). With at least ten samples it also includes `p90Ms` and
+`p90Tokens`. Matching uses the project, exact script digest, model set and
+concurrency limit. Incomplete records, amendments and known replays are
+excluded. Amendments retain their static estimate because they may reuse
+earlier work.
+Without a match, use the static estimate above. The draft saves its forecast
+when prepared or reconfigured. Both monitors compare it with recorded time
+and usage, so a completed run can inform future drafts without revising its
+own forecast. USD remains a reference amount based on the static estimate.
+
 ## Install
 
 Use Node 22 or later and a signed-in Codex CLI. Add this repository as a

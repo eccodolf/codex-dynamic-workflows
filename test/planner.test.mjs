@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
+import { historicalEstimate } from "../dist/history.js";
 import { Store } from "../dist/store.js";
 import { callTool } from "../dist/tools.js";
 import { planWorkflow, strategies } from "../dist/planner.js";
@@ -16,7 +17,7 @@ function fixture(t) {
   process.env.WF_STUB_LOG = stubLogPath(ws);
   t.after(async () => {
     await ctx.viewer?.close();
-    for (const key of ["CODEX_BIN", "WF_STUB_LOG"]) {
+    for (const key of ["CODEX_BIN", "WF_STUB_LOG", "CODEX_HOME"]) {
       if (old[key] === undefined) delete process.env[key];
       else process.env[key] = old[key];
     }
@@ -30,6 +31,83 @@ function fixture(t) {
   };
   return { ws, call, ok, ctx };
 }
+
+test("nearest ranks only use complete, comparable runs with independently sorted usage", () => {
+  const meta = { id:"draft", workspace:process.cwd(), model:"base", maxConcurrency:2, scriptDigest:"digest" };
+  const rows = [];
+  const sample = (target = meta) => historicalEstimate({ listRuns:() => rows }, target);
+  const add = (n, extras) => rows.push({ meta:{
+    ...meta, id:String(n), status:"completed", startedAt:new Date(0).toISOString(),
+    finishedAt:new Date(n * 1000).toISOString(), progress:{ total:1, usage:(11 - n) * 100 }, ...extras,
+  } });
+  for (const change of [
+    { workspace:path.join(meta.workspace, "other") }, { model:"different" }, { status:"stopped" },
+    { maxConcurrency:1 }, { scriptDigest:"changed" }, { models:["different"] }, { startedAt:"?" },
+    { progress:{ total:1 } }, { progress:{ total:1, usage:-1 } }, { replayedAsks:1 },
+    { finishedAt:undefined }, { supersedes:"other" }, { model:undefined }, { id:meta.id }, { models:[] },
+  ]) add(1, change);
+  assert.equal(sample(), undefined);
+  for (let i = 9; i > 0; i--) add(i);
+  assert.deepEqual(sample(), { count:9, p50Ms:5000, p50Tokens:600 });
+  add(10);
+  assert.deepEqual(sample(), { count:10, p50Ms:5000, p90Ms:9000, p50Tokens:500, p90Tokens:900 });
+  assert.equal(sample({ ...meta, model:undefined }), undefined);
+  assert.equal(historicalEstimate({ listRuns() { throw new Error("offline"); } }, meta), undefined);
+  add(1, { models:["critic"] });
+  add(1, { models:["critic", "base"] });
+  assert.deepEqual(sample({ ...meta, models:["base", "critic"] }), { count:1, p50Ms:1000, p50Tokens:1000 });
+});
+
+test("mixed-model history is frozen at preview, refreshed on configuration and preserved after restart", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  const script = 'await Promise.all([agent("a").ask("a"),agent("b", { model:"critic" }).ask("b")]);';
+  const create = () => ok("workflow_create", { script, model:"base", max_concurrency:2 });
+  const first = await create();
+  assert.equal(first.summary.estimate.historical, undefined);
+  const start = async ({ run_id, confirmation }) => {
+    await ok("workflow_start", { run_id, confirmation });
+    const run = ctx.engine.getRun(run_id);
+    assert.equal(await waitRun(run), "completed", JSON.stringify(run.snapshot().error));
+    return run.snapshot();
+  };
+  const previous = await start(first);
+  const second = await create();
+  const expected = { count:1, p50Ms:previous.durationMs, p50Tokens:2468 };
+  assert.deepEqual(second.summary.estimate.historical, expected);
+  const configure = max_concurrency => ok("workflow_configure_draft", { run_id:second.run_id, max_concurrency });
+  assert.equal((await configure(1)).summary.estimate.historical, undefined);
+  const revised = await configure(2);
+  assert.deepEqual(revised.summary.estimate.historical, expected);
+  await start(await create());
+  assert.deepEqual((await ok("workflow_draft", { run_id:second.run_id })).summary.estimate.historical, expected);
+  await start(revised);
+  const loaded = new Engine(ws).getRun(second.run_id).snapshot();
+  assert.deepEqual(loaded.forecast.historical, expected);
+  const stub = path.join(ws, ".stub", "codex-stub.mjs");
+  fs.writeFileSync(stub, fs.readFileSync(stub, "utf8").replace("emitUsage();", 'if (task !== "a") emitUsage();'));
+  const partial = await start(await create());
+  assert.equal(partial.forecast.historical.count, 3);
+  assert.equal((await create()).summary.estimate.historical.count, 3, "missing usage excludes the whole run");
+});
+
+test("a changed default model invalidates the historical comparison", async t => {
+  const { ws, ctx, ok } = fixture(t);
+  process.env.CODEX_HOME = ws;
+  const config = path.join(ws, "config.toml");
+  fs.writeFileSync(config, 'model = "base"');
+  const script = 'if (args.skip) return; await agent().ask("a");';
+  const first = await ok("workflow_create", { script, model:"base", auto_confirm:true });
+  assert.equal(await waitRun(ctx.engine.getRun(first.run_id)), "completed");
+  const draft = await ok("workflow_create", { script });
+  const { run_id } = draft;
+  assert.equal(draft.summary.estimate.historical.count, 1);
+  fs.writeFileSync(config, 'model = "new"');
+  const updated = await ok("workflow_draft", { run_id });
+  assert.equal(updated.summary.estimate.historical, undefined);
+  const started = await ok("workflow_start", { run_id, confirmation:updated.confirmation });
+  assert.equal(started.snapshot.forecast.historical, undefined);
+  assert.equal(await waitRun(ctx.engine.getRun(run_id)), "completed");
+});
 
 test("one static ask site costs five turns in a five-pass workflow, including at launch", async t => {
   const { ws, ok, ctx } = fixture(t);
@@ -58,6 +136,9 @@ test("one static ask site costs five turns in a five-pass workflow, including at
   assert.equal(revised.estimate.overBudget, false);
   assert.equal(revised.estimate.asks, 5);
   assert.deepEqual((await ok("workflow_amend", { run_id, script: script(1) })).estimate, one);
+  const amendment = await ok("workflow_amend", { run_id, max_tokens:50_000, confirmation:revised.confirmation });
+  assert.deepEqual(amendment.snapshot.forecast, { minutes:five.minutes, tokens:five.tokens });
+  assert.equal(await waitRun(ctx.engine.getRun(amendment.run_id)), "completed");
 });
 
 test("element access counts toward the token budget", async t => {

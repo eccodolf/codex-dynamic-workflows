@@ -66,6 +66,21 @@ function mount(t,options={}){
   };
 }
 
+test("the web forecast compares recorded time and tokens with history or the static plan", async t => {
+  const app = mount(t, { asset:true });
+  await app.ready();
+  const section = app.document.getElementById("forecast");
+  assert.equal(section.hidden, true);
+  const forecast = { minutes:2, tokens:220 };
+  app.emit({ ...snapshot(), forecast });
+  assert.equal(section.hidden, false);
+  assert.match(section.textContent, /2 мин.*220/);
+  assert.doesNotMatch(section.textContent, /p90/);
+  forecast.historical = { count:10, p50Ms:5000, p90Ms:9000, p50Tokens:500, p90Tokens:900 };
+  app.emit({ ...snapshot(), status:"completed", durationMs:6000, progress:{ total:1, usage:0 }, forecast });
+  assert.match(section.textContent, /10.*5 с.*500.*p90.*9 с.*900.*Факт.*6 с.*0/);
+});
+
 test("nested passes match individual visits across parallel branches, output and refresh", async t => {
   const state = snapshot();
   state.phaseGraph.nodes[0].id = state.phaseGraph.nodes[0].label = "Test";
