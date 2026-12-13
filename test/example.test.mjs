@@ -71,6 +71,15 @@ test("the treesearch tournament preserves seeds, advances byes and replays the b
   }
 });
 
+test("the tournament stops when the independent verifier rejects the winner", async t => {
+  const { play } = tournament(t);
+  const run = await play(["Cache", "Batch"], "REJECT_ALWAYS");
+  const snap = run.snapshot();
+  assert.equal(snap.status, "errored");
+  assert.match(snap.error.message, /Verification failed: missing tests/);
+  assert.equal(snap.reports.find(r => r.tag === "verification").item.approved, false);
+});
+
 test("the tournament stops on an invalid winner or blank rationale", async t => {
   const { play } = tournament(t);
   for (const [task, error] of [["INVALID_WINNER", /winner/], ["EMPTY_REASON", /rationale/]]) {
