@@ -150,6 +150,50 @@ test("the desktop diagram carries recorded pass numbers and excludes raw branch 
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHOICE/);
 });
 
+test("Desktop switches between its compact list and the selected pass's live timeline", () => {
+  const { document } = parseHTML(MCP_APP_CONTENT.text);
+  let listen;
+  const parent = { postMessage() {} };
+  const window = { parent, addEventListener(_, handler) { listen = handler; } };
+  vm.runInNewContext(document.querySelector("script").textContent, { document, window, clearTimeout });
+  const post = data => listen({ source:parent, origin:"https://host.example", data:{ jsonrpc:"2.0", ...data } });
+  post({ id:1, result:{ protocolVersion:"2026-01-26" } });
+  const summary = {
+    run_id:"wf-one", name:"One", status:"completed", runs:[{ run_id:"wf-one", name:"One", estimatedUSD:0.2345 }],
+    diagram:{ nodes:[{ id:"0", label:"Check", state:"settled" }], edges:[],
+      visits:[1, 2].map(i => ({ name:"0", loop:1, iteration:i, visitId:"v" + i })) },
+    timeline:[{ phaseId:"0", label:"Check", dependencies:[], agents:[1, 2].map(i =>
+      ({ askId:"ask" + i, visitId:"v" + i, state:"completed", name:"worker <img> " + i, attempt:1 })) }],
+    attempts:[1, 2].map(i => ({ phase:"0", askId:"ask" + i, executionId:"exec", attempt:1,
+      visitId:"v" + i, state:"completed", queuedMs:i * 100, startMs:i * 100 + 10, endMs:i * 100 + 60 })),
+    usageBreakdown:{ tokens:30, cachedTokens:5, byPhase:[{ phase:"0", tokens:30 }], byVisit:[], byModel:[] },
+  };
+  const show = () => post({ method:"ui/notifications/tool-result", params:{ structuredContent:summary } });
+  const mode = displayMode => post({ method:"ui/notifications/host-context-changed", params:{ displayMode } });
+  show();
+  const chart = document.getElementById("gantt"), compact = document.getElementById("timeline");
+  assert.ok(chart, "attempt timeline");
+  assert.ok(chart.hidden && !compact.hidden);
+  document.querySelector("#passes button:nth-child(2)").click();
+  mode("fullscreen");
+  assert.ok(!chart.hidden && compact.hidden);
+  assert.match(chart.textContent, /worker <img> 1/);
+  assert.doesNotMatch(chart.textContent, /worker <img> 2/);
+  assert.equal(chart.querySelector("img"), null);
+  assert.equal(chart.dataset.spanMs, "60");
+  assert.match(document.getElementById("usage-breakdown").textContent, /0[.,]2345.*30.*5.*Check/s);
+  chart.querySelector("button[data-ask]").click();
+  assert.ok(document.querySelector('[data-phase="0"].selected'));
+  summary.attempts[0].endMs += 15;
+  summary.usageBreakdown.tokens = 37;
+  show();
+  assert.equal(chart.dataset.spanMs, "75");
+  assert.match(document.getElementById("usage-breakdown").textContent, /37/);
+  mode("inline");
+  assert.ok(chart.hidden && !compact.hidden);
+  assert.equal(compact.querySelector('[aria-pressed=true]').dataset.ask, "ask1");
+});
+
 test("attempt metrics use opaque identifiers and keep full totals in a bounded inspection", async t => {
   const { engine, workspace, connect } = await fixture(t);
   const run = engine.createRun({ workspace, name: "Metrics", script: workflowFixture('phase("Review"); return 1;') });
@@ -187,7 +231,7 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   const post = data => listen({ source:parent, origin:"https://host.example", data:{ jsonrpc:"2.0", ...data } });
   post({ id:1, result:{ protocolVersion:"2026-01-26" } });
   const meta = { id:"wf-one", name:"One", status:"completed", createdAt:new Date().toISOString() };
-  const other = { ...meta, id:"wf-two", name:"Two" };
+  const other = { ...meta, id:"wf-two", name:"Two", status:"waiting_holes", pauseState:"paused" };
   const agents = [1, 2].map(i => ({
     phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
     id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
@@ -208,11 +252,19 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   };
   function show(current = meta) {
     const params = inspectionResult({ id:current.id, meta:current, snapshot:() => snapshot }, [meta, other]);
+    assert.equal(params.structuredContent.runs[1].pauseState, "paused");
     assert.doesNotMatch(JSON.stringify(params), /PRIVATE_/);
     post({ method:"ui/notifications/tool-result", params });
     return params.structuredContent;
   }
+  meta.forecast = { minutes:2, tokens:100, private:"PRIVATE_META",
+    historical:{ count:9, p50Ms:5000, p50Tokens:52, extra:"PRIVATE_FORECAST" } };
+  meta.progress = { total:2, usage:20 };
+  snapshot.durationMs = 7000;
   const { diagram, timeline, attempts: projected, usageBreakdown } = show();
+  const forecast = document.getElementById("forecast");
+  assert.match(forecast.textContent, /9.*5 с.*52.*Факт.*7 с.*20/);
+  assert.doesNotMatch(forecast.textContent, /p90/);
   const right = timeline[0].agents[1];
   assert.ok(right.askId && right.visitId);
   assert.equal(timeline[0].phaseId, diagram.nodes[0].id);
@@ -242,10 +294,22 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   document.querySelector('[data-phase="0"]').dispatchEvent(enter);
   assert.ok(document.querySelector('[data-phase="0"].selected'));
   show(other);
+  assert.equal(forecast.hidden, true);
   assert.equal(document.querySelector(".phase-node.selected"), null);
   assert.equal(document.querySelectorAll("#history-runs tr").length, 2);
   document.getElementById("theme-toggle").click();
   assert.equal(document.documentElement.dataset.theme, "light");
+  Object.assign(agents[0], { history:"replayed", attempt:2, visitId:"PRIVATE_REPLAY" });
+  snapshot.phaseInstances[1].visitId = "PRIVATE_REPLAY";
+  show(other);
+  document.querySelector("#passes button:nth-child(3)").click();
+  assert.match(document.getElementById("timeline").textContent, /восстановлен/i);
+  post({ method:"ui/notifications/host-context-changed", params:{ displayMode:"fullscreen" } });
+  const replay = document.querySelector("#gantt .gantt-row");
+  assert.match(replay.textContent, /восстановлен/i);
+  assert.doesNotMatch(replay.textContent, /№/);
+  assert.equal(replay.querySelector("rect"), null);
+  post({ method:"ui/notifications/host-context-changed", params:{ displayMode:"inline" } });
   snapshot.phaseGraph.nodes.push(...Array.from({ length:20 }, (_, i) => ({ id:String(i), label:String(i) })));
   snapshot.phaseInstances.push(...Array.from({ length:129 }, (_, i) => ({
     name:"Review", visitId:"PRIVATE_" + i, loop:10, iteration:i + 3, previousVisitId:"PRIVATE_" + (i - 1),
@@ -454,13 +518,14 @@ test("the widget refreshes the project list and selects another run through its 
     ...updated,
     structuredContent: {
       ...updated.structuredContent,
-      status: "running", execution: "other_session",
+      status: "running", execution: "other_session", pauseState: "paused",
       timeline: [{ label: "Review", state: "active", dependencies: [{ label: "Prepare", kind: "data" },
         { label: "Prepare", kind: "control" }, { label: "Prepare", kind: "loop" }],
         agents: [{ name: "reviewer <img>", state: "running" }, { name: "checker", state: "queued" }] }],
     },
   };
   post({ method: "ui/notifications/tool-result", params: running });
+  assert.match(document.getElementById("message").textContent, /Очередь на паузе/);
   const timeline = document.getElementById("timeline");
   assert.match(timeline.textContent, /Review.*Prepare.*reviewer <img> · В работе.*checker · В очереди/s);
   assert.equal(timeline.querySelector(".dependencies").textContent, "Связи: из «Prepare», повтор из «Prepare»");

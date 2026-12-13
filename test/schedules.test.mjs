@@ -6,9 +6,9 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { rpcClient, rpcBody } from "./rpc.mjs";
-import { setupStub, workflowFixture } from "./helpers.mjs";
+import { setupStub, waitFor, workflowFixture } from "./helpers.mjs";
 import { Engine } from "../dist/engine.js";
 import { ScheduleStore } from "../dist/schedules.js";
 import { Store } from "../dist/store.js";
@@ -126,12 +126,19 @@ test("concurrent ticks run a pinned revision once and a lost cursor write does n
   assert.ok(updated.revision > saved.revision);
 
   const ticks = await Promise.all([cli(f, "schedule", "tick"), cli(f, "schedule", "tick")]);
-  const started = ticks.flatMap(({ occurrences }) => occurrences).filter(({ state }) => state === "started");
-  assert.equal(started.length, 1);
-  assert.equal(started[0].status, "completed");
+  const busy = { occurrences: [{ scheduleId: schedule.id, state: "busy" }] };
+  // Both contenders can see each other's ownership marker and back off before either starts.
+  if (ticks.every(tick => isDeepStrictEqual(tick, busy))) {
+    assert.deepEqual((await cli(f, "list")).runs, []);
+    ticks.push(await cli(f, "schedule", "tick"));
+  }
   const { runs } = await cli(f, "list");
   assert.equal(runs.length, 1);
-  assert.equal(runs[0].id, started[0].runId);
+  assert.equal(runs[0].status, "completed");
+  const started = ticks.filter(tick => !isDeepStrictEqual(tick, busy) && !isDeepStrictEqual(tick, { occurrences: [] }));
+  assert.deepEqual(started, [{ occurrences: [{
+    scheduleId: schedule.id, state: "started", dueAt: start, runId: runs[0].id, status: "completed",
+  }] }]);
   assert.equal(runs[0].savedWorkflow.revision, saved.revision);
   assert.deepEqual((await cli(f, "export", runs[0].id)).result, { label: "pinned", reply: "ok: SLOW: scheduled" });
   const stub = () => fs.readFileSync(f.env.WF_STUB_LOG, "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -149,6 +156,41 @@ test("concurrent ticks run a pinned revision once and a lost cursor write does n
   ]);
   assert.equal(stub().length, 1);
   assert.deepEqual((await cli(f, "schedule", "tick")).occurrences, []);
+});
+
+test("a paused occurrence parked at a hole defers the next tick across restarts", async t => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const { saved } = rpcBody(await client.call("workflow_save", {
+    workspace: f.workspace, name: "pause", description: "Scheduled gate", scope: "project",
+    script: workflowFixture('return await hole("gate", "hold");'),
+  }));
+  const input = {
+    workspace: f.workspace, ...select(saved), start_at: "2099-01-01T00:00:00Z", every_minutes: 60,
+  };
+  const { confirmation } = rpcBody(await client.call("workflow_schedule_saved", input));
+  rpcBody(await client.call("workflow_schedule_saved", { ...input, confirmation }));
+  const engine = new Engine(f.workspace, { runsRoot: path.join(f.data, "runs") });
+  const schedules = new ScheduleStore(engine);
+  const now = Date.parse(input.start_at);
+  const [first] = await schedules.tick(now);
+  assert.equal(first.status, "waiting_holes");
+  rpcBody(await client.call("workflow_pause", { run_id: first.runId }));
+  assert.equal((await cli(f, "list")).runs[0].pauseState, "paused");
+  const [later] = await schedules.tick(now + 3_600_000);
+  assert.equal(later.state, "busy");
+  assert.equal(later.runId, first.runId);
+  assert.equal(engine.listRuns().length, 1);
+  const successor = engine.amendRun(engine.getRun(first.runId), { name: "renamed gate" });
+  await waitFor(() => successor.meta.status === "waiting_holes");
+  assert.equal(successor.meta.pauseState, "paused");
+  const [afterAmendment] = await schedules.tick(now + 3_600_000);
+  assert.equal(afterAmendment.state, "busy");
+  assert.equal(afterAmendment.runId, successor.id);
+  assert.equal(engine.listRuns().length, 2);
+  successor.meta.supersededBy = first.runId;
+  successor.saveMeta();
+  assert.match((await schedules.tick(now + 3_600_000))[0].error, /Circular amendment/);
 });
 
 test("disabling a schedule survives CLI restarts and prevents a due launch", async (t) => {

@@ -82,7 +82,7 @@ test("watch streams a live transition and times out on an idle run without write
   const dataDir = path.join(workspace, "isolated-history");
   const engine = new Engine(workspace, { runsRoot: path.join(dataDir, "runs") });
   const first = engine.createRun({ name: "Live watch", script: workflowFixture("return 1;") });
-  const second = engine.createRun({ name: "Idle watch", script: workflowFixture("return 2;") });
+  const second = engine.createRun({ name: "Idle watch", script: workflowFixture('return await hole("gate", "hold");') });
   const entry = process.env.WF_TEST_ENTRY ?? fileURLToPath(new URL("../dist/index.js", import.meta.url));
   const env = { ...process.env, CODEX_WF_DATA_DIR: dataDir, CODEX_WF_ROOT: workspace };
   const child = spawn(process.execPath, [entry, "watch", first.id, "--timeout-ms", "5000"], { cwd: workspace, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -98,6 +98,8 @@ test("watch streams a live transition and times out on an idle run without write
     assert.equal(records.at(-1).status, "completed");
     assert.equal(records.at(-1).watchEnd, undefined);
 
+    await second.startExecution();
+    second.pause();
     const files = fs.readdirSync(second.dir).sort();
     const metaPath = path.join(second.dir, "meta.json");
     const before = fs.readFileSync(metaPath, "utf8");
@@ -105,7 +107,8 @@ test("watch streams a live transition and times out on an idle run without write
       { cwd: workspace, env, encoding: "utf8", timeout: 8000 });
     const idle = output.trim().split(/\r?\n/).map((line) => JSON.parse(line));
     assert.equal(idle[0].id, second.id);
-    assert.equal(idle[0].status, "awaiting_confirmation");
+    assert.equal(idle[0].status, "waiting_holes");
+    assert.equal(idle[0].pauseState, "paused");
     assert.equal(idle.at(-1).watchEnd, "timeout");
     assert.equal(idle.at(-1).timedOut, true);
     assert.deepEqual(fs.readdirSync(second.dir).sort(), files);

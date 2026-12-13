@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Engine } from "../dist/engine.js";
-import { makeWorkspace, setupStub, stubLogPath, readStubCalls, workflowFixture } from "./helpers.mjs";
+import { makeWorkspace, setupStub, stubLogPath, readStubCalls, waitFor, workflowFixture } from "./helpers.mjs";
 
 let workspace;
 let engine;
@@ -48,9 +48,25 @@ for (const [marker, category] of [["QUOTA", "quota"], ["AUTH", "authentication"]
   });
 }
 
-test("a read-only turn automatically retries a transient disconnect only once", async () => {
+test("a read-only turn retries a transient disconnect once, after releasing permits while paused", async () => {
   const run = engine.createRun({ name: "transient", script: workflowFixture('return await agent("reader", { readOnly: true }).ask("FIXTURE_TRANSIENT");') });
-  await run.startExecution();
+  const pause = () => {
+    if (run.snapshot().monitor.agents[0]?.state !== "retrying") return;
+    run.events.off("change", pause);
+    run.pause();
+  };
+  run.events.on("change", pause);
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => run.dispatchGate);
+    assert.equal(run.sharedAskPool.active, 0);
+    assert.equal(readStubCalls(workspace).filter(entry => entry.prompt.includes("FIXTURE_TRANSIENT")).length, 1);
+    run.resume();
+    await execution;
+  } finally {
+    if (run.isLive()) run.stop("cleanup");
+    await execution;
+  }
   assert.equal(run.meta.status, "completed");
   assert.equal(readStubCalls(workspace).filter((entry) => entry.prompt.includes("FIXTURE_TRANSIENT")).length, 2);
 });

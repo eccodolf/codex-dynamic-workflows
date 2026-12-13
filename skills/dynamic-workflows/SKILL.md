@@ -47,6 +47,10 @@ Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
 If `max` is null, say the upper bound is unknown. Use `basis` to explain the
 numeric estimate. Even when `overBudget` is false, actual usage may exceed
 the cap. Review the refreshed estimate after draft changes or amendments.
+When `summary.estimate.historical` is present, show its sample count,
+`p50Ms` and `p50Tokens`. Include `p90Ms` and `p90Tokens` when available.
+Otherwise show the static estimate. Keep USD labelled as a reference amount.
+Use the saved forecast in the monitors to compare with the actual run.
 Keep `max_verification_rounds` at `1` unless the user wants a revision after
 rejection. At `2`, show the two possible extra turns in the draft estimate.
 The same author receives the feedback once and a fresh read-only verifier
@@ -278,6 +282,13 @@ Use `workflow_amend` when the script itself needs a correction.
 
 - In the web viewer and `workflow_inspect`, **План** shows inferred dependencies
   and **Факт** shows recorded transitions. Select a loop pass to see its requests.
+  The web viewer and fullscreen Desktop filter the attempt timeline with that
+  same selection. Queue and work intervals share one clock. Overlap counts once
+  toward elapsed time. Missing bars mean no measured interval. Selecting a row
+  also filters web output to that attempt. In `workflow_inspect`, a request
+  marked `replayed: true` reused a saved answer. Its attempt count refers to
+  earlier executions. The spend summary covers the whole
+  run. Keep its USD plan estimate separate from measured tokens.
   Desktop uses opaque IDs and limits the snapshot to 16 phases, 48 requests and
   128 visits. Check `timelineTruncated` before drawing conclusions about missing
   steps. Older runs can lack visit links. Never infer a transition from timing.
@@ -302,10 +313,18 @@ Use `workflow_amend` when the script itself needs a correction.
   The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
   (with its token cost) and status lands there, timestamped. Tell the user they can
   `tail -f` it to watch the run with their own eyes.
+- When the user requests a pause, call `workflow_pause({ run_id })`. Active work
+  finishes while `pauseState` is `pausing`. Once `paused`, report outstanding
+  questions and holes and wait for the user. Both states hold new asks,
+  retries and `world.run` commands, including after a reconnect, clarification,
+  hole fill or approved amendment. Only `workflow_resume({ run_id })` releases
+  a live queue in place. The panel's display pause only freezes updates.
+  Use `workflow_stop` to cancel work, including a scheduled quota retry.
 - If the engine process restarts (Codex was closed), a run left `running` is interrupted:
   `workflow_resume` replays it from the journal. An escalation that was waiting when the
   process died is re-parked under its original id — it does not cost another ask.
 - When `writeOutcome` is `"unknown"`, a writable agent may already have changed files.
+  This includes stopping a writable ask before a typed correction settles.
   Check for a surviving worker, inspect the diff and verify external effects with the
   owner. Resume and amendment are blocked. Use `workflow_stop` if still running.
   After review, prepare a fresh draft with `workflow_rerun` only if repeating the

@@ -117,6 +117,22 @@ of $2.50 per million input and $15 per million output tokens. Your Codex
 subscription, model, tools, retries, loops and caching can change actual usage.
 `overBudget` is advisory. The engine enforces `max_tokens` using observed usage.
 
+When comparable completed runs exist, `summary.estimate.historical` adds their
+count and nearest-rank medians for elapsed time (`p50Ms`) and observed usage
+(`p50Tokens`). With at least ten samples it also includes `p90Ms` and
+`p90Tokens`. Matching uses the project, exact script digest, model set and
+requested and effective concurrency limits. Runs with no model calls or
+a mid-run concurrency change, incomplete records, amendments and known
+replays are excluded. Amendments retain their static estimate because they
+may reuse earlier work.
+
+Without a match, use the static estimate above. The draft saves its forecast
+when prepared or reconfigured. If a server restart changes the effective
+concurrency limit, the updated draft and both monitors use the new static
+estimate. Both monitors compare the approved forecast with recorded time
+and usage, so a completed run can inform future drafts without revising its
+own forecast. USD remains a reference amount based on the static estimate.
+
 ## Install
 
 Use Node 22 or later and a signed-in Codex CLI. Add this repository as a
@@ -199,6 +215,20 @@ recorded transitions and shows branch choices and loop exits when available.
 Select a pass such as **2.1** to filter requests and web output. Select a phase to
 inspect individual visits, or a request to highlight its node. **Сбросить фильтр**
 restores the full list. The project history stays visible throughout.
+
+The web viewer and fullscreen Desktop show each agent attempt on a shared time
+axis. The thinner segment shows queue time and the thicker one shows work.
+Only measured intervals get bars. A pass or phase selection filters the rows
+and rescales the axis to the visible intervals. Select a row with a click,
+Enter or Space to highlight its phase and filter the web console to that
+attempt. If that attempt disappears from a later snapshot, the console keeps
+its filter until you change the selection. Inline Desktop keeps the compact
+phase list. A replayed answer has its own label and no new CLI attempt number.
+
+The summary below the chart compares the run's planned API cost in USD with
+observed token usage. Expand it to see totals by phase, visit and model.
+Totals cover the whole run even when the visible rows are filtered or limited.
+Cached tokens count toward the total once.
 
 Desktop shows up to 16 phases, 48 recent requests and 128 recent visits.
 It marks incomplete snapshots. Older journals may lack the links needed to
@@ -450,7 +480,23 @@ and advances to the next future boundary. Active runs defer overlapping
 occurrences of the same schedule. If a scheduled run asks a question, the tick
 stops it and records the question in the run journal. Resume that run with
 `workflow_resume` to continue interactively. Runs parked at holes can be filled
-through the usual workflow tools.
+through the usual workflow tools. Pausing an occurrence defers the next due
+occurrence until you resume or stop it.
+
+### Pause a queue
+
+Call `workflow_pause({ run_id })` to hold new asks, retries and `world.run`
+commands. Active work finishes normally. The run can finish if it needs no
+more work. Snapshots and CLI `list`, `status` and `watch` report `pauseState`
+as `pausing` while active processes finish, then `paused`. The usual `status`,
+questions and holes remain visible. You can answer a question or fill a hole
+without releasing the queue. An approved amendment inherits the pause and
+continues to defer the next scheduled occurrence.
+
+Use `workflow_resume({ run_id })` to continue a live queue in place.
+Disconnecting from the service preserves the pause. A paused quota retry
+also waits for manual resume. `workflow_stop` cancels active work and clears
+the pause. The viewer's display pause only freezes updates to that panel.
 
 ### Runtime settings
 
@@ -470,9 +516,10 @@ reconstructs shared turns from saved prompts and results in a fresh Codex
 session before new work. Live turns on the same agent continue with `exec resume`.
 For a process-bound server, run `node dist/index.js` without arguments.
 
-If a writable Codex process fails or stops before its reply reaches the journal,
-`workflow_status` reports `writeOutcome: "unknown"`. Resume, quota recovery
-and amendment are blocked to avoid repeating an edit. Check the workspace
+If a writable Codex process fails or stops before a valid reply reaches the
+journal, `workflow_status` reports `writeOutcome: "unknown"`. This includes
+stopping while a typed correction is pending. Resume, quota recovery and
+amendment are blocked to avoid repeating an edit. Check the workspace
 diff and any external effects, including work by a surviving child process.
 Use `workflow_stop` if the interrupted run still shows as running. After review,
 `workflow_rerun` prepares a fresh draft for explicit approval. It repeats
@@ -524,7 +571,7 @@ time leave the run stopped for manual recovery.
 ## The tool surface
 
 `workflow_plan` · `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

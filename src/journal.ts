@@ -20,7 +20,7 @@ export type ExitReason = "continue" | "break" | "condition" | "return" | "error"
  */
 export type JournalEntry =
   | ({ k: "ask_started"; key: string } & WriteAttempt)
-  | ({ k: "ask_finished"; key: string } & WriteAttempt)
+  | ({ k: "ask_finished"; key: string; needsCorrection?: true } & WriteAttempt)
   | ({ k: "ask"; key: string; phase?: string; agent: string; seq: number; prompt: string; typeName?: string; model?: string; result: unknown; sessionId?: string; tokens?: number; cachedTokens?: number; escalated?: { question: string; evidence?: string; answer: string } } & Partial<WriteAttempt>)
   | { k: "usage"; askId: string; attempt: number; executionId?: string; visitId?: string; phase?: string; model?: string; tokens?: number; cachedTokens?: number }
   | { k: "run_started"; key: string; inputHash: string; visitId?: string; cmd: string; args: string[] }
@@ -53,7 +53,7 @@ export class Journal {
   private entries: JournalEntry[] = [];
   private cacheMap = new Map<string, Extract<JournalEntry, { key: string }>>();
   private cacheRanks = new Map<string, number>();
-  private readonly writes = new Map<string, WriteAttempt & { state: "open" | "question" | "finished" | "interrupted" }>();
+  private readonly writes = new Map<string, WriteAttempt & { state: "open" | "question" | "finished" | "interrupted"; needsCorrection?: true }>();
   private fd: number | undefined;
   private closed = false;
   private diskBytes = 0;
@@ -172,7 +172,7 @@ export class Journal {
     if (entry.k === "ask_started") {
       const previous = this.writes.get(entry.key);
       if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt) return;
-      this.writes.set(entry.key, { ...entry, state: "open" });
+      this.writes.set(entry.key, { ...entry, state: "open", needsCorrection: previous?.needsCorrection });
     } else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
       const write = entry.key && this.writes.get(entry.key);
       // Old journals and read-only turns have no markers. A text clarification
@@ -184,7 +184,11 @@ export class Journal {
         } else {
           if (write.state !== "open" || write.executionId !== entry.executionId ||
               write.askId !== entry.askId || write.attempt !== entry.attempt) return;
-          write.state = entry.k === "question" ? "question" : "finished";
+          // A malformed reply may follow edits, even if the corrective turn fails to launch.
+          if (entry.k === "ask_finished") {
+            write.needsCorrection ||= entry.needsCorrection;
+            write.state = write.needsCorrection ? "interrupted" : "finished";
+          } else write.state = entry.k === "question" ? "question" : "finished";
         }
       }
     } else if (entry.k === "outcome") {

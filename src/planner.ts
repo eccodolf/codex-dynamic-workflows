@@ -1,4 +1,5 @@
 import type { CompileResult } from "./compiler.js";
+import type { historicalEstimate } from "./history.js";
 
 export const strategies = ["mapreduce", "pipeline", "adversarial", "consensus", "treesearch", "hybrid"] as const;
 type Strategy = typeof strategies[number];
@@ -128,6 +129,12 @@ export function planWorkflow(task: unknown, strategy?: unknown, items?: unknown,
     'return { result, verification: verdict };',
   );
   return { plan, script: lines.join("\n") };
+}
+
+export interface Forecast {
+  minutes: number;
+  tokens: number;
+  historical?: ReturnType<typeof historicalEstimate>;
 }
 
 export function estimate(compiled: CompileResult, length: number, concurrency: number, cap?: number) {

@@ -228076,7 +228076,7 @@ function analyzePhases(source) {
       graph.edges.push({ from, to, kind });
     }
   }
-  function stamp(n, phase, marker) {
+  function stamp(n, phase, marker, nameLookup = marker === void 0) {
     const previous = sites.get(n.getStart(sf));
     if (previous) {
       if (previous.phase !== phase) {
@@ -228085,12 +228085,13 @@ function analyzePhases(source) {
       }
       if (previous.marker !== marker)
         previous.marker = void 0;
+      previous.nameLookup &&= nameLookup;
       return;
     }
     const key = `${phase}|${n.getText(sf)}`;
     const occurrence = siteCounts.get(key) ?? 0;
     siteCounts.set(key, occurrence + 1);
-    sites.set(n.getStart(sf), { phase, marker, id: `site-${shortHash(key, 16)}-${occurrence}` });
+    sites.set(n.getStart(sf), { phase, marker, nameLookup, id: `site-${shortHash(key, 16)}-${occurrence}` });
   }
   function unwrap(n) {
     while (import_typescript.default.isAsExpression(n) || import_typescript.default.isSatisfiesExpression(n) || import_typescript.default.isParenthesizedExpression(n))
@@ -228170,8 +228171,11 @@ function analyzePhases(source) {
     else
       expression(n, f);
   }
-  function closure(n, f, args = []) {
+  const frame = (n) => import_typescript.default.findAncestor(n.parent, (p) => import_typescript.default.isFunctionLike(p) || import_typescript.default.isIterationStatement(p, false));
+  function closure(n, f, args = [], call) {
     const child = fork(f);
+    if (f.marker !== void 0)
+      child.nameLookup = f.nameLookup === void 0 && !!call && frame(call) === frame(n);
     for (let i = 0; i < n.parameters.length; i++)
       bind(n.parameters[i].name, args[i] ?? /* @__PURE__ */ new Set(), child);
     if (n.body && !import_typescript.default.isBlock(n.body))
@@ -228291,6 +228295,7 @@ function analyzePhases(source) {
           edge(from, id2, "control");
         f.phase = id2;
         f.marker = n.getStart(sf);
+        f.nameLookup = void 0;
         f.frontier = /* @__PURE__ */ new Set();
         stamp(n, id2, f.marker);
         return /* @__PURE__ */ new Set();
@@ -228312,6 +228317,7 @@ function analyzePhases(source) {
           const child = fork(f);
           child.phase = id2;
           child.marker = void 0;
+          child.nameLookup = void 0;
           child.frontier = /* @__PURE__ */ new Set([id2]);
           return closure(fill, child);
         }
@@ -228328,7 +228334,7 @@ function analyzePhases(source) {
           hint(f, "Promise." + prop.name.text);
         }
         if (prop.name.text === "ask" || named(prop.expression, "world") && prop.name.text === "run") {
-          stamp(n, f.phase, f.marker);
+          stamp(n, f.phase, f.marker, f.nameLookup);
           for (const from of inputs)
             edge(from, f.phase, "data");
           return new Set(f.phase ? [f.phase] : []);
@@ -228346,7 +228352,7 @@ function analyzePhases(source) {
         return union2(inputs, expression(prop.expression, f));
       }
       if (named(n.expression, "report"))
-        stamp(n, f.phase, f.marker);
+        stamp(n, f.phase, f.marker, f.nameLookup);
       const helper = import_typescript.default.isIdentifier(n.expression) && helpers.get(n.expression.text);
       if (helper) {
         const key = n.expression.getText(sf);
@@ -228355,7 +228361,7 @@ function analyzePhases(source) {
           return inputs;
         }
         visiting.add(key);
-        const result2 = closure(helper, f, args);
+        const result2 = closure(helper, f, args, n);
         visiting.delete(key);
         return result2;
       }
@@ -228814,6 +228820,7 @@ function compileWorkflow(scriptPath, source, mode) {
   const typeDecls = /* @__PURE__ */ new Map();
   const typeShapes = /* @__PURE__ */ new Map();
   const models = /* @__PURE__ */ new Set();
+  let usesDefaultModel = false;
   const constTables = /* @__PURE__ */ new Map();
   const typeUses = /* @__PURE__ */ new Set();
   const sf = import_typescript3.default.createSourceFile(scriptPath, source, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
@@ -228915,7 +228922,8 @@ function compileWorkflow(scriptPath, source, mode) {
           ;
         else
           diag(modelProp, "the agent model is a string literal or model(key, table) \u2014 extract computed ids into a routing table");
-      }
+      } else
+        usesDefaultModel = true;
     }
     if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isPropertyAccessExpression(node2.expression) && import_typescript3.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "artifact") {
       const id2 = node2.arguments[0];
@@ -229076,7 +229084,8 @@ function compileWorkflow(scriptPath, source, mode) {
     typeText,
     resultSchemas,
     typeShape,
-    models: [...models].sort()
+    models: [...models].sort(),
+    usesDefaultModel
   };
   function diag(n, message) {
     const nodeSource = n.getSourceFile();
@@ -229494,7 +229503,7 @@ function buildExecSource(source, holeBindings = {}) {
         const site = sites.get(node2.getStart(sf));
         const args = node2.arguments.map((a) => import_typescript4.default.visitNode(a, visit));
         const phase = import_typescript4.default.factory.createStringLiteral(site?.phase ?? "");
-        const visitId = site?.phase ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
+        const visitId = site?.phase && (site.marker !== void 0 || site.nameLookup) ? call(f.createPropertyAccessExpression(cursor, "visits"), "get", site.marker === void 0 ? phase : f.createNumericLiteral(site.marker)) : f.createVoidZero();
         if (isAsk && import_typescript4.default.isPropertyAccessExpression(node2.expression)) {
           const t = node2.typeArguments?.[0];
           const typeName = t?.getText(sf);
@@ -229880,7 +229889,7 @@ var init_journal = __esm({
           const previous = this.writes.get(entry.key);
           if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
             return;
-          this.writes.set(entry.key, { ...entry, state: "open" });
+          this.writes.set(entry.key, { ...entry, state: "open", needsCorrection: previous?.needsCorrection });
         } else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
           const write = entry.key && this.writes.get(entry.key);
           if (write || entry.executionId !== void 0) {
@@ -229891,7 +229900,11 @@ var init_journal = __esm({
             } else {
               if (write.state !== "open" || write.executionId !== entry.executionId || write.askId !== entry.askId || write.attempt !== entry.attempt)
                 return;
-              write.state = entry.k === "question" ? "question" : "finished";
+              if (entry.k === "ask_finished") {
+                write.needsCorrection ||= entry.needsCorrection;
+                write.state = write.needsCorrection ? "interrupted" : "finished";
+              } else
+                write.state = entry.k === "question" ? "question" : "finished";
             }
           }
         } else if (entry.k === "outcome") {
@@ -234820,6 +234833,7 @@ function loadRunMeta(dir, serializedMeta) {
   if (successor) {
     meta2.supersededBy = successor.id;
     meta2.status = "superseded";
+    delete meta2.pauseState;
     meta2.finishedAt ??= successor.createdAt;
     delete meta2.quotaResumeAt;
     delete meta2.quotaResumeContext;
@@ -234945,7 +234959,7 @@ function stringify(v) {
     return String(v);
   }
 }
-var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, WorkflowOwnershipError, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
+var REALM_BOOTSTRAP, onUnhandledWorkflowRejection, TERMINAL_STATUSES, RUN_ID, RUN_OWNER, AMEND_SUCCESSOR, DISPATCH_PAUSED, WorkflowOwnershipError, WfRun, WORKFLOW_SYNC_TIMEOUT_MS, WORKFLOW_LOOP_LIMIT, Engine;
 var init_engine = __esm({
   "dist/engine.js"() {
     "use strict";
@@ -235118,6 +235132,7 @@ var init_engine = __esm({
     RUN_ID = /^wf-[a-z0-9]+-[a-z0-9]+$/;
     RUN_OWNER = /^\.owner-([1-9][0-9]*)-[a-z0-9]+-[a-z0-9]+$/;
     AMEND_SUCCESSOR = "amend-successor";
+    DISPATCH_PAUSED = Symbol("dispatch paused");
     WorkflowOwnershipError = class extends Error {
     };
     process.on("unhandledRejection", (reason) => onUnhandledWorkflowRejection.getStore()?.(reason));
@@ -235155,6 +235170,7 @@ var init_engine = __esm({
       phaseSeq = 0;
       phaseNames = /* @__PURE__ */ new Set();
       children = /* @__PURE__ */ new Set();
+      dispatchGate;
       channels = /* @__PURE__ */ new Set();
       questionSeq = 0;
       /** Phase marker seen last; asks and world.runs are attributed to it as an approximate timeline. */
@@ -235295,6 +235311,8 @@ var init_engine = __esm({
           this.meta.finishedAt = void 0;
           this.meta.progress = void 0;
           this.meta.modelFailure = void 0;
+          if (this.meta.pauseState)
+            this.meta.pauseState = "paused";
           this.setStatus("running");
           const source = fs8.readFileSync(this.meta.scriptPath, "utf8");
           if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
@@ -235308,7 +235326,7 @@ var init_engine = __esm({
 ${formatDiagnostics(compiled.diagnostics)}` });
             return;
           }
-          this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+          this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
           if (this.meta.worldCommands === "deny" && compiled.commands.length) {
             this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
             return;
@@ -235404,8 +235422,27 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         try {
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
+          this.releaseDispatchGate();
+          if (status2 !== "waiting_holes" && status2 !== "stopped")
+            delete this.meta.pauseState;
+          else if (this.meta.pauseState)
+            this.meta.pauseState = "paused";
           this.meta.status = status2;
-          this.meta.progress = this.progress();
+          const { tokens, attempts } = this.observedUsage();
+          this.meta.progress = this.progress(void 0, tokens);
+          if (this.replayedAsks)
+            this.meta.replayedAsks = this.replayedAsks;
+          if (status2 === "completed") {
+            const models = /* @__PURE__ */ new Set();
+            for (const attempt of attempts.values()) {
+              if (!attempt.model || attempt.tokens === void 0) {
+                models.clear();
+                break;
+              }
+              models.add(attempt.model);
+            }
+            this.meta.models = [...models].sort();
+          }
           if (status2 !== "waiting_holes")
             this.meta.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
           this.journal.append({ k: "outcome", result: this.result, error: this.error });
@@ -235423,12 +235460,77 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.notify();
       }
       stopped = false;
+      pause() {
+        this.withOwnership(() => {
+          const { status: status2, quotaResumeAt } = this.meta;
+          if (this.executing && this.stopped)
+            throw new Error(`run ${this.id} is stopping`);
+          if (this.meta.pauseState === "paused")
+            return;
+          if (status2 !== "running" && status2 !== "waiting_holes" && !(status2 === "stopped" && quotaResumeAt !== void 0)) {
+            throw new Error(`run ${this.id} is ${status2}; only a running, waiting or quota-scheduled run can pause`);
+          }
+          this.setPauseState(this.children.size ? "pausing" : "paused");
+        });
+      }
+      setPauseState(state) {
+        const previous = this.meta.pauseState;
+        if (previous === state)
+          return;
+        this.meta.pauseState = state;
+        try {
+          this.saveMeta();
+        } catch (error2) {
+          this.meta.pauseState = previous;
+          throw error2;
+        }
+        if (!state)
+          this.releaseDispatchGate();
+        this.notify();
+      }
+      releaseDispatchGate() {
+        this.dispatchGate?.resolve();
+        this.dispatchGate = void 0;
+      }
+      trackChild(child) {
+        this.children.add(child);
+        child.once("close", () => {
+          if (this.children.delete(child) && !this.children.size && this.meta.pauseState === "pausing") {
+            try {
+              this.setPauseState("paused");
+            } catch (error2) {
+              this.recordWarning(`The queue is held but its paused state could not be saved: ${errLike(error2).message}`);
+            }
+          }
+        });
+      }
+      checkDispatch(generation) {
+        if (generation !== this.execGeneration || this.stopped)
+          throw new Error("Run stopped before dispatch.");
+        if (this.meta.pauseState)
+          throw DISPATCH_PAUSED;
+      }
+      async dispatch(generation, task) {
+        for (; ; ) {
+          try {
+            this.checkDispatch(generation);
+            return await task();
+          } catch (error2) {
+            if (error2 !== DISPATCH_PAUSED)
+              throw error2;
+            if (generation === this.execGeneration && this.meta.pauseState) {
+              await (this.dispatchGate ??= new Deferred()).promise;
+            }
+          }
+        }
+      }
       stop(reason) {
         this.withOwnership(() => this.stopOwned(reason));
       }
       stopOwned(reason, quotaResume) {
         if (TERMINAL_STATUSES.has(this.meta.status)) {
-          if (this.meta.status === "stopped" && this.meta.quotaResumeAt !== void 0) {
+          if (this.meta.status === "stopped" && (this.meta.quotaResumeAt !== void 0 || this.meta.pauseState)) {
+            delete this.meta.pauseState;
             delete this.meta.quotaResumeAt;
             delete this.meta.quotaResumeContext;
             this.saveMeta();
@@ -235437,6 +235539,9 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           return;
         }
         this.stopped = true;
+        if (this.meta.modelFailure?.category !== "quota")
+          delete this.meta.pauseState;
+        this.releaseDispatchGate();
         this.meta.stopReason = reason;
         this.meta.quotaResumeAt = quotaResume?.at;
         this.meta.quotaResumeContext = quotaResume && { home: codexHome(), accountHash: quotaResume.accountHash };
@@ -235469,6 +235574,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             throw new Error("An unstarted plan requires an approved draft.");
           if (this.meta.rerunOf && !this.meta.startedAt)
             throw new Error("An unstarted rerun requires an approved draft.");
+          if (this.executing && this.meta.pauseState && !this.stopped) {
+            this.setPauseState();
+            return;
+          }
           if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
           this.assertCanReplay();
@@ -235477,12 +235586,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           }
           this.stopped = false;
           this.meta.stopReason = void 0;
+          delete this.meta.pauseState;
           void this.startExecution();
         });
       }
       canAutoResumeQuota() {
         const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
-        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
+        return this.autoResumeQuota && !this.meta.pauseState && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
       }
       async resumeAfterQuota(now, signal) {
         const { quotaResumeAt, quotaResumeContext, codexRuntime, status: status2, stopReason, modelFailure, scriptDigest, workspace: workspace2 } = this.meta;
@@ -235520,12 +235630,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           if (this.meta.status === "completed" || this.meta.status === "errored") {
             throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
           }
-          const previous = this.meta.maxConcurrency;
+          const { maxConcurrency, effectiveConcurrency } = this.meta;
+          if (this.meta.startedAt && maxConcurrency !== limit)
+            this.meta.effectiveConcurrency = null;
           this.meta.maxConcurrency = limit;
           try {
             this.saveMeta();
           } catch (error2) {
-            this.meta.maxConcurrency = previous;
+            Object.assign(this.meta, { maxConcurrency, effectiveConcurrency });
             throw error2;
           }
           this.askPool.resize(limit);
@@ -235634,6 +235746,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       supersede(successorId) {
         this.withOwnership(() => {
           this.meta.supersededBy = successorId;
+          delete this.meta.pauseState;
           if (TERMINAL_STATUSES.has(this.meta.status))
             this.setStatus("superseded", successorId);
           else
@@ -235797,13 +235910,10 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                   reuseImportedPrefix = false;
                   if (mightReplay)
                     queue();
-                  const send = (task2) => this.askPool.run(() => {
-                    if (generation !== this.execGeneration || this.stopped) {
-                      throw new Error("Run stopped before queued ask started.");
-                    }
+                  const send = (task2) => {
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
-                  });
+                    return this.dispatchAsk(generation, agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId, phase);
+                  };
                   let escalated;
                   let result;
                   let tokens;
@@ -235850,7 +235960,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     if (error2 === void 0)
                       break;
                     if (write)
-                      this.journal.append({ k: "ask_finished", key, ...write });
+                      this.journal.append({ k: "ask_finished", key, ...write, needsCorrection: true });
                     if (corrections++)
                       throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(reply.text, 800)}`);
                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -235897,23 +236007,18 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         };
       }
-      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
-        const generation = this.execGeneration;
-        const launch = () => this.sharedAskPool.run(async () => {
+      async dispatchAsk(generation, agent, prompt, typeName, opts, sessionId, activityId, key, visitId, phase) {
+        let retries = 0;
+        const execute = async (runtime) => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
-          if (!current())
-            throw new Error("Run stopped before a shared agent slot opened.");
-          this.activity.transition(activityId, "starting", "checking Codex launcher");
+          this.checkDispatch(generation);
+          this.activity.transition(activityId, "starting", "starting Codex");
           this.notify();
-          const runtime = await this.prepareRuntime();
           const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
-          if (!current())
-            throw new Error("Run stopped before Codex launch.");
           const attempt = async () => {
             if (this.quotaCheck)
               await this.quotaCheck;
-            if (!current())
-              throw new Error("Run stopped before Codex launch.");
+            this.checkDispatch(generation);
             const cap = this.meta.maxTokens;
             if (cap !== void 0) {
               const spent = this.spentTokens();
@@ -235955,7 +236060,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 killProcessTree(child);
                 return;
               }
-              this.children.add(child);
+              this.trackChild(child);
               child.once("spawn", () => {
                 if (!current()) {
                   killProcessTree(child);
@@ -235965,7 +236070,6 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 this.notify();
               });
               child.once("close", () => {
-                this.children.delete(child);
                 if (current()) {
                   this.activity.processExited(activityId, attemptId);
                   this.notify();
@@ -235982,7 +236086,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 this.recordWarning(w);
             return { ...res, write };
           };
-          for (let retries = 0; ; retries++) {
+          for (; ; retries++) {
             try {
               return await attempt();
             } catch (error2) {
@@ -235999,10 +236103,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               if (failure2 && current()) {
                 let quotaResume;
                 if (failure2.category === "quota" && /^You['’]ve hit your usage limit\.(?:\s|$)/.test(failure2.message) && this.canAutoResumeQuota()) {
-                  this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => {
-                    this.children.add(child);
-                    child.once("close", () => this.children.delete(child));
-                  });
+                  this.quotaCheck ??= readCodexQuota(runtime, this.meta.workspace, (child) => this.trackChild(child));
                   const quota = await this.quotaCheck;
                   if (!current())
                     throw error2;
@@ -236017,8 +236118,19 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               throw error2;
             }
           }
+        };
+        return this.dispatch(generation, async () => {
+          const runtime = await this.prepareRuntime();
+          this.checkDispatch(generation);
+          const launch = () => {
+            this.checkDispatch(generation);
+            return this.sharedAskPool.run(() => execute(runtime));
+          };
+          return this.askPool.run(() => {
+            this.checkDispatch(generation);
+            return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
+          });
         });
-        return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch) ?? launch();
       }
       prepareRuntime() {
         if (!this.runtimePromise) {
@@ -236255,17 +236367,10 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         this.attributeToPhase("worldRuns", phase);
         const generation = this.execGeneration;
         return this.facadeOp(`world.run ${cmd}`, (resolve12, reject) => {
-          let commandCwd;
-          try {
-            commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
+          void this.dispatch(generation, () => {
+            const commandCwd = resolveWorkspaceCwd(this.meta.workspace, cwd);
             this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
-          } catch (error2) {
-            reject(error2);
-            return;
-          }
-          runCommand(commandCwd, cmd, args, options, (child) => {
-            this.children.add(child);
-            child.once("close", () => this.children.delete(child));
+            return runCommand(commandCwd, cmd, args, options, (child) => this.trackChild(child));
           }).then((result) => {
             if (generation !== this.execGeneration || this.stopped) {
               resolve12(result);
@@ -236276,7 +236381,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} \u2192 exit ${result.exitCode}`);
             resolve12(result);
           }).catch((err) => {
-            if (generation === this.execGeneration && !this.stopped && err instanceof WorldError) {
+            if (generation === this.execGeneration && !this.stopped && err instanceof WorldError && this.journal.get(key)?.k === "run_started") {
               this.journal.append({
                 k: "run",
                 key,
@@ -236665,6 +236770,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           id: this.id,
           name: this.meta.name,
           status: this.meta.status,
+          pauseState: this.meta.pauseState,
           stopReason: this.meta.stopReason,
           modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
           quotaResumeAt: this.meta.quotaResumeAt,
@@ -236698,6 +236804,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           monitor,
           usageBreakdown,
           estimatedUSD: this.meta.estimatedUSD,
+          forecast: this.meta.forecast,
           progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
           replayedAsks: this.replayedAsks,
           holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2e3) })),
@@ -236857,6 +236964,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             id: id2,
             name: opts.name ?? old.meta.name,
             status: "running",
+            pauseState: old.meta.pauseState && "paused",
             createdAt: (/* @__PURE__ */ new Date()).toISOString(),
             workspace: old.meta.workspace,
             workspaceFingerprint: gitWorkspaceFingerprint(old.meta.workspace),
@@ -236872,6 +236980,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             args: old.meta.args,
             savedWorkflow: old.meta.savedWorkflow,
             plan: old.meta.scriptDigest === sha256(script) ? old.meta.plan : void 0,
+            forecast: opts.forecast,
             supersedes: old.id,
             amendmentCandidate: true
           };
@@ -237361,6 +237470,47 @@ function projectKey(project) {
   }
   return process.platform === "win32" ? key.toLowerCase() : key;
 }
+function modelKey({ models, model }) {
+  const ids = models ?? [model];
+  if (!Array.isArray(ids) || !ids.length || ids.some((id2) => typeof id2 !== "string" || !id2.trim()))
+    return;
+  return JSON.stringify([...new Set(ids)].sort());
+}
+function historicalEstimate(engine, meta2) {
+  const models = modelKey(meta2);
+  if (!models || !meta2.scriptDigest)
+    return;
+  const project = projectKey(meta2.workspace);
+  const durations = [], tokens = [];
+  let runs;
+  try {
+    runs = engine.listRuns();
+  } catch {
+    return;
+  }
+  for (const { meta: run } of runs) {
+    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.progress?.total === 0 || run.effectiveConcurrency === null || run.scriptDigest !== meta2.scriptDigest || run.maxConcurrency !== meta2.maxConcurrency || (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta2.effectiveConcurrency ?? meta2.maxConcurrency) || modelKey(run) !== models || typeof run.workspace !== "string" || !path13.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
+      continue;
+    const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+    const usage = run.progress?.usage;
+    if (!Number.isSafeInteger(elapsed) || elapsed < 0 || usage === void 0 || !Number.isSafeInteger(usage) || usage < 0)
+      continue;
+    durations.push(elapsed);
+    tokens.push(usage);
+  }
+  const count2 = durations.length;
+  if (!count2)
+    return;
+  durations.sort((a, b) => a - b);
+  tokens.sort((a, b) => a - b);
+  const p50 = Math.ceil(count2 * 0.5) - 1, p90 = Math.ceil(count2 * 0.9) - 1;
+  return {
+    count: count2,
+    p50Ms: durations[p50],
+    p50Tokens: tokens[p50],
+    ...count2 >= 10 ? { p90Ms: durations[p90], p90Tokens: tokens[p90] } : {}
+  };
+}
 function listRunPage(engine, filters = {}) {
   const project = filters.project;
   if (project !== void 0 && (typeof project !== "string" || !path13.isAbsolute(project))) {
@@ -237393,6 +237543,7 @@ function listRunPage(engine, filters = {}) {
         id: id2,
         name: meta2.name,
         status: meta2.status,
+        pauseState: meta2.pauseState,
         workspace: meta2.workspace,
         readOnly,
         execution: executionState(dir, meta2.status, !!live, readOnly),
@@ -237481,24 +237632,55 @@ function mountWorkflowUI(document, window) {
     chip.dataset.state = run.status;
     state.append(chip);
     const p = run.progress;
-    const progress = el("td", p ? (p.done ?? "\u2014") + " / " + p.total : "\u2014");
+    const progress2 = el("td", p ? (p.done ?? "\u2014") + " / " + p.total : "\u2014");
     if (p?.failed)
-      progress.append(el("span", " \xB7 \u043E\u0448\u0438\u0431\u043E\u043A " + p.failed, "failed"));
+      progress2.append(el("span", " \xB7 \u043E\u0448\u0438\u0431\u043E\u043A " + p.failed, "failed"));
     if (p?.total && Number.isInteger(p.done)) {
       const meter = el("progress");
       meter.setAttribute("max", p.total);
       meter.setAttribute("value", p.done);
       meter.setAttribute("aria-label", "\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432");
-      progress.append(meter);
+      progress2.append(meter);
     }
     const created = new Date(run.createdAt);
     const stamp = el("td");
     stamp.append(el("time", Number.isFinite(+created) ? created.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "\u2014"));
-    tr.append(name, state, progress, el("td", Number.isFinite(p?.usage) ? p.usage.toLocaleString("ru-RU") : "\u2014"), el("td", Number.isFinite(run.estimatedUSD) ? run.estimatedUSD.toFixed(4) : "\u2014"), stamp);
+    tr.append(name, state, progress2, el("td", Number.isFinite(p?.usage) ? p.usage.toLocaleString("ru-RU") : "\u2014"), el("td", Number.isFinite(run.estimatedUSD) ? run.estimatedUSD.toFixed(4) : "\u2014"), stamp);
     const headers = document.querySelectorAll(".run-table th");
     for (const index of [2, 3, 4])
       tr.children[index].dataset.label = headers[index].textContent;
     return tr;
+  }
+  function forecast(plan, durationMs, usage) {
+    const table = $("forecast");
+    table.hidden = !plan;
+    table.replaceChildren();
+    if (!plan)
+      return;
+    const { historical: sample } = plan;
+    const header = el("tr");
+    for (const label of [sample ? "\u041F\u043E \u0438\u0441\u0442\u043E\u0440\u0438\u0438 (" + sample.count + ")" : "\u041F\u0440\u043E\u0433\u043D\u043E\u0437", "\u0412\u0440\u0435\u043C\u044F", "\u0422\u043E\u043A\u0435\u043D\u044B"]) {
+      const th = el("th", label);
+      th.scope = "col";
+      header.append(th);
+    }
+    table.append(header);
+    const time3 = (ms) => !Number.isFinite(ms) ? "\u2014" : ms < 6e4 ? (ms / 1e3).toLocaleString("ru-RU") + " \u0441" : Math.floor(ms / 6e4) + " \u043C\u0438\u043D " + Math.floor(ms / 1e3 % 60) + " \u0441";
+    function add(label, elapsed, tokens, cls) {
+      const tr = el("tr", void 0, cls);
+      const name = el("th", label);
+      name.scope = "row";
+      tr.append(name, el("td", elapsed), el("td", Number.isFinite(tokens) ? tokens.toLocaleString("ru-RU") : "\u2014"));
+      table.append(tr);
+    }
+    if (sample) {
+      add("\u041C\u0435\u0434\u0438\u0430\u043D\u0430 (p50)", time3(sample.p50Ms), sample.p50Tokens);
+      if (sample.count >= 10)
+        add("p90", time3(sample.p90Ms), sample.p90Tokens);
+    } else
+      add("\u041F\u043E \u043F\u043B\u0430\u043D\u0443", plan.minutes + " \u043C\u0438\u043D", plan.tokens);
+    if (Number.isFinite(durationMs) || Number.isFinite(usage))
+      add("\u0424\u0430\u043A\u0442", time3(durationMs), usage, "actual");
   }
   const svg = (tag, attrs, text) => {
     const node2 = document.createElementNS($("theme-icon").namespaceURI, tag);
@@ -237845,11 +238027,164 @@ function mountWorkflowUI(document, window) {
     redraw = render;
     render();
   }
-  return { row, graph, select: select2, matches, get selection() {
+  const agentStates = {
+    queued: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+    starting: "\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F",
+    running: "\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",
+    waiting_question: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430",
+    retrying: "\u041D\u0430\u0437\u043D\u0430\u0447\u0435\u043D \u043F\u043E\u0432\u0442\u043E\u0440",
+    completed: "\u0413\u043E\u0442\u043E\u0432\u043E",
+    errored: "\u041E\u0448\u0438\u0431\u043A\u0430",
+    stopped: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D",
+    unknown: "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E"
+  };
+  const agentStatus = (item) => item.replayed ? "\u041E\u0442\u0432\u0435\u0442 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D" : Object.hasOwn(agentStates, item.state) ? agentStates[item.state] : agentStates.unknown;
+  const duration3 = (ms) => ms < 1e3 ? ms + " \u043C\u0441" : (ms / 1e3).toLocaleString("ru-RU") + " \u0441";
+  function drawTimeline(container, attempts, selection2, onSelect2) {
+    const focused = container.contains(document.activeElement) && document.activeElement.dataset.key;
+    const valid = (ms) => Number.isSafeInteger(ms) && ms >= 0;
+    let first = Infinity, last = 0;
+    const rows = attempts.map((item) => {
+      const { queuedMs, startMs, endMs } = item;
+      const intervals = [];
+      function interval(from, to, kind, label) {
+        if (!valid(from) || !valid(to) || to < from)
+          return;
+        first = Math.min(first, from);
+        last = Math.max(last, to);
+        intervals.push({ from, to, kind, label });
+      }
+      interval(queuedMs, startMs, "queue", "\u041E\u0447\u0435\u0440\u0435\u0434\u044C");
+      interval(startMs, endMs, "work", "\u0420\u0430\u0431\u043E\u0442\u0430");
+      return { item, intervals };
+    });
+    const spanMs = last - first;
+    if (spanMs >= 0)
+      container.dataset.spanMs = String(spanMs);
+    else
+      delete container.dataset.spanMs;
+    const header = el("div", void 0, "gantt-header"), title = el("div", void 0, "gantt-title");
+    title.append(el("strong", "\u0412\u0440\u0435\u043C\u044F \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432"));
+    header.append(title);
+    if (spanMs > 0) {
+      title.append(el("span", "\u041E\u0447\u0435\u0440\u0435\u0434\u044C", "queue"), el("span", "\u0420\u0430\u0431\u043E\u0442\u0430", "work"), el("span", "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B " + duration3(spanMs)));
+      const axis = el("div", void 0, "gantt-axis"), ticks = el("span");
+      ticks.append(el("span", duration3(first)), el("span", duration3(Math.round(first + spanMs / 2))), el("span", duration3(last)));
+      axis.append(el("span", "\u0410\u0433\u0435\u043D\u0442 \xB7 \u0437\u0430\u043F\u0443\u0441\u043A CLI"), ticks, el("span", "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 \u0432\u0440\u0435\u043C\u044F"));
+      header.append(axis);
+    }
+    const buttons = rows.map(({ item, intervals }) => {
+      const { askId, visitId, executionId, attempt, phase, state } = item;
+      const button = el("button", void 0, "gantt-row");
+      button.type = "button";
+      button.dataset.key = JSON.stringify([askId, visitId, executionId, attempt]);
+      button.dataset.ask = askId;
+      if (!item.replayed)
+        button.dataset.attempt = String(attempt || 0);
+      button.dataset.state = state;
+      button.setAttribute("aria-pressed", String(selection2.askId === askId && selection2.visitId === visitId && (selection2.attempt === void 0 || selection2.attempt === attempt && selection2.executionId === executionId)));
+      button.addEventListener("click", () => onSelect2({ phaseId: phase || "", visitId, askId, executionId, attempt: executionId ? attempt : void 0 }));
+      const name = el("span", item.name + (attempt && !item.replayed ? " \xB7 \u2116" + attempt : ""));
+      name.append(el("small", item.label));
+      const track = svg("svg", { class: "gantt-track", "aria-hidden": true });
+      const status2 = el("span", agentStatus(item), "gantt-status");
+      for (const { from, to, kind, label } of intervals) {
+        if (to > from)
+          track.append(svg("rect", {
+            class: "gantt-" + kind,
+            x: (from - first) / spanMs * 100 + "%",
+            width: (to - from) / spanMs * 100 + "%",
+            y: kind === "queue" ? "38%" : "30%",
+            height: kind === "queue" ? "24%" : "40%",
+            rx: 2
+          }));
+        status2.append(el("small", label + " " + duration3(to - from)));
+      }
+      if (!intervals.length)
+        status2.append(el("small", item.replayed ? "\u0411\u0435\u0437 \u0437\u0430\u043F\u0443\u0441\u043A\u0430 CLI" : "\u0412\u0440\u0435\u043C\u044F \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E"));
+      button.append(name, track, status2);
+      return button;
+    });
+    container.replaceChildren(header, ...buttons);
+    if (!buttons.length)
+      container.append(el("div", "\u0412 \u0441\u043D\u0438\u043C\u043A\u0435 \u043D\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.", "gantt-empty"));
+    if (focused)
+      buttons.find((button) => button.dataset.key === focused)?.focus({ preventScroll: true });
+  }
+  const amount = (value) => Number.isFinite(value) ? value.toLocaleString("ru-RU") : "\u2014";
+  function usageValue(usage, field2) {
+    const observed = usage?.[field2] || usage?.byModel?.some((group) => Number.isFinite(group[field2]));
+    return observed ? amount(usage[field2]) : "\u2014";
+  }
+  function drawUsage(usage, estimate2, labels, visits) {
+    const target2 = $("usage-breakdown");
+    target2.hidden = !usage && !Number.isFinite(estimate2);
+    if (target2.hidden)
+      return;
+    $("usage-total").replaceChildren(el("strong", "\u0412\u0435\u0441\u044C \u0437\u0430\u043F\u0443\u0441\u043A"), el("span", "\u041F\u043B\u0430\u043D \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4  " + (Number.isFinite(estimate2) ? "$" + estimate2.toFixed(4) : "\u2014")), el("span", "\u0423\u0447\u0442\u0435\u043D\u043E \u0442\u043E\u043A\u0435\u043D\u043E\u0432  " + usageValue(usage, "tokens")), el("span", "\u0418\u0437 \u043D\u0438\u0445 \u0432 \u043A\u044D\u0448\u0435  " + usageValue(usage, "cachedTokens")));
+    const groups = $("usage-groups");
+    groups.replaceChildren();
+    function table(title, rows, label) {
+      if (!rows?.length)
+        return;
+      const table2 = el("table"), heading = el("tr");
+      heading.append(el("th", title), el("th", "\u0422\u043E\u043A\u0435\u043D\u044B"), el("th", "\u041A\u044D\u0448"));
+      table2.append(heading);
+      for (const row2 of rows) {
+        const tr = el("tr");
+        tr.append(el("td", label(row2) || "\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445"), el("td", amount(row2.tokens)), el("td", amount(row2.cachedTokens)));
+        table2.append(tr);
+      }
+      groups.append(table2);
+    }
+    table("\u0424\u0430\u0437\u0430", usage?.byPhase, (row2) => labels.get(row2.phase));
+    table("\u0412\u044B\u0437\u043E\u0432", usage?.byVisit, (row2) => visits.get(row2.visitId));
+    table("\u041C\u043E\u0434\u0435\u043B\u044C", usage?.byModel, (row2) => row2.model);
+    groups.parentElement.hidden = !groups.children.length;
+  }
+  let progressKey;
+  function progress({ nodes = [], visits = [], calls, attempts = [], usageBreakdown, estimatedUSD, truncated, inline }) {
+    if (inline) {
+      progressKey = void 0;
+      $("gantt").hidden = $("usage-breakdown").hidden = true;
+      return;
+    }
+    const labels = new Map(nodes.map((n) => [n.id, n.label]));
+    const visitNames = /* @__PURE__ */ new Map();
+    for (const [i, v] of visits.entries()) {
+      if (!v.visitId)
+        continue;
+      const index = v.loopPath?.map((p) => p.iteration).join(".") || v.iteration;
+      visitNames.set(v.visitId, [labels.get(v.name), index && "\u043F\u0440\u043E\u0445\u043E\u0434 " + index, "\u0432\u044B\u0437\u043E\u0432 " + (i + 1)].filter(Boolean).join(" \xB7 "));
+    }
+    const label = (phase, visitId) => visitNames.get(visitId) || labels.get(phase) || "\u0424\u0430\u0437\u0430 \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D\u0430";
+    const byAsk = new Map(calls.map((c) => [c.askId, c])), seen = /* @__PURE__ */ new Set();
+    const rows = attempts.filter((a) => matches(a.phase, a.visitId)).map((a) => {
+      const call = byAsk.get(a.askId);
+      if (call && call.visitId === a.visitId)
+        seen.add(a.askId);
+      return { ...a, name: call?.name || "\u0417\u0430\u043F\u0440\u043E\u0441", label: label(a.phase, a.visitId) };
+    });
+    for (const call of calls) {
+      if (!seen.has(call.askId) && matches(call.phaseId, call.visitId))
+        rows.push({ ...call, phase: call.phaseId, label: label(call.phaseId, call.visitId) });
+    }
+    const key = JSON.stringify([rows, selection, usageBreakdown, estimatedUSD, truncated, [...labels], [...visitNames]]);
+    if (key === progressKey)
+      return;
+    progressKey = key;
+    const container = $("gantt");
+    container.hidden = !calls.length && !attempts.length;
+    drawTimeline(container, rows, selection, select2);
+    if (truncated)
+      container.append(el("div", "\u0421\u043D\u0438\u043C\u043E\u043A \u043D\u0435\u043F\u043E\u043B\u043D\u044B\u0439. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438.", "gantt-empty"));
+    drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
+  }
+  return { row, forecast, graph, select: select2, matches, progress, usageValue, agentStates, agentStatus, get selection() {
     return selection;
   } };
 }
-var THEME_BUTTON, RUN_TABLE, GRAPH, UI_CSS;
+var THEME_BUTTON, RUN_TABLE, GRAPH, TIMELINE, UI_CSS;
 var init_workflow_ui = __esm({
   "dist/workflow-ui.mjs"() {
     "use strict";
@@ -237863,7 +238198,7 @@ var init_workflow_ui = __esm({
 <table><thead><tr><th scope="col">\u0417\u0430\u043F\u0443\u0441\u043A</th><th scope="col">\u0421\u0442\u0430\u0442\u0443\u0441</th><th scope="col" title="\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0438\u0437 \u043E\u0431\u0449\u0435\u0433\u043E \u0447\u0438\u0441\u043B\u0430">\u0417\u0430\u043F\u0440\u043E\u0441\u044B</th>
 <th scope="col">\u0422\u043E\u043A\u0435\u043D\u044B</th><th scope="col" title="\u041F\u0440\u0435\u0434\u0432\u0430\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u0430\u044F \u043E\u0446\u0435\u043D\u043A\u0430 \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4">\u041F\u043B\u0430\u043D, $</th>
 <th scope="col">\u0421\u043E\u0437\u0434\u0430\u043D</th></tr></thead><tbody id="history-runs"></tbody></table></div>
-<p class="table-note">\u041F\u043B\u0430\u043D \u0432 USD \u0440\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u043D \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4. \u0421\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0432 Codex \u043C\u043E\u0436\u0435\u0442 \u043E\u0442\u043B\u0438\u0447\u0430\u0442\u044C\u0441\u044F.</p>`;
+<p class="table-note">\u041F\u043B\u0430\u043D \u0432 USD \u2014 \u0441\u043F\u0440\u0430\u0432\u043E\u0447\u043D\u044B\u0439 \u044D\u043A\u0432\u0438\u0432\u0430\u043B\u0435\u043D\u0442 \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4. \u0421\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0432 Codex \u043C\u043E\u0436\u0435\u0442 \u043E\u0442\u043B\u0438\u0447\u0430\u0442\u044C\u0441\u044F.</p>`;
     GRAPH = `<div class="graph-board">
 <div class="graph-toolbar">
 <div role="group" aria-label="\u0420\u0435\u0436\u0438\u043C \u0433\u0440\u0430\u0444\u0430"><button id="graph-plan" type="button">\u041F\u043B\u0430\u043D</button><button id="graph-actual" type="button">\u0424\u0430\u043A\u0442</button></div>
@@ -237874,6 +238209,9 @@ var init_workflow_ui = __esm({
 <div id="visit-choices" class="graph-toolbar" role="group" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u0444\u0430\u0437\u044B" hidden></div>
 <div class="pass-footer" hidden><div id="route" aria-live="polite"></div><button id="next-pass" type="button"></button></div>
 </div>`;
+    TIMELINE = `<div id="gantt" role="group" aria-label="\u0412\u0440\u0435\u043C\u044F \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432" hidden></div>
+<div id="usage-breakdown" hidden><div id="usage-total"></div>
+<details><summary>\u0420\u0430\u0441\u0445\u043E\u0434 \u043F\u043E \u0444\u0430\u0437\u0430\u043C, \u0432\u044B\u0437\u043E\u0432\u0430\u043C \u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C</summary><div id="usage-groups"></div></details></div>`;
     UI_CSS = `
 :root{color-scheme:dark;--bg:#191b20;--surface:#1d1f24;--fg:#e7eaf0;--muted:#aeb7c5;--border:#373c45;--edge:#606979;--dots:#303640;--accent:#acb7ff;--success:#76d7ac;--warn:#ffb26b;--danger:#ff909a;
 --success-bg:color-mix(in srgb,var(--success) 8%,var(--surface));--warn-bg:color-mix(in srgb,var(--warn) 9%,var(--surface));--danger-bg:color-mix(in srgb,var(--danger) 9%,var(--surface));--tint:color-mix(in srgb,var(--accent) 9%,var(--surface))}
@@ -237916,6 +238254,11 @@ var init_workflow_ui = __esm({
 .run-table progress::-webkit-progress-bar{background:var(--border)}
 .run-table progress::-webkit-progress-value{background:var(--success)}
 .table-note{margin:8px 0 12px}
+#forecast{width:100%;margin:12px 0 20px;table-layout:auto;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#forecast :is(th,td){text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#forecast th:first-child{text-align:left}
+#forecast th{font-weight:500;color:var(--muted)}
+#forecast .actual :is(td,th){background:var(--tint);color:var(--fg);font-weight:600}
 .graph-board{margin-block:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
 .graph-toolbar,.graph-toolbar [role=group]{display:flex;align-items:center;gap:6px}
 .graph-toolbar{padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
@@ -237953,6 +238296,44 @@ var init_workflow_ui = __esm({
 #route strong{display:block;margin-bottom:3px}
 #route span{color:var(--muted)}
 .pass-footer button{color:var(--surface);background:var(--fg);border:none;padding-inline:16px}
+#gantt,#usage-breakdown{font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#gantt{margin-block:12px;max-height:430px;overflow:auto;border:1px solid var(--border);border-radius:10px;scrollbar-width:thin}
+.gantt-header{position:sticky;top:0;z-index:1;background:var(--surface);color:var(--muted)}
+.gantt-title,#usage-total{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.gantt-title{padding:10px 14px;font-size:12px}
+.gantt-title strong{color:var(--fg);font-size:14px;margin-right:auto}
+.gantt-title .queue::before,.gantt-title .work::before{content:"";display:inline-block;width:14px;height:7px;margin-right:6px;border-radius:2px;background:var(--warn)}
+.gantt-title .work::before{height:11px;background:var(--success);vertical-align:-1px}
+.gantt-row,.gantt-axis{display:grid;grid-template-columns:24% minmax(0,1fr) 21%;gap:14px;align-items:center;padding:8px 14px}
+.gantt-axis{background:var(--bg);font-size:11.5px}
+.gantt-axis span:nth-child(2){display:flex;justify-content:space-between}
+.gantt-axis span:last-child,.gantt-row>span:last-child{text-align:right}
+.gantt-row{width:100%;border:0;border-top:1px solid var(--border);border-radius:0;text-align:left;font:inherit;color:var(--fg);scroll-margin-top:96px}
+.gantt-row:hover,.gantt-row[aria-pressed=true]{background:var(--tint)}
+.gantt-row[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+.gantt-row:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.gantt-row small{display:block;color:var(--muted);font-size:12px}
+.gantt-track{width:100%;height:36px;background:linear-gradient(to right,var(--border) 1px,transparent 1px) 0 0/25% 100%;box-shadow:inset -1px 0 var(--border)}
+.gantt-queue{fill:var(--warn)}
+.gantt-work{fill:var(--success)}
+.gantt-row[data-state=errored] .gantt-status{color:var(--danger)}
+.gantt-row[data-state=completed] .gantt-status{color:var(--success)}
+.gantt-empty{padding:10px 14px;color:var(--muted)}
+#usage-total{color:var(--muted)}
+#usage-total strong{color:var(--fg);font-weight:600}
+#usage-breakdown summary{color:var(--accent);font-size:13px;cursor:pointer;padding:8px 0}
+#usage-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:start;max-height:320px;overflow:auto}
+#usage-groups table{table-layout:auto;font-size:12px;border-collapse:collapse}
+#usage-groups th,#usage-groups td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--border)}
+#usage-groups tr>:first-child{text-align:left}
+#usage-groups th{color:var(--muted)}
+@media(max-width:720px){
+  .gantt-row{grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px;scroll-margin-top:130px}
+  .gantt-row .gantt-track{grid-row:2;grid-column:1/-1;height:24px;min-height:0}
+  .gantt-axis{display:block;padding:6px 10px}
+  .gantt-axis>span:first-child,.gantt-axis>span:last-child{display:none}
+  .gantt-title{padding:8px 10px;gap:6px 12px}
+}
 @media(max-width:550px){
   .run-table thead{position:absolute;clip-path:inset(100%)}
   .run-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border);padding:10px}
@@ -238028,7 +238409,7 @@ function startPanel(environment, mount) {
   let savedAttempt = 0, currentTemplate;
   const savedFields = /* @__PURE__ */ new Map();
   let linkedAgent = "", firstView = true, graphStamp = "", chartStamp = "", resultStamp = "", pendingStamp = "";
-  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch;
+  let outputRecords = [], outputCursor = 0, wantedCursor = 0, outputEpoch = 0, loadingEpoch, ambiguousAttempt;
   let outputLoaded = false, outputTruncated = false, outputFailure = "", following = true;
   const outputIds = /* @__PURE__ */ new Set(), agentRows = /* @__PURE__ */ new Map();
   const params = new URLSearchParams2(location.hash.slice(1));
@@ -238054,7 +238435,16 @@ function startPanel(environment, mount) {
       return "idle";
     return s.execution || (s.status === "running" ? s.monitor?.owned ? "local" : "unknown" : "idle");
   }
+  function queueStatus(s, label) {
+    if (!s.pauseState)
+      return label;
+    const queue = s.pauseState === "pausing" ? "\u041F\u0430\u0443\u0437\u0430 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \xB7 \u0417\u0430\u0432\u0435\u0440\u0448\u0430\u044E\u0442\u0441\u044F \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438" : "\u041E\u0447\u0435\u0440\u0435\u0434\u044C \u043D\u0430 \u043F\u0430\u0443\u0437\u0435";
+    return label === statuses.running ? queue : label + " \xB7 " + queue;
+  }
   function runStatus2(s) {
+    return queueStatus(s, executionStatus(s));
+  }
+  function executionStatus(s) {
     if (s.status !== "running")
       return statuses[s.status] || s.status;
     const execution = visibleExecution(s);
@@ -238062,6 +238452,8 @@ function startPanel(environment, mount) {
       return executionNames[execution] || executionNames.unknown;
     if (!s.questions?.length)
       return statuses.running;
+    if (s.pauseState === "paused")
+      return "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442";
     return s.monitor?.agents?.some((item) => workingStates.has(item.state)) ? "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 \u043D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442" : "\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442";
   }
   function drawExecution(s) {
@@ -238079,6 +238471,8 @@ function startPanel(environment, mount) {
     else if (execution === "interrupted" || s.status === "stopped" && !s.stopReason?.startsWith("budget_exceeded")) {
       message = "\u0412 Codex \u043C\u043E\u0436\u043D\u043E \u0432\u043E\u0437\u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u044D\u0442\u043E\u0442 \u0437\u0430\u043F\u0443\u0441\u043A \u0441 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0448\u0430\u0433\u043E\u0432.";
       prompt = "\u041F\u0440\u043E\u0432\u0435\u0440\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430 " + s.id + " \u0438 \u0434\u043E\u0436\u0434\u0438\u0441\u044C \u043C\u043E\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0434 workflow_resume.";
+    } else if (s.pauseState) {
+      message = "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043C\u043E\u0436\u043D\u043E \u0432 Codex.";
     } else if (s.status === "awaiting_confirmation") {
       message = "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u043F\u043B\u0430\u043D \u0437\u0430\u043F\u0443\u0441\u043A\u0430 \u0432 Codex.";
       prompt = "\u041F\u043E\u043A\u0430\u0436\u0438 \u043F\u043B\u0430\u043D \u0437\u0430\u043F\u0443\u0441\u043A\u0430 " + s.id + " \u0438 \u0434\u043E\u0436\u0434\u0438\u0441\u044C \u043C\u043E\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0434 workflow_start.";
@@ -238244,6 +238638,8 @@ function startPanel(environment, mount) {
     return seconds < 60 ? seconds + " \u0441" : seconds < 3600 ? Math.floor(seconds / 60) + " \u043C\u0438\u043D " + seconds % 60 + " \u0441" : Math.floor(seconds / 3600) + " \u0447 " + Math.floor(seconds % 3600 / 60) + " \u043C\u0438\u043D";
   }
   function effectiveState(item) {
+    if (item.state === "retrying" && Number.isSafeInteger(item.endMs) && item.endMs >= 0)
+      return "retrying";
     return activeStates.has(item.state) && (!online || !displayed?.monitor?.owned) ? "unknown" : agentStates[item.state] ? item.state : "unknown";
   }
   function agentTiming(item) {
@@ -238265,9 +238661,14 @@ function startPanel(environment, mount) {
     }
     drawAgentDetail();
   }
+  function selectedAttempt(monitor) {
+    const { askId, attempt, executionId } = ui.selection;
+    return attempt !== void 0 && monitor?.attempts?.find((a) => a.askId === askId && a.attempt === attempt && a.executionId === executionId);
+  }
   function drawAgentDetail() {
-    const item = (displayed?.monitor?.agents || []).find((a) => a.id === ui.selection.askId);
-    text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 " + (ui.matches() ? "\u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B" : "\u043F\u043E \u0444\u0438\u043B\u044C\u0442\u0440\u0443"));
+    const attempt = selectedAttempt(displayed?.monitor);
+    const item = displayed?.monitor?.agents?.find((a) => a.id === ui.selection.askId && (ui.selection.attempt === void 0 || a.visitId === ui.selection.visitId));
+    text("output-title", item ? item.agent + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq : attempt ? "\u0417\u0430\u043F\u0440\u043E\u0441 \u0438\u0437 \u0438\u0441\u0442\u043E\u0440\u0438\u0438" : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \xB7 " + (ui.matches() ? "\u0432\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B" : "\u043F\u043E \u0444\u0438\u043B\u044C\u0442\u0440\u0443"));
     $("agent-output-link").hidden = !item;
     $("detail-links").hidden = !item;
     setDetailLink("ask-permalink", item && runLink(run, { ask: item.id }));
@@ -238275,6 +238676,21 @@ function startPanel(environment, mount) {
     const phase = item && displayed?.phaseGraph?.nodes?.find((node2) => node2.id === item.phase);
     setDetailLink("agent-phase-link", phase && runLink(run, { phase: phase.id, ask: item.id }));
     $("all-agents").setAttribute("aria-pressed", String(!ui.selection.askId));
+    if (ui.selection.attempt !== void 0 && !attempt) {
+      text("agent-detail", "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043F\u043E\u043F\u044B\u0442\u043A\u0438 \u2116" + ui.selection.attempt + " \u0431\u043E\u043B\u044C\u0448\u0435 \u043D\u0435\u0442 \u0432 \u0441\u043D\u0438\u043C\u043A\u0435. \u0424\u0438\u043B\u044C\u0442\u0440 \u0432\u044B\u0432\u043E\u0434\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.");
+      return;
+    }
+    if (attempt) {
+      text("agent-detail", [
+        attempt.phase,
+        "\u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + attempt.attempt,
+        ui.agentStates[effectiveState(attempt)],
+        attempt.model,
+        attempt.tokens !== void 0 && number4(attempt.tokens) + " \u0442\u043E\u043A\u0435\u043D\u043E\u0432",
+        attempt.cachedTokens !== void 0 && number4(attempt.cachedTokens) + " \u0438\u0437 \u043A\u044D\u0448\u0430"
+      ].filter(Boolean).join(" \xB7 "));
+      return;
+    }
     if (!item) {
       text("agent-detail", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u044B \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u0422\u0438\u0448\u0438\u043D\u0430 \u0441\u0430\u043C\u0430 \u043F\u043E \u0441\u0435\u0431\u0435 \u043D\u0435 \u043E\u0437\u043D\u0430\u0447\u0430\u0435\u0442 \u043E\u0448\u0438\u0431\u043A\u0443.");
       return;
@@ -238303,6 +238719,15 @@ function startPanel(environment, mount) {
   }
   function drawAgents(s) {
     const monitor = s.monitor || {}, agents = monitor.agents || [], target = $("agents");
+    ui.progress({
+      nodes: s.phaseGraph?.nodes,
+      visits: s.phaseInstances,
+      attempts: monitor.attempts?.map((a) => ({ ...a, state: effectiveState(a) })),
+      calls: agents.map((a) => ({ askId: a.id, name: a.agent, phaseId: a.phase, visitId: a.visitId, attempt: a.attempt, replayed: a.history === "replayed", state: effectiveState(a) })),
+      usageBreakdown: s.usageBreakdown,
+      estimatedUSD: s.estimatedUSD,
+      truncated: monitor.attemptsDiscarded || monitor.agentsDiscarded
+    });
     const count2 = (state) => agents.filter((a) => effectiveState(a) === state).length;
     text("monitor-summary", number4(agents.length) + " \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \xB7 " + number4(count2("running")) + " \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \xB7 " + number4(count2("queued")) + " \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438" + (count2("unknown") ? " \xB7 " + number4(count2("unknown")) + " \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F" : ""));
     const notes = [];
@@ -238363,7 +238788,7 @@ function startPanel(environment, mount) {
       row.button.setAttribute("aria-pressed", String(ui.selection.askId === item.id));
       row.name.textContent = item.agent;
       row.state.textContent = agentStates[state];
-      row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
+      row.caption.textContent = (item.phase || "\u0411\u0435\u0437 \u0444\u0430\u0437\u044B") + " \xB7 \u0437\u0430\u043F\u0440\u043E\u0441 #" + item.seq + (item.attempt && item.history !== "replayed" ? " \xB7 \u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + item.attempt : "");
       row.time.textContent = agentTiming(item);
       return row.button;
     });
@@ -238392,18 +238817,21 @@ function startPanel(environment, mount) {
   }
   function drawOutput() {
     const needle = $("output-search").value.toLocaleLowerCase("ru-RU"), kind = $("output-kind").value;
-    const { attempt } = ui.selection;
-    const included = !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
-    const scoped = outputRecords.filter((event) => (!included || included.has(event.askId) && included.get(event.askId) === event.visitId) && (attempt === void 0 || attempt === event.attempt));
+    const { attempt, visitId, askId, executionId } = ui.selection;
+    const sameAttempt = (a) => a && a.askId === askId && a.visitId === visitId && a.attempt === attempt;
+    const ambiguous = attempt !== void 0 && (sameAttempt(ambiguousAttempt) || displayed.monitor?.attempts?.some((a) => sameAttempt(a) && a.executionId !== executionId));
+    ambiguousAttempt = ambiguous ? ui.selection : void 0;
+    const included = attempt === void 0 && !ui.matches() && new Map((displayed?.monitor?.agents || []).filter((a) => ui.matches(a.phase, a.visitId)).map((a) => [a.id, a.visitId]));
+    const scoped = ambiguous ? [] : outputRecords.filter((event) => attempt === void 0 ? !included || included.has(event.askId) && included.get(event.askId) === event.visitId : sameAttempt(event));
     const matching = scoped.filter((event) => (kind === "all" || outputGroups[kind]?.includes(event.kind)) && (!needle || formatOutput(event).toLocaleLowerCase("ru-RU").includes(needle)));
     const shown = matching.slice(-1e3), target = $("output"), scroll = target.scrollTop;
-    const value = shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";
+    const value = ambiguous ? "\u041D\u0435\u043B\u044C\u0437\u044F \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u044C \u0432\u044B\u0432\u043E\u0434 \u043F\u043E\u043F\u044B\u0442\u043E\u043A \u0441 \u043E\u0434\u043D\u0438\u043C \u043D\u043E\u043C\u0435\u0440\u043E\u043C \u0438\u0437 \u0440\u0430\u0437\u043D\u044B\u0445 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0439." : shown.length ? shown.map(formatOutput).join("\n\n") : !outputLoaded ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026" : outputRecords.length ? "\u041D\u0435\u0442 \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443." : "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442. \u0414\u043B\u044F \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B.";
     if (target.textContent !== value) {
       target.textContent = value;
       target.scrollTop = following ? target.scrollHeight : scroll;
     }
     const counts = needle || kind !== "all" ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E " + number4(matching.length) + " \u0438\u0437 " + number4(scoped.length) + " \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u0439" : number4(shown.length) + " \u0441\u043E\u0431\u044B\u0442\u0438\u0439";
-    text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. \u0418\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
+    text("output-status", outputFailure || (paused ? "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435. " : "") + (outputTruncated ? "\u0427\u0430\u0441\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0430 \u0438\u043B\u0438 \u0441\u043E\u043A\u0440\u0430\u0449\u0435\u043D\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435\u043C. " : "") + counts + (matching.length > 1e3 ? " \xB7 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 1000" : "") + " \xB7 \u043A\u043E\u043F\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440");
   }
   async function loadOutput() {
     const epoch = outputEpoch, targetCursor = wantedCursor;
@@ -238628,12 +239056,12 @@ function startPanel(environment, mount) {
       updateExportLinks();
       $("run-exports").hidden = false;
     }
-    const stamp = JSON.stringify([s.status, s.readOnly, s.result, s.reports, s.artifacts, s.artifactVersions]);
+    const stamp = JSON.stringify([s.status, s.pauseState, s.readOnly, s.result, s.reports, s.artifacts, s.artifactVersions]);
     if (resultStamp === stamp)
       return;
     resultStamp = stamp;
     text("result", s.result !== void 0 ? valueText(s.result) : ["completed", "stopped", "errored", "superseded"].includes(s.status) ? "\u0418\u0442\u043E\u0433 workflow \u0432 \u044D\u0442\u043E\u0439 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043E\u0442\u0432\u0435\u0442\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u2014 \u0432 \u043A\u043E\u043D\u0441\u043E\u043B\u0438 \u0432\u044B\u0448\u0435." : "\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.");
-    text("result-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435" : statuses[s.status] || s.status);
+    text("result-state", s.readOnly ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \xB7 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435" : queueStatus(s, statuses[s.status] || s.status));
     const artifacts = (s.artifacts || []).map((item) => {
       const card = el("article", void 0, "artifact-entry" + (item.primary ? " primary" : ""));
       card.append(el("strong", (item.primary ? "\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B \xB7 " : "") + (item.title || item.id)), el("code", item.path || "\u041F\u0443\u0442\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"), el("p", (item.kind || "\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442") + " \xB7 \u0432\u0435\u0440\u0441\u0438\u044F " + (item.version || 1), "subtle"));
@@ -238662,6 +239090,8 @@ function startPanel(environment, mount) {
     $("reports").replaceChildren(...reports.length ? reports : [el("p", "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 report() \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.", "empty")]);
   }
   function usageText(s, field2) {
+    if (s.usageBreakdown)
+      return ui.usageValue(s.usageBreakdown, field2);
     const agents = s.monitor?.agents || [], known = agents.filter((a) => typeof a[field2] === "number");
     if (!agents.length)
       return s.status === "completed" ? "0" : "\u2014";
@@ -238685,7 +239115,7 @@ function startPanel(environment, mount) {
     $("run-lineage").hidden = !(s.lineage?.predecessor || s.lineage?.successor);
   }
   function historyRow(item) {
-    return ui.row(item, item.id === run, runLink(item.id), item.status === "running" && item.execution && item.execution !== "local" ? executionNames[item.execution] : statuses[item.status] || item.status);
+    return ui.row(item, item.id === run, runLink(item.id), queueStatus(item, item.status === "running" && item.execution && item.execution !== "local" ? executionNames[item.execution] : statuses[item.status] || item.status));
   }
   async function loadHistory(more = false) {
     if (!run || !token)
@@ -238862,7 +239292,7 @@ function startPanel(environment, mount) {
     last = s;
     if (paused)
       return;
-    if (historyFilters && s.progress && (s.status !== displayed?.status || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
+    if (historyFilters && s.progress && (s.status !== displayed?.status || s.pauseState !== displayed?.pauseState || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
       const current = $("history-runs").querySelector(".current");
       if (current) {
         const focused = current.contains(document.activeElement);
@@ -238887,15 +239317,16 @@ function startPanel(environment, mount) {
     text("active-count", number4(graph.nodes.filter((n) => n.state === "active").length) + " / " + number4(graph.nodes.length));
     text("tokens", usageText(s, "tokens") + (s.budget ? " / " + number4(s.budget.cap) : ""));
     text("cached", usageText(s, "cachedTokens"));
+    ui.forecast(s.forecast, s.durationMs, s.progress?.usage);
     const gs = JSON.stringify(graph);
     if (graphStamp !== gs) {
       graphStamp = gs;
       drawGraph(graph, initial);
     } else if (ui.selection.phaseId)
       detail(graph);
-    if (ui.selection.askId && !(s.monitor?.agents || []).some((agent) => agent.id === ui.selection.askId))
+    if (ui.selection.askId && ui.selection.attempt === void 0 && !s.monitor?.agents?.some((agent) => agent.id === ui.selection.askId))
       ui.select();
-    else if (ui.selection.visitId || ui.selection.phaseId)
+    else if (ui.selection.visitId || ui.selection.phaseId || ui.selection.attempt !== void 0)
       drawOutput();
     const charts = JSON.stringify(s.dashboards || []);
     if (chartStamp !== charts) {
@@ -238993,7 +239424,7 @@ function startPanel(environment, mount) {
     if (!paused && last)
       render(last);
     drawOutput();
-    text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 \xB7 \u0438\u0441\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0435\u0442\u0441\u044F" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+    text("connection", paused ? "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043D\u0430 \u043F\u0430\u0443\u0437\u0435" : online ? "\u0421\u0432\u044F\u0437\u044C \u0441 \u043F\u0430\u043D\u0435\u043B\u044C\u044E \xB7 SSE" : "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
   });
   $("agent-search").addEventListener("input", () => {
     linkedAgent = "";
@@ -239122,7 +239553,7 @@ var init_panel = __esm({
 <a class="skip" href="#main">\u041A \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u043C\u0443</a>
 <header class="topbar" data-od-id="topbar"><div class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4v7m0 0h17m-17 0v13m17-13v13"/><circle cx="5" cy="4" r="3"/><circle cx="5" cy="24" r="3"/><circle cx="22" cy="24" r="3"/></svg><span>Workflow<span class="brand-sub">\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043F\u0430\u043D\u0435\u043B\u044C</span></span></div><nav aria-label="\u0420\u0430\u0437\u0434\u0435\u043B\u044B"><a href="#history-section">\u0418\u0441\u0442\u043E\u0440\u0438\u044F</a><a href="#saved-section">\u0428\u0430\u0431\u043B\u043E\u043D\u044B</a><a href="#monitor-section">\u0410\u0433\u0435\u043D\u0442\u044B</a><a href="#graph-section">\u0413\u0440\u0430\u0444</a><a href="#charts-section">\u041C\u0435\u0442\u0440\u0438\u043A\u0438</a><a href="#results-section">\u0418\u0442\u043E\u0433\u0438</a></nav><span id="connection" class="connection" role="status">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026</span>${THEME_BUTTON}</header>
 <main id="main">
-<div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
+<div class="heading"><div><p class="eyebrow">CODEX / DYNAMIC WORKFLOWS</p><h1 id="run-name">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A workflow</h1><p class="run-meta"><code id="run-id">\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 Codex</code><span id="updated"></span></p></div><div class="actions"><button id="pause" type="button" aria-pressed="false" title="\u0423\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435\u043C \u043F\u0430\u043D\u0435\u043B\u0438. \u041E\u0447\u0435\u0440\u0435\u0434\u044C\u044E \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 Codex.">\u041F\u0430\u0443\u0437\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F</button><button id="refresh" type="button">\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C</button></div></div>
 <section id="notice" class="notice" role="alert" hidden><h2>\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</h2><p id="notice-text"></p></section>
 <p class="run-context"><span id="history-state"></span>\u0420\u0430\u0431\u043E\u0447\u0430\u044F \u043F\u0430\u043F\u043A\u0430: <code id="workspace">\u2014</code><span id="cli-runtime"></span></p>
 <nav id="run-lineage" aria-label="\u0412\u0435\u0440\u0441\u0438\u0438 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" class="artifact-actions" hidden><a id="run-predecessor" hidden></a><a id="run-successor" hidden></a></nav>
@@ -239136,6 +239567,7 @@ var init_panel = __esm({
   <div id="run-completed" class="panel run-completed" hidden><h2 id="completion-title" aria-live="polite">\u0418\u0442\u043E\u0433 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</h2><p id="result-preview"></p><dl id="completion-stats" class="report-metrics"></dl><p id="primary-artifact" hidden><strong id="primary-title"></strong><code id="primary-path"></code></p><a href="#results-section">\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0438\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</a></div>
 </section>
 <section class="metrics" aria-label="\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" data-od-id="metrics"><div><span>\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</span><strong id="run-status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435</strong></div><div><span>\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0444\u0430\u0437\u044B</span><strong id="active-count">\u2014</strong></div><div><span>\u0423\u0447\u0442\u0451\u043D\u043D\u044B\u0435 \u0442\u043E\u043A\u0435\u043D\u044B / \u043B\u0438\u043C\u0438\u0442</span><strong id="tokens">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B \u0438\u0437 \u043A\u044D\u0448\u0430</span><strong id="cached">\u2014</strong></div></section>
+<table id="forecast" aria-label="\u041F\u0440\u043E\u0433\u043D\u043E\u0437 \u0438 \u0444\u0430\u043A\u0442" hidden></table>
 <section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">\u0412\u042B\u041F\u041E\u041B\u041D\u0415\u041D\u0418\u0415 \u0418 \u0412\u042B\u0412\u041E\u0414</p><h2>\u0410\u0433\u0435\u043D\u0442\u044B</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p>
   <div class="monitor-layout"><div class="agent-column"><div class="agent-tools">
     <label>\u041D\u0430\u0439\u0442\u0438 \u0430\u0433\u0435\u043D\u0442\u0430<input id="agent-search" type="search" placeholder="\u0418\u043C\u044F \u0438\u043B\u0438 \u0444\u0430\u0437\u0430" autocomplete="off"></label>
@@ -239143,7 +239575,9 @@ var init_panel = __esm({
     <button id="agent-phase-clear" type="button" hidden>\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u0444\u0430\u0437\u044B</button>
   </div><a id="agent-output-link" href="#output-title" hidden>\u041A \u0432\u044B\u0432\u043E\u0434\u0443 \u0430\u0433\u0435\u043D\u0442\u0430 \u2193</a><p id="agent-visibility" class="subtle" role="status"></p><div id="agents" class="agent-list" aria-label="\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432"><p class="empty">\u0410\u0433\u0435\u043D\u0442\u044B \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0432\u043E\u0433\u043E ask().</p></div></div>
   <div class="output-pane"><div class="output-heading"><h3 id="output-title" tabindex="-1">\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</h3><button id="all-agents" type="button" aria-pressed="true">\u0412\u0441\u0435 \u0430\u0433\u0435\u043D\u0442\u044B</button></div><p id="agent-detail" class="agent-detail">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 \u0434\u043B\u044F \u0441\u0432\u0435\u0434\u0435\u043D\u0438\u0439 \u043E \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0438 \u0435\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0435.</p><div id="detail-links" class="artifact-actions" hidden><a id="ask-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0437\u0430\u043F\u0440\u043E\u0441</a><a id="agent-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0430\u0433\u0435\u043D\u0442\u0430</a><a id="agent-phase-link" hidden>\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0437\u0443</a></div><div class="output-toolbar"><label class="output-search">\u041F\u043E\u0438\u0441\u043A \u0432 \u0432\u044B\u0432\u043E\u0434\u0435<input id="output-search" type="search" placeholder="\u0422\u0435\u043A\u0441\u0442, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0438\u043B\u0438 \u043E\u0448\u0438\u0431\u043A\u0430" autocomplete="off"></label><label>\u0422\u0438\u043F \u0441\u043E\u0431\u044B\u0442\u0438\u044F<select id="output-kind"><option value="all" selected>\u0412\u0441\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F</option><option value="message">\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F</option><option value="command">\u041A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 stdout</option><option value="stderr">\u041E\u0448\u0438\u0431\u043A\u0438 \u0438 stderr</option><option value="result">\u0418\u0442\u043E\u0433\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432</option><option value="tool">\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F</option><option value="lifecycle">\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0438 usage</option></select></label><div class="console-actions"><button id="follow" type="button" aria-pressed="true">\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430: \u0432\u043A\u043B.</button><button id="copy-output" type="button">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button></div></div><p id="output-status" class="output-status" role="status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u043E\u0433\u043E \u0432\u044B\u0432\u043E\u0434\u0430\u2026</p><pre id="output" class="output-console" tabindex="0" aria-label="\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432">\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0432\u044B\u0432\u043E\u0434\u0430\u2026</pre></div></div></section>
-<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0445\u043E\u0434 \u0438\u043B\u0438 \u0444\u0430\u0437\u0443, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u0438 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div><div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><a id="phase-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0444\u0430\u0437\u0443</a><ol id="phase-instances" class="edge-list" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0444\u0430\u0437\u044B" hidden></ol><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
+<section id="graph-section" class="panel" data-od-id="phase-graph"><div class="section-heading"><div><p class="eyebrow">\u041F\u041E\u0420\u042F\u0414\u041E\u041A \u0420\u0410\u0411\u041E\u0422\u042B</p><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2></div><span id="phase-count" class="subtle"></span></div><p class="explanation">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0445\u043E\u0434 \u0438\u043B\u0438 \u0444\u0430\u0437\u0443, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u044B, \u0432\u0440\u0435\u043C\u044F \u0438 \u0432\u044B\u0432\u043E\u0434 \u0430\u0433\u0435\u043D\u0442\u043E\u0432.</p>${GRAPH}<div class="legend"><span><i class="swatch pending"></i>\u041E\u0436\u0438\u0434\u0430\u0435\u0442</span><span><i class="swatch active"></i>\u0412 \u0440\u0430\u0431\u043E\u0442\u0435</span><span><i class="swatch settled"></i>\u0411\u0435\u0437 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439</span><span><i class="swatch waiting"></i>\u041D\u0443\u0436\u043D\u043E \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u0435</span></div>
+${TIMELINE}
+<div id="phase-detail" class="phase-detail" aria-live="polite">\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0443\u0437\u0435\u043B, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u0441\u0432\u044F\u0437\u0438 \u0438 \u0447\u0438\u0441\u043B\u043E \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.</div><a id="phase-permalink" hidden>\u0421\u0441\u044B\u043B\u043A\u0430 \u043D\u0430 \u0444\u0430\u0437\u0443</a><ol id="phase-instances" class="edge-list" aria-label="\u0412\u044B\u0437\u043E\u0432\u044B \u0444\u0430\u0437\u044B" hidden></ol><details><summary>\u0421\u0432\u044F\u0437\u0438 \u0438 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u0430\u043D\u0430\u043B\u0438\u0437\u0430</summary><ul id="edges" class="edge-list"></ul><ul id="graph-warnings" class="warnings"></ul></details></section>
 <section id="charts-section" data-od-id="dashboards"><div class="section-heading"><div><p class="eyebrow">\u0414\u0410\u041D\u041D\u042B\u0415 \u0418\u0417 REPORT</p><h2>\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043C\u0435\u0442\u0440\u0438\u043A\u0438</h2></div><span class="subtle">\u041E\u0431\u043D\u043E\u0432\u043B\u044F\u044E\u0442\u0441\u044F \u0431\u0435\u0437 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A \u043C\u043E\u0434\u0435\u043B\u0438</span></div><div id="charts" class="chart-grid"><div class="empty">\u0417\u0434\u0435\u0441\u044C \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0432 \u0441\u043A\u0440\u0438\u043F\u0442\u0435 \u0447\u0430\u0440\u0442\u044B.</div></div></section>
 <section id="results-section" class="panel" data-od-id="results"><div class="section-heading"><div><p class="eyebrow">\u0421\u041E\u0425\u0420\u0410\u041D\u0401\u041D\u041D\u042B\u0415 \u0420\u0415\u0417\u0423\u041B\u042C\u0422\u0410\u0422\u042B</p><h2>\u0418\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</h2></div><span id="result-state" class="subtle"></span></div><pre id="result" class="workflow-result">\u0418\u0442\u043E\u0433 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.</pre><div id="run-exports" class="artifact-actions" hidden><a id="run-export-markdown">\u0421\u043A\u0430\u0447\u0430\u0442\u044C Markdown</a><a id="run-export-json">\u0421\u043A\u0430\u0447\u0430\u0442\u044C JSON</a><label class="export-output"><input id="run-export-output" type="checkbox"> \u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 \u0432\u044B\u0432\u043E\u0434</label></div><div id="save-run-actions" class="artifact-actions" hidden><button id="save-run-as-is" type="button">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043A\u0430\u043A \u0435\u0441\u0442\u044C \u0432 Codex</button><button id="refine-run-template" type="button">\u0412\u044B\u0434\u0435\u043B\u0438\u0442\u044C \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u0432 Codex</button></div><p id="save-run-feedback" class="subtle" role="status"></p><h3 class="result-heading">\u0410\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u044B</h3><div id="artifacts" class="artifact-list"></div>
   <section id="html-preview" aria-labelledby="html-preview-title" hidden><div class="section-heading"><h3 id="html-preview-title" class="result-heading">\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 HTML</h3><button id="close-html-preview" type="button">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button></div><iframe id="artifact-html-frame" title="\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 HTML-\u0430\u0440\u0442\u0435\u0444\u0430\u043A\u0442\u0430" sandbox="" referrerpolicy="no-referrer"></iframe></section>
@@ -239701,6 +240135,7 @@ function tableRow(meta2) {
     run_id: id2,
     name: truncate(name, 160),
     status: status2,
+    pauseState: pauseState(meta2),
     createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : void 0,
     estimatedUSD: Number.isFinite(estimatedUSD) ? estimatedUSD : void 0,
     progress: stats
@@ -239752,6 +240187,7 @@ function inspectionResult(run, recent) {
     name: truncate(agent.agent, 96),
     state: agent.state,
     attempt: agent.attempt,
+    replayed: agent.history === "replayed" || void 0,
     askId: inspectionId(agent.id),
     visitId: agent.visitId && inspectionId(agent.visitId)
   });
@@ -239793,6 +240229,7 @@ function inspectionResult(run, recent) {
     run_id: run.id,
     name: truncate(run.meta.name, 160),
     status: run.meta.status,
+    pauseState: pauseState(run.meta),
     execution: snapshot.execution,
     phases: counts(snapshot.phases),
     questions: counts(snapshot.questions),
@@ -239807,12 +240244,28 @@ function inspectionResult(run, recent) {
   }
   if (run.meta.status === "running")
     current.progress ??= snapshot.progress;
+  const { forecast } = run.meta;
+  const sample = forecast?.historical;
+  const comparison = forecast && {
+    durationMs: number3(snapshot.durationMs),
+    forecast: {
+      minutes: number3(forecast.minutes),
+      tokens: number3(forecast.tokens),
+      historical: sample && {
+        count: number3(sample.count),
+        p50Ms: number3(sample.p50Ms),
+        p50Tokens: number3(sample.p50Tokens),
+        p90Ms: number3(sample.p90Ms),
+        p90Tokens: number3(sample.p90Tokens)
+      }
+    }
+  };
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data }
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data, ...comparison }
   };
 }
-var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
+var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, pauseState, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
 var init_mcp_app = __esm({
   "dist/mcp-app.js"() {
     "use strict";
@@ -239839,6 +240292,7 @@ var init_mcp_app = __esm({
         additionalProperties: false
       }
     };
+    pauseState = (meta2) => meta2.pauseState === "pausing" || meta2.pauseState === "paused" ? meta2.pauseState : void 0;
     number3 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
     inspectionId = (id2) => shortHash(id2, 20);
     bridge = `(() => {
@@ -239862,7 +240316,7 @@ var init_mcp_app = __esm({
     unknown: "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E",
   };
   const phaseStates = {pending:"\u041E\u0436\u0438\u0434\u0430\u0435\u0442", active:"\u0412 \u0440\u0430\u0431\u043E\u0442\u0435", settled:"\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D", waiting:"\u041D\u0443\u0436\u0435\u043D \u043E\u0442\u0432\u0435\u0442", stopped:"\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"};
-  const agentStates = {queued:"\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438", starting:"\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F", running:"\u0412 \u0440\u0430\u0431\u043E\u0442\u0435", waiting_question:"\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430", retrying:"\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u0442", completed:"\u0413\u043E\u0442\u043E\u0432\u043E", errored:"\u041E\u0448\u0438\u0431\u043A\u0430", stopped:"\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D", unknown:"\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E"};
+  const { agentStates } = ui;
   const element = (id) => document.getElementById(id);
   const set = (id, value) => { element(id).textContent = String(value); };
   const item = (tag, content, className) => {
@@ -239884,28 +240338,39 @@ var init_mcp_app = __esm({
   let backgroundRequest = false;
   let timer;
   let liveTimer;
-  let tableKey, diagramKey;
+  let tableKey, diagramKey, drawProgress;
   function drawGraph(summary) {
     const diagram = summary.diagram || { nodes:[], edges:[] };
     element("diagram").hidden = !diagram.nodes.length;
-    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated]);
+    const estimate = summary.runs.find(run => run.run_id === selected)?.estimatedUSD;
+    const key = JSON.stringify([selected, diagram, summary.timeline, summary.timelineTruncated, summary.attempts, summary.usageBreakdown, estimate]);
     if (diagramKey === key) return;
     diagramKey = key;
     function detail() {
       const node = diagram.nodes.find(n => n.id === ui.selection.phaseId);
       const stage = node && summary.timeline.find(p => p.phaseId === node.id);
       const agents = stage?.agents.filter(a => ui.matches(stage.phaseId, a.visitId));
-      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + agentStates[a.state])].filter(Boolean).join(" \xB7 ")
+      set("phase-detail", stage ? [stage.label, ui.matches(stage.phaseId) && phaseStates[stage.state], node.hint, ...agents.map(a => a.name + " \xB7 " + ui.agentStatus(a))].filter(Boolean).join(" \xB7 ")
         : "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0437\u0443 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432.");
     }
+    const calls = (summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId })));
+    drawProgress = () => {
+      const inline = displayMode !== "fullscreen" || (!summary.attempts?.length && calls.some(call => !call.askId));
+      ui.progress({ ...diagram, calls, attempts:summary.attempts, estimatedUSD:estimate, usageBreakdown:summary.usageBreakdown,
+        truncated:summary.timelineTruncated, inline });
+      element("progress").hidden = !summary.timeline?.length && element("gantt").hidden && element("usage-breakdown").hidden;
+      element("timeline").hidden = !element("gantt").hidden;
+      element("timeline-limit").hidden = !summary.timelineTruncated || element("timeline").hidden;
+      if (!element("timeline").hidden) drawTimeline(summary);
+    };
     ui.graph(diagram, {
       runId: selected, truncated:summary.timelineTruncated, detail,
-      calls:(summary.timeline || []).flatMap(p => p.agents.map(a => ({ ...a, phaseId:p.phaseId }))),
+      calls,
       agentCount: count => "\u0410\u0433\u0435\u043D\u0442\u044B " + count,
-      select: () => { detail(); drawTimeline(summary); },
+      select: () => { detail(); drawProgress(); },
     });
     detail();
-    drawTimeline(summary);
+    drawProgress();
   }
   let displayMode = "inline";
   let availableModes = [];
@@ -239920,6 +240385,7 @@ var init_mcp_app = __esm({
     }
     if (Array.isArray(context?.availableDisplayModes)) availableModes = context.availableDisplayModes;
     document.body.dataset.displayMode = displayMode;
+    drawProgress?.();
     modeButton.textContent = displayMode === "fullscreen" ? "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C" : "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C";
     modeButton.hidden = !availableModes.includes(otherMode());
   }
@@ -239949,11 +240415,14 @@ var init_mcp_app = __esm({
     previousHeight = height;
     send({ method: "ui/notifications/size-changed", params: { height } });
   };
-  const statusLabel = (status) => Object.hasOwn(statuses, status) ? statuses[status] : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D";
+  const statusLabel = ({ status, pauseState }) => {
+    const label = Object.hasOwn(statuses, status) ? statuses[status] : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D";
+    if (!pauseState) return label;
+    const queue = pauseState === "pausing" ? "\u041F\u0430\u0443\u0437\u0430 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \xB7 \u0417\u0430\u0432\u0435\u0440\u0448\u0430\u044E\u0442\u0441\u044F \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438" : "\u041E\u0447\u0435\u0440\u0435\u0434\u044C \u043D\u0430 \u043F\u0430\u0443\u0437\u0435";
+    return status === "running" ? queue : label + " \xB7 " + queue;
+  };
   function drawTimeline(summary) {
     const stages = summary.timeline || [];
-    element("progress").hidden = !stages.length;
-    element("timeline-limit").hidden = !summary.timelineTruncated;
     const timeline = element("timeline");
     const focused = timeline.contains(document.activeElement) && document.activeElement.dataset.ask;
     const rows = stages.flatMap(phase => {
@@ -239978,7 +240447,7 @@ var init_mcp_app = __esm({
         for (const agent of agents) {
           const state = Object.hasOwn(agentStates, agent.state) ? agent.state : "unknown";
           const entry = item("li", "");
-          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " \xB7 " + agentStates[state], "agent");
+          const request = item(agent.askId && phase.phaseId ? "button" : "span", agent.name + " \xB7 " + ui.agentStatus(agent), "agent");
           request.dataset.state = state;
           if (agent.askId && phase.phaseId) {
             request.type = "button";
@@ -240015,7 +240484,7 @@ var init_mcp_app = __esm({
     if (key !== tableKey) {
       const focused = table.contains(document.activeElement) && document.activeElement.dataset.run;
       table.replaceChildren(...summary.runs.map(run =>
-        ui.row(run, run.run_id === selected, inspect, statusLabel(run.status))));
+        ui.row(run, run.run_id === selected, inspect, statusLabel(run))));
       if (focused) Array.from(table.querySelectorAll("button")).find(b => b.dataset.run === focused)?.focus({ preventScroll: true });
       tableKey = key;
     }
@@ -240025,11 +240494,12 @@ var init_mcp_app = __esm({
     if (!selected) return;
     set("run-id", selected);
     set("run-name", summary.name);
-    set("message", statusLabel(summary.status));
+    set("message", statusLabel(summary));
     set("execution", Object.hasOwn(execution, summary.execution) ? execution[summary.execution] : "\u041D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E");
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "\u2014");
     }
+    ui.forecast(summary.forecast, summary.durationMs, summary.runs.find(run => run.run_id === selected)?.progress?.usage);
     drawGraph(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
@@ -240155,8 +240625,9 @@ button:hover{background:var(--tint)}
 <dl><div><dt>\u0424\u0430\u0437\u044B</dt><dd id="phases"></dd></div><div><dt>\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u0430\u043C</dt><dd id="agents"></dd></div>
 <div><dt>\u0412\u043E\u043F\u0440\u043E\u0441\u044B</dt><dd id="questions"></dd></div><div><dt>\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F</dt><dd id="continuations"></dd></div>
 <div><dt>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</dt><dd id="artifacts"></dd></div></dl>
+<table id="forecast" aria-label="\u041F\u0440\u043E\u0433\u043D\u043E\u0437 \u0438 \u0444\u0430\u043A\u0442" hidden></table>
 <section id="diagram" hidden><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
-<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">\u0425\u043E\u0434 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F</h2><ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>\u041F\u043E\u043B\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u044D\u0442\u0430\u043F\u043E\u0432, \u043F\u043E\u043F\u044B\u0442\u043E\u043A \u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0435.</p></section>
+<section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">\u0425\u043E\u0434 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>\u041F\u043E\u043B\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u044D\u0442\u0430\u043F\u043E\u0432, \u043F\u043E\u043F\u044B\u0442\u043E\u043A \u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0435.</p></section>
 <p class="meta">\u0416\u0438\u0432\u043E\u0439 \u043C\u043E\u043D\u0438\u0442\u043E\u0440 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0447\u0435\u0440\u0435\u0437 <code>workflow_view</code>.</p></div></main>
 <script>${bridge}</script></body></html>`
     };
@@ -240339,11 +240810,20 @@ var init_schedules = __esm({
           const runId = occurrenceId(schedule);
           const previousId = schedule.lastOccurrence?.runId;
           if (previousId && previousId !== runId) {
-            const previous = this.findRun(previousId);
+            let previous = this.findRun(previousId);
+            const seen = /* @__PURE__ */ new Set();
+            while (previous?.meta.supersededBy) {
+              if (seen.has(previous.id))
+                throw new Error("Circular amendment history for scheduled run " + previousId);
+              seen.add(previous.id);
+              previous = this.engine.getRun(previous.meta.supersededBy);
+            }
+            if (previous?.meta.pauseState)
+              return { scheduleId: id2, state: "busy", runId: previous.id };
             if (previous && previous.meta.status === "running") {
               const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
               if (state !== "interrupted")
-                return { scheduleId: id2, state: "busy", runId: previousId };
+                return { scheduleId: id2, state: "busy", runId: previous.id };
             }
           }
           const plan = schedule.plan;
@@ -240404,7 +240884,7 @@ import { createHmac, randomBytes as randomBytes4 } from "node:crypto";
 async function callTool(ctx, name, args) {
   const { engine, store } = ctx;
   try {
-    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
+    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_pause", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name))
       await callerWorkspace(ctx, args);
     switch (name) {
       case "workflow_plan": {
@@ -240455,8 +240935,7 @@ async function callTool(ctx, name, args) {
             approved.add(fingerprint);
             return { text: json({ allowed: true, run_id: run.id, scope: "session", settings }) };
           }
-          configureDraft(run, args);
-          return { text: json(draftView(ctx, run, script)) };
+          return { text: json(prepareDraft(ctx, run, script, args)) };
         });
       }
       case "workflow_start": {
@@ -240485,6 +240964,14 @@ async function callTool(ctx, name, args) {
           }
           if (session || args.confirmation !== void 0)
             pinDraftModel(run, settings.model);
+          const effectiveConcurrency = Math.min(settings.maxConcurrency, engine.maxActiveAsks);
+          if (run.meta.forecast && run.meta.effectiveConcurrency !== effectiveConcurrency) {
+            const { minutes, tokens } = draftView(ctx, run, script).summary.estimate;
+            run.meta.forecast = { minutes, tokens };
+            run.meta.effectiveConcurrency = effectiveConcurrency;
+          }
+          if (run.meta.forecast && run.meta.forecastModel !== (settings.model ?? void 0))
+            delete run.meta.forecast.historical;
           void run.startExecution();
           return { text: json({ started: true, dashboardUrl, snapshot: run.snapshot() }) };
         });
@@ -240511,6 +240998,11 @@ async function callTool(ctx, name, args) {
         const snapshot = engine.getRun(run.id).snapshot();
         return { text: json({ ...snapshot, timedOut: reason === "timeout" }) };
       }
+      case "workflow_pause": {
+        const run = engine.getRun(reqRunId(args));
+        run.pause();
+        return { text: json({ paused: true, snapshot: run.snapshot() }) };
+      }
       case "workflow_stop": {
         const run = engine.getRun(reqRunId(args));
         run.stop(String(args.reason ?? "model"));
@@ -240527,7 +241019,10 @@ async function callTool(ctx, name, args) {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number")
           throw new Error("max_concurrency must be an integer from 1 to 64");
-        run.setMaxConcurrency(args.max_concurrency);
+        if (run.meta.status === "awaiting_confirmation") {
+          prepareDraft(ctx, run, preparedScript(run), { max_concurrency: args.max_concurrency });
+        } else
+          run.setMaxConcurrency(args.max_concurrency);
         return { text: json({ tuned: true, snapshot: run.snapshot() }) };
       }
       case "workflow_amend":
@@ -240757,34 +241252,55 @@ function pinDraftModel(run, model) {
     throw error2;
   }
 }
-function configureDraft(run, args) {
-  const concurrency = args.max_concurrency;
+function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
+  if (!compiled.ok)
+    throw new Error(formatDiagnostics(compiled.diagnostics));
+  const concurrency = args?.max_concurrency;
   if (concurrency !== void 0 && (typeof concurrency !== "number" || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)) {
     throw new Error("max_concurrency must be an integer from 1 to 64");
   }
-  const requestedModel = args.model;
+  const requestedModel = args?.model;
   if (requestedModel !== void 0 && requestedModel !== null && (typeof requestedModel !== "string" || !requestedModel.trim())) {
     throw new Error("model must be a nonempty string or null");
   }
-  if (requestedModel === void 0 && concurrency === void 0)
+  if (args && requestedModel === void 0 && concurrency === void 0)
     throw new Error("Pass model or max_concurrency to change the draft.");
-  const old = run.meta.model;
-  if (requestedModel !== void 0)
-    run.meta.model = requestedModel === null ? void 0 : requestedModel;
-  try {
-    if (typeof concurrency === "number")
-      run.setMaxConcurrency(concurrency);
-    else
-      run.saveMeta();
-  } catch (error2) {
-    run.meta.model = old;
-    throw error2;
-  }
+  return run.withOwnership(() => {
+    const meta2 = run.meta;
+    const model = requestedModel === null ? void 0 : typeof requestedModel === "string" ? requestedModel : meta2.model;
+    const forecastModel = model ?? readConfigDefaultModel();
+    const maxConcurrency = typeof concurrency === "number" ? concurrency : meta2.maxConcurrency;
+    const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
+    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
+    let models = compiled.models;
+    if (compiled.usesDefaultModel)
+      models = forecastModel ? [...models, forecastModel] : [];
+    const historical = historicalEstimate(ctx.engine, {
+      ...meta2,
+      maxConcurrency,
+      effectiveConcurrency,
+      model: forecastModel,
+      models: models.length ? models : void 0
+    });
+    const old = { ...meta2 };
+    Object.assign(meta2, { model, forecastModel, effectiveConcurrency, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
+    try {
+      if (typeof concurrency === "number")
+        run.setMaxConcurrency(concurrency);
+      else
+        run.saveMeta();
+    } catch (error2) {
+      run.meta = old;
+      throw error2;
+    }
+    return draftView(ctx, run, script, compiled);
+  });
 }
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
   if (!compiled.ok)
     throw new Error(formatDiagnostics(compiled.diagnostics));
   const settings = draftSettings(run);
+  const effectiveConcurrency = Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks);
   const registry2 = listCodexModels();
   const known = new Set(registry2.models.map((item) => item.slug));
   if (registry2.defaultModel)
@@ -240802,7 +241318,10 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
     summary: {
       plan: run.meta.plan,
-      estimate: estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
+      estimate: {
+        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+        historical: run.meta.forecastModel === (settings.model ?? void 0) && run.meta.effectiveConcurrency === effectiveConcurrency ? run.meta.forecast?.historical : void 0
+      },
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
       phases: compiled.phases,
       commands: compiled.commands,
@@ -240853,7 +241372,7 @@ async function workflowRerun(ctx, args) {
   });
   return {
     text: json({
-      ...draftView(ctx, draft, script, compiled),
+      ...prepareDraft(ctx, draft, script, void 0, compiled),
       next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start."
     })
   };
@@ -240909,7 +241428,6 @@ async function workflowCreate(ctx, args, plan) {
   }
   const run = engine.createRun({
     plan,
-    estimatedUSD: estimate(compiled, script.length, engine.maxActiveAsks).costUSD,
     worldCommands,
     name: name ?? "workflow",
     script,
@@ -240921,7 +241439,8 @@ async function workflowCreate(ctx, args, plan) {
     args: runArgs,
     savedWorkflow
   });
-  const settings = draftSettings(run);
+  const draft = prepareDraft(ctx, run, script, void 0, compiled);
+  const settings = draft.settings;
   const fingerprint = draftFingerprint(run, script, settings);
   const session = args.use_session_consent === true && draftSession(ctx).approved.has(fingerprint);
   const shouldStart = session || mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true;
@@ -240934,7 +241453,8 @@ async function workflowCreate(ctx, args, plan) {
   }
   return {
     text: json({
-      ...draftView(ctx, run, script, compiled),
+      ...draft,
+      status: run.meta.status,
       draftPath,
       savedWorkflow,
       args: savedWorkflow ? runArgs : void 0,
@@ -240981,7 +241501,8 @@ function workflowAmend(ctx, args) {
     const plan = revisionPlan(ctx, old, "amend", before, after, settings, compiled);
     if (!approveRevision(args, plan.confirmation))
       return { text: json(plan) };
-    const run = engine.amendRun(old, { script: after, ...settings });
+    const { minutes, tokens } = plan.estimate;
+    const run = engine.amendRun(old, { script: after, ...settings, forecast: { minutes, tokens } });
     return { text: json({ amended: true, oldRun: old.id, run_id: run.id, snapshot: run.snapshot() }) };
   };
   return old.withOwnership(prepare);
@@ -241374,13 +241895,18 @@ var init_tools = __esm({
         }
       },
       {
+        name: "workflow_pause",
+        description: "Pause new asks, retries and external commands. Active work finishes. Use workflow_resume to continue.",
+        inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
+      },
+      {
         name: "workflow_stop",
         description: "Stop a running or waiting run. Interrupting a writable ask may prevent resume and amendment.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false }
       },
       {
         name: "workflow_resume",
-        description: "Resume a stopped or interrupted run, replaying settled steps without spending tokens. An unknown write outcome blocks resume and amendment. Verify effects before approving a fresh workflow_rerun.",
+        description: "Continue a paused live queue in place. For stopped or interrupted runs, replay settled steps without spending tokens. An unknown write outcome blocks replay and amendment. Verify effects before approving a fresh workflow_rerun.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
       },
       {
@@ -243277,6 +243803,7 @@ function watchRecord(run) {
     id: run.id,
     name: run.meta.name.slice(0, 256),
     status: run.meta.status,
+    pauseState: run.meta.pauseState,
     execution: snapshot.execution,
     tokens: snapshot.tokens,
     cachedTokens: snapshot.cachedTokens,
@@ -244271,7 +244798,7 @@ function startService(id2, engine, attach) {
     }).catch(() => socket.destroy());
   });
   const timer = setInterval(() => {
-    if (clients || [...engine.runs.values()].some((run) => run.isLive() || run.meta.quotaResumeAt !== void 0 && run.meta.status === "stopped" && run.meta.stopReason === "model_quota")) {
+    if (clients || [...engine.runs.values()].some((run) => run.isLive() || !run.meta.pauseState && run.meta.quotaResumeAt !== void 0 && run.meta.status === "stopped" && run.meta.stopReason === "model_quota")) {
       idleSince = Date.now();
     } else if (Date.now() - idleSince >= 3e3) {
       clearInterval(timer);
@@ -244294,7 +244821,7 @@ init_store();
 init_storage();
 init_tools();
 init_mcp_app();
-var version2 = false ? "development" : "0.9.1";
+var version2 = false ? "development" : "0.10.0";
 var workspace = path23.resolve(process.env.CODEX_WF_ROOT || process.cwd());
 var pluginRoot = fileURLToPath2(new URL("../", import.meta.url));
 process.on("uncaughtException", (err) => {
