@@ -228820,6 +228820,7 @@ function compileWorkflow(scriptPath, source, mode) {
   const typeDecls = /* @__PURE__ */ new Map();
   const typeShapes = /* @__PURE__ */ new Map();
   const models = /* @__PURE__ */ new Set();
+  let usesDefaultModel = false;
   const constTables = /* @__PURE__ */ new Map();
   const typeUses = /* @__PURE__ */ new Set();
   const sf = import_typescript3.default.createSourceFile(scriptPath, source, import_typescript3.default.ScriptTarget.ES2022, true, import_typescript3.default.ScriptKind.TS);
@@ -228921,7 +228922,8 @@ function compileWorkflow(scriptPath, source, mode) {
           ;
         else
           diag(modelProp, "the agent model is a string literal or model(key, table) \u2014 extract computed ids into a routing table");
-      }
+      } else
+        usesDefaultModel = true;
     }
     if (import_typescript3.default.isCallExpression(node2) && import_typescript3.default.isPropertyAccessExpression(node2.expression) && import_typescript3.default.isIdentifier(node2.expression.expression) && node2.expression.expression.text === "artifact") {
       const id2 = node2.arguments[0];
@@ -229082,7 +229084,8 @@ function compileWorkflow(scriptPath, source, mode) {
     typeText,
     resultSchemas,
     typeShape,
-    models: [...models].sort()
+    models: [...models].sort(),
+    usesDefaultModel
   };
   function diag(n, message) {
     const nodeSource = n.getSourceFile();
@@ -235298,7 +235301,7 @@ var init_engine = __esm({
 ${formatDiagnostics(compiled.diagnostics)}` });
             return;
           }
-          this.meta.estimatedUSD = estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
+          this.meta.estimatedUSD ??= estimate(compiled, source.length, this.meta.maxConcurrency).costUSD;
           if (this.meta.worldCommands === "deny" && compiled.commands.length) {
             this.failRun({ name: "CommandDenied", message: "External command execution is denied for this workflow." });
             return;
@@ -235395,7 +235398,21 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
           this.meta.status = status2;
-          this.meta.progress = this.progress();
+          const { tokens, attempts } = this.observedUsage();
+          this.meta.progress = this.progress(void 0, tokens);
+          if (this.replayedAsks)
+            this.meta.replayedAsks = this.replayedAsks;
+          if (status2 === "completed") {
+            const models = /* @__PURE__ */ new Set();
+            for (const attempt of attempts.values()) {
+              if (!attempt.model || attempt.tokens === void 0) {
+                models.clear();
+                break;
+              }
+              models.add(attempt.model);
+            }
+            this.meta.models = [...models].sort();
+          }
           if (status2 !== "waiting_holes")
             this.meta.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
           this.journal.append({ k: "outcome", result: this.result, error: this.error });
@@ -235510,12 +235527,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
           if (this.meta.status === "completed" || this.meta.status === "errored") {
             throw new Error(`run ${this.id} is ${this.meta.status}; prepare an amendment to change concurrency`);
           }
-          const previous = this.meta.maxConcurrency;
+          const { maxConcurrency, effectiveConcurrency } = this.meta;
+          if (this.meta.startedAt && maxConcurrency !== limit)
+            this.meta.effectiveConcurrency = null;
           this.meta.maxConcurrency = limit;
           try {
             this.saveMeta();
           } catch (error2) {
-            this.meta.maxConcurrency = previous;
+            Object.assign(this.meta, { maxConcurrency, effectiveConcurrency });
             throw error2;
           }
           this.askPool.resize(limit);
@@ -236688,6 +236707,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           monitor,
           usageBreakdown,
           estimatedUSD: this.meta.estimatedUSD,
+          forecast: this.meta.forecast,
           progress: this.meta.status === "running" ? this.progress(monitor, tokens) : this.meta.progress,
           replayedAsks: this.replayedAsks,
           holes: [...this.holesPending.values()].map((h) => ({ id: h.id, name: h.name, prompt: truncate(h.prompt, 2e3) })),
@@ -236862,6 +236882,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             args: old.meta.args,
             savedWorkflow: old.meta.savedWorkflow,
             plan: old.meta.scriptDigest === sha256(script) ? old.meta.plan : void 0,
+            forecast: opts.forecast,
             supersedes: old.id,
             amendmentCandidate: true
           };
@@ -237351,6 +237372,47 @@ function projectKey(project) {
   }
   return process.platform === "win32" ? key.toLowerCase() : key;
 }
+function modelKey({ models, model }) {
+  const ids = models ?? [model];
+  if (!Array.isArray(ids) || !ids.length || ids.some((id2) => typeof id2 !== "string" || !id2.trim()))
+    return;
+  return JSON.stringify([...new Set(ids)].sort());
+}
+function historicalEstimate(engine, meta2) {
+  const models = modelKey(meta2);
+  if (!models || !meta2.scriptDigest)
+    return;
+  const project = projectKey(meta2.workspace);
+  const durations = [], tokens = [];
+  let runs;
+  try {
+    runs = engine.listRuns();
+  } catch {
+    return;
+  }
+  for (const { meta: run } of runs) {
+    if (run.status !== "completed" || run.id === meta2.id || run.supersedes || run.replayedAsks || run.progress?.total === 0 || run.effectiveConcurrency === null || run.scriptDigest !== meta2.scriptDigest || run.maxConcurrency !== meta2.maxConcurrency || (run.effectiveConcurrency ?? run.maxConcurrency) !== (meta2.effectiveConcurrency ?? meta2.maxConcurrency) || modelKey(run) !== models || typeof run.workspace !== "string" || !path13.isAbsolute(run.workspace) || projectKey(run.workspace) !== project || typeof run.startedAt !== "string" || typeof run.finishedAt !== "string")
+      continue;
+    const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+    const usage = run.progress?.usage;
+    if (!Number.isSafeInteger(elapsed) || elapsed < 0 || usage === void 0 || !Number.isSafeInteger(usage) || usage < 0)
+      continue;
+    durations.push(elapsed);
+    tokens.push(usage);
+  }
+  const count2 = durations.length;
+  if (!count2)
+    return;
+  durations.sort((a, b) => a - b);
+  tokens.sort((a, b) => a - b);
+  const p50 = Math.ceil(count2 * 0.5) - 1, p90 = Math.ceil(count2 * 0.9) - 1;
+  return {
+    count: count2,
+    p50Ms: durations[p50],
+    p50Tokens: tokens[p50],
+    ...count2 >= 10 ? { p90Ms: durations[p90], p90Tokens: tokens[p90] } : {}
+  };
+}
 function listRunPage(engine, filters = {}) {
   const project = filters.project;
   if (project !== void 0 && (typeof project !== "string" || !path13.isAbsolute(project))) {
@@ -237489,6 +237551,37 @@ function mountWorkflowUI(document, window) {
     for (const index of [2, 3, 4])
       tr.children[index].dataset.label = headers[index].textContent;
     return tr;
+  }
+  function forecast(plan, durationMs, usage) {
+    const table = $("forecast");
+    table.hidden = !plan;
+    table.replaceChildren();
+    if (!plan)
+      return;
+    const { historical: sample } = plan;
+    const header = el("tr");
+    for (const label of [sample ? "\u041F\u043E \u0438\u0441\u0442\u043E\u0440\u0438\u0438 (" + sample.count + ")" : "\u041F\u0440\u043E\u0433\u043D\u043E\u0437", "\u0412\u0440\u0435\u043C\u044F", "\u0422\u043E\u043A\u0435\u043D\u044B"]) {
+      const th = el("th", label);
+      th.scope = "col";
+      header.append(th);
+    }
+    table.append(header);
+    const time3 = (ms) => !Number.isFinite(ms) ? "\u2014" : ms < 6e4 ? (ms / 1e3).toLocaleString("ru-RU") + " \u0441" : Math.floor(ms / 6e4) + " \u043C\u0438\u043D " + Math.floor(ms / 1e3 % 60) + " \u0441";
+    function add(label, elapsed, tokens, cls) {
+      const tr = el("tr", void 0, cls);
+      const name = el("th", label);
+      name.scope = "row";
+      tr.append(name, el("td", elapsed), el("td", Number.isFinite(tokens) ? tokens.toLocaleString("ru-RU") : "\u2014"));
+      table.append(tr);
+    }
+    if (sample) {
+      add("\u041C\u0435\u0434\u0438\u0430\u043D\u0430 (p50)", time3(sample.p50Ms), sample.p50Tokens);
+      if (sample.count >= 10)
+        add("p90", time3(sample.p90Ms), sample.p90Tokens);
+    } else
+      add("\u041F\u043E \u043F\u043B\u0430\u043D\u0443", plan.minutes + " \u043C\u0438\u043D", plan.tokens);
+    if (Number.isFinite(durationMs) || Number.isFinite(usage))
+      add("\u0424\u0430\u043A\u0442", time3(durationMs), usage, "actual");
   }
   const svg = (tag, attrs, text) => {
     const node2 = document.createElementNS($("theme-icon").namespaceURI, tag);
@@ -237988,7 +238081,7 @@ function mountWorkflowUI(document, window) {
       container.append(el("div", "\u0421\u043D\u0438\u043C\u043E\u043A \u043D\u0435\u043F\u043E\u043B\u043D\u044B\u0439. \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0438.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, graph, select: select2, matches, progress, usageValue, agentStates, agentStatus, get selection() {
+  return { row, forecast, graph, select: select2, matches, progress, usageValue, agentStates, agentStatus, get selection() {
     return selection;
   } };
 }
@@ -238006,7 +238099,7 @@ var init_workflow_ui = __esm({
 <table><thead><tr><th scope="col">\u0417\u0430\u043F\u0443\u0441\u043A</th><th scope="col">\u0421\u0442\u0430\u0442\u0443\u0441</th><th scope="col" title="\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0438\u0437 \u043E\u0431\u0449\u0435\u0433\u043E \u0447\u0438\u0441\u043B\u0430">\u0417\u0430\u043F\u0440\u043E\u0441\u044B</th>
 <th scope="col">\u0422\u043E\u043A\u0435\u043D\u044B</th><th scope="col" title="\u041F\u0440\u0435\u0434\u0432\u0430\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u0430\u044F \u043E\u0446\u0435\u043D\u043A\u0430 \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4">\u041F\u043B\u0430\u043D, $</th>
 <th scope="col">\u0421\u043E\u0437\u0434\u0430\u043D</th></tr></thead><tbody id="history-runs"></tbody></table></div>
-<p class="table-note">\u041F\u043B\u0430\u043D \u0432 USD \u0440\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u043D \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4. \u0421\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0432 Codex \u043C\u043E\u0436\u0435\u0442 \u043E\u0442\u043B\u0438\u0447\u0430\u0442\u044C\u0441\u044F.</p>`;
+<p class="table-note">\u041F\u043B\u0430\u043D \u0432 USD \u2014 \u0441\u043F\u0440\u0430\u0432\u043E\u0447\u043D\u044B\u0439 \u044D\u043A\u0432\u0438\u0432\u0430\u043B\u0435\u043D\u0442 \u043F\u043E \u0442\u0430\u0440\u0438\u0444\u0443 API GPT-5.4. \u0421\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0432 Codex \u043C\u043E\u0436\u0435\u0442 \u043E\u0442\u043B\u0438\u0447\u0430\u0442\u044C\u0441\u044F.</p>`;
     GRAPH = `<div class="graph-board">
 <div class="graph-toolbar">
 <div role="group" aria-label="\u0420\u0435\u0436\u0438\u043C \u0433\u0440\u0430\u0444\u0430"><button id="graph-plan" type="button">\u041F\u043B\u0430\u043D</button><button id="graph-actual" type="button">\u0424\u0430\u043A\u0442</button></div>
@@ -238062,6 +238155,11 @@ var init_workflow_ui = __esm({
 .run-table progress::-webkit-progress-bar{background:var(--border)}
 .run-table progress::-webkit-progress-value{background:var(--success)}
 .table-note{margin:8px 0 12px}
+#forecast{width:100%;margin:12px 0 20px;table-layout:auto;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#forecast :is(th,td){text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#forecast th:first-child{text-align:left}
+#forecast th{font-weight:500;color:var(--muted)}
+#forecast .actual :is(td,th){background:var(--tint);color:var(--fg);font-weight:600}
 .graph-board{margin-block:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
 .graph-toolbar,.graph-toolbar [role=group]{display:flex;align-items:center;gap:6px}
 .graph-toolbar{padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
@@ -239107,6 +239205,7 @@ function startPanel(environment, mount) {
     text("active-count", number4(graph.nodes.filter((n) => n.state === "active").length) + " / " + number4(graph.nodes.length));
     text("tokens", usageText(s, "tokens") + (s.budget ? " / " + number4(s.budget.cap) : ""));
     text("cached", usageText(s, "cachedTokens"));
+    ui.forecast(s.forecast, s.durationMs, s.progress?.usage);
     const gs = JSON.stringify(graph);
     if (graphStamp !== gs) {
       graphStamp = gs;
@@ -239356,6 +239455,7 @@ var init_panel = __esm({
   <div id="run-completed" class="panel run-completed" hidden><h2 id="completion-title" aria-live="polite">\u0418\u0442\u043E\u0433 \u0437\u0430\u043F\u0443\u0441\u043A\u0430</h2><p id="result-preview"></p><dl id="completion-stats" class="report-metrics"></dl><p id="primary-artifact" hidden><strong id="primary-title"></strong><code id="primary-path"></code></p><a href="#results-section">\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0438\u0442\u043E\u0433 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</a></div>
 </section>
 <section class="metrics" aria-label="\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430" data-od-id="metrics"><div><span>\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435</span><strong id="run-status">\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435</strong></div><div><span>\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0444\u0430\u0437\u044B</span><strong id="active-count">\u2014</strong></div><div><span>\u0423\u0447\u0442\u0451\u043D\u043D\u044B\u0435 \u0442\u043E\u043A\u0435\u043D\u044B / \u043B\u0438\u043C\u0438\u0442</span><strong id="tokens">\u2014</strong></div><div><span>\u0422\u043E\u043A\u0435\u043D\u044B \u0438\u0437 \u043A\u044D\u0448\u0430</span><strong id="cached">\u2014</strong></div></section>
+<table id="forecast" aria-label="\u041F\u0440\u043E\u0433\u043D\u043E\u0437 \u0438 \u0444\u0430\u043A\u0442" hidden></table>
 <section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">\u0412\u042B\u041F\u041E\u041B\u041D\u0415\u041D\u0418\u0415 \u0418 \u0412\u042B\u0412\u041E\u0414</p><h2>\u0410\u0433\u0435\u043D\u0442\u044B</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p>
   <div class="monitor-layout"><div class="agent-column"><div class="agent-tools">
     <label>\u041D\u0430\u0439\u0442\u0438 \u0430\u0433\u0435\u043D\u0442\u0430<input id="agent-search" type="search" placeholder="\u0418\u043C\u044F \u0438\u043B\u0438 \u0444\u0430\u0437\u0430" autocomplete="off"></label>
@@ -240030,9 +240130,25 @@ function inspectionResult(run, recent) {
   }
   if (run.meta.status === "running")
     current.progress ??= snapshot.progress;
+  const { forecast } = run.meta;
+  const sample = forecast?.historical;
+  const comparison = forecast && {
+    durationMs: number3(snapshot.durationMs),
+    forecast: {
+      minutes: number3(forecast.minutes),
+      tokens: number3(forecast.tokens),
+      historical: sample && {
+        count: number3(sample.count),
+        p50Ms: number3(sample.p50Ms),
+        p50Tokens: number3(sample.p50Tokens),
+        p90Ms: number3(sample.p90Ms),
+        p90Tokens: number3(sample.p90Tokens)
+      }
+    }
+  };
   return {
     text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data }
+    structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data, ...comparison }
   };
 }
 var MCP_APP_EXTENSION, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE, MCP_APP_TOOL, number3, inspectionId, bridge, scriptHash, MCP_APP_CONTENT;
@@ -240263,6 +240379,7 @@ var init_mcp_app = __esm({
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "\u2014");
     }
+    ui.forecast(summary.forecast, summary.durationMs, summary.runs.find(run => run.run_id === selected)?.progress?.usage);
     drawGraph(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
@@ -240388,6 +240505,7 @@ button:hover{background:var(--tint)}
 <dl><div><dt>\u0424\u0430\u0437\u044B</dt><dd id="phases"></dd></div><div><dt>\u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u0430\u043C</dt><dd id="agents"></dd></div>
 <div><dt>\u0412\u043E\u043F\u0440\u043E\u0441\u044B</dt><dd id="questions"></dd></div><div><dt>\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0435\u043D\u0438\u044F</dt><dd id="continuations"></dd></div>
 <div><dt>\u041C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B</dt><dd id="artifacts"></dd></div></dl>
+<table id="forecast" aria-label="\u041F\u0440\u043E\u0433\u043D\u043E\u0437 \u0438 \u0444\u0430\u043A\u0442" hidden></table>
 <section id="diagram" hidden><h2>\u0413\u0440\u0430\u0444 \u0444\u0430\u0437</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
 <section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">\u0425\u043E\u0434 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>\u041F\u043E\u043B\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u044D\u0442\u0430\u043F\u043E\u0432, \u043F\u043E\u043F\u044B\u0442\u043E\u043A \u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0435.</p></section>
 <p class="meta">\u0416\u0438\u0432\u043E\u0439 \u043C\u043E\u043D\u0438\u0442\u043E\u0440 \u0438 \u043C\u0430\u0442\u0435\u0440\u0438\u0430\u043B\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0447\u0435\u0440\u0435\u0437 <code>workflow_view</code>.</p></div></main>
@@ -240688,8 +240806,7 @@ async function callTool(ctx, name, args) {
             approved.add(fingerprint);
             return { text: json({ allowed: true, run_id: run.id, scope: "session", settings }) };
           }
-          configureDraft(run, args);
-          return { text: json(draftView(ctx, run, script)) };
+          return { text: json(prepareDraft(ctx, run, script, args)) };
         });
       }
       case "workflow_start": {
@@ -240718,6 +240835,14 @@ async function callTool(ctx, name, args) {
           }
           if (session || args.confirmation !== void 0)
             pinDraftModel(run, settings.model);
+          const effectiveConcurrency = Math.min(settings.maxConcurrency, engine.maxActiveAsks);
+          if (run.meta.forecast && run.meta.effectiveConcurrency !== effectiveConcurrency) {
+            const { minutes, tokens } = draftView(ctx, run, script).summary.estimate;
+            run.meta.forecast = { minutes, tokens };
+            run.meta.effectiveConcurrency = effectiveConcurrency;
+          }
+          if (run.meta.forecast && run.meta.forecastModel !== (settings.model ?? void 0))
+            delete run.meta.forecast.historical;
           void run.startExecution();
           return { text: json({ started: true, dashboardUrl, snapshot: run.snapshot() }) };
         });
@@ -240760,7 +240885,10 @@ async function callTool(ctx, name, args) {
         const run = engine.getRun(reqRunId(args));
         if (typeof args.max_concurrency !== "number")
           throw new Error("max_concurrency must be an integer from 1 to 64");
-        run.setMaxConcurrency(args.max_concurrency);
+        if (run.meta.status === "awaiting_confirmation") {
+          prepareDraft(ctx, run, preparedScript(run), { max_concurrency: args.max_concurrency });
+        } else
+          run.setMaxConcurrency(args.max_concurrency);
         return { text: json({ tuned: true, snapshot: run.snapshot() }) };
       }
       case "workflow_amend":
@@ -240990,34 +241118,55 @@ function pinDraftModel(run, model) {
     throw error2;
   }
 }
-function configureDraft(run, args) {
-  const concurrency = args.max_concurrency;
+function prepareDraft(ctx, run, script, args, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
+  if (!compiled.ok)
+    throw new Error(formatDiagnostics(compiled.diagnostics));
+  const concurrency = args?.max_concurrency;
   if (concurrency !== void 0 && (typeof concurrency !== "number" || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)) {
     throw new Error("max_concurrency must be an integer from 1 to 64");
   }
-  const requestedModel = args.model;
+  const requestedModel = args?.model;
   if (requestedModel !== void 0 && requestedModel !== null && (typeof requestedModel !== "string" || !requestedModel.trim())) {
     throw new Error("model must be a nonempty string or null");
   }
-  if (requestedModel === void 0 && concurrency === void 0)
+  if (args && requestedModel === void 0 && concurrency === void 0)
     throw new Error("Pass model or max_concurrency to change the draft.");
-  const old = run.meta.model;
-  if (requestedModel !== void 0)
-    run.meta.model = requestedModel === null ? void 0 : requestedModel;
-  try {
-    if (typeof concurrency === "number")
-      run.setMaxConcurrency(concurrency);
-    else
-      run.saveMeta();
-  } catch (error2) {
-    run.meta.model = old;
-    throw error2;
-  }
+  return run.withOwnership(() => {
+    const meta2 = run.meta;
+    const model = requestedModel === null ? void 0 : typeof requestedModel === "string" ? requestedModel : meta2.model;
+    const forecastModel = model ?? readConfigDefaultModel();
+    const maxConcurrency = typeof concurrency === "number" ? concurrency : meta2.maxConcurrency;
+    const effectiveConcurrency = Math.min(maxConcurrency, ctx.engine.maxActiveAsks);
+    const { minutes, tokens, costUSD } = estimate(compiled, script.length, effectiveConcurrency);
+    let models = compiled.models;
+    if (compiled.usesDefaultModel)
+      models = forecastModel ? [...models, forecastModel] : [];
+    const historical = historicalEstimate(ctx.engine, {
+      ...meta2,
+      maxConcurrency,
+      effectiveConcurrency,
+      model: forecastModel,
+      models: models.length ? models : void 0
+    });
+    const old = { ...meta2 };
+    Object.assign(meta2, { model, forecastModel, effectiveConcurrency, forecast: { minutes, tokens, historical }, estimatedUSD: costUSD });
+    try {
+      if (typeof concurrency === "number")
+        run.setMaxConcurrency(concurrency);
+      else
+        run.saveMeta();
+    } catch (error2) {
+      run.meta = old;
+      throw error2;
+    }
+    return draftView(ctx, run, script, compiled);
+  });
 }
 function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptPath, script, "run")) {
   if (!compiled.ok)
     throw new Error(formatDiagnostics(compiled.diagnostics));
   const settings = draftSettings(run);
+  const effectiveConcurrency = Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks);
   const registry2 = listCodexModels();
   const known = new Set(registry2.models.map((item) => item.slug));
   if (registry2.defaultModel)
@@ -241035,7 +241184,10 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
     confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
     summary: {
       plan: run.meta.plan,
-      estimate: estimate(compiled, script.length, Math.min(settings.maxConcurrency, ctx.engine.maxActiveAsks), run.meta.maxTokens),
+      estimate: {
+        ...estimate(compiled, script.length, effectiveConcurrency, run.meta.maxTokens),
+        historical: run.meta.forecastModel === (settings.model ?? void 0) && run.meta.effectiveConcurrency === effectiveConcurrency ? run.meta.forecast?.historical : void 0
+      },
       permissions: { subagentSandbox: settings.sandbox, worldCommands: settings.worldCommands, historyReadOnly: run.readOnly },
       phases: compiled.phases,
       commands: compiled.commands,
@@ -241086,7 +241238,7 @@ async function workflowRerun(ctx, args) {
   });
   return {
     text: json({
-      ...draftView(ctx, draft, script, compiled),
+      ...prepareDraft(ctx, draft, script, void 0, compiled),
       next: "Show the script and settings to the user. After approval, pass the draft confirmation to workflow_start."
     })
   };
@@ -241142,7 +241294,6 @@ async function workflowCreate(ctx, args, plan) {
   }
   const run = engine.createRun({
     plan,
-    estimatedUSD: estimate(compiled, script.length, engine.maxActiveAsks).costUSD,
     worldCommands,
     name: name ?? "workflow",
     script,
@@ -241154,7 +241305,8 @@ async function workflowCreate(ctx, args, plan) {
     args: runArgs,
     savedWorkflow
   });
-  const settings = draftSettings(run);
+  const draft = prepareDraft(ctx, run, script, void 0, compiled);
+  const settings = draft.settings;
   const fingerprint = draftFingerprint(run, script, settings);
   const session = args.use_session_consent === true && draftSession(ctx).approved.has(fingerprint);
   const shouldStart = session || mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true;
@@ -241167,7 +241319,8 @@ async function workflowCreate(ctx, args, plan) {
   }
   return {
     text: json({
-      ...draftView(ctx, run, script, compiled),
+      ...draft,
+      status: run.meta.status,
       draftPath,
       savedWorkflow,
       args: savedWorkflow ? runArgs : void 0,
@@ -241214,7 +241367,8 @@ function workflowAmend(ctx, args) {
     const plan = revisionPlan(ctx, old, "amend", before, after, settings, compiled);
     if (!approveRevision(args, plan.confirmation))
       return { text: json(plan) };
-    const run = engine.amendRun(old, { script: after, ...settings });
+    const { minutes, tokens } = plan.estimate;
+    const run = engine.amendRun(old, { script: after, ...settings, forecast: { minutes, tokens } });
     return { text: json({ amended: true, oldRun: old.id, run_id: run.id, snapshot: run.snapshot() }) };
   };
   return old.withOwnership(prepare);

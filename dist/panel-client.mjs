@@ -935,6 +935,7 @@ export function startPanel(environment, mount) {
         text('active-count', number(graph.nodes.filter((n) => n.state === 'active').length) + ' / ' + number(graph.nodes.length));
         text('tokens', usageText(s, 'tokens') + (s.budget ? ' / ' + number(s.budget.cap) : ''));
         text('cached', usageText(s, 'cachedTokens'));
+        ui.forecast(s.forecast, s.durationMs, s.progress?.usage);
         const gs = JSON.stringify(graph);
         if (graphStamp !== gs) {
             graphStamp = gs;

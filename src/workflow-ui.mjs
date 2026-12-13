@@ -9,7 +9,7 @@ export const RUN_TABLE = `<div class="run-table" tabindex="0" role="region" aria
 <table><thead><tr><th scope="col">Запуск</th><th scope="col">Статус</th><th scope="col" title="Выполнено запросов из общего числа">Запросы</th>
 <th scope="col">Токены</th><th scope="col" title="Предварительная оценка по тарифу API GPT-5.4">План, $</th>
 <th scope="col">Создан</th></tr></thead><tbody id="history-runs"></tbody></table></div>
-<p class="table-note">План в USD рассчитан по тарифу API GPT-5.4. Списание в Codex может отличаться.</p>`;
+<p class="table-note">План в USD — справочный эквивалент по тарифу API GPT-5.4. Списание в Codex может отличаться.</p>`;
 
 export const GRAPH = `<div class="graph-board">
 <div class="graph-toolbar">
@@ -68,6 +68,11 @@ export const UI_CSS = `
 .run-table progress::-webkit-progress-bar{background:var(--border)}
 .run-table progress::-webkit-progress-value{background:var(--success)}
 .table-note{margin:8px 0 12px}
+#forecast{width:100%;margin:12px 0 20px;table-layout:auto;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#forecast :is(th,td){text-align:right;padding:7px 10px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#forecast th:first-child{text-align:left}
+#forecast th{font-weight:500;color:var(--muted)}
+#forecast .actual :is(td,th){background:var(--tint);color:var(--fg);font-weight:600}
 .graph-board{margin-block:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
 .graph-toolbar,.graph-toolbar [role=group]{display:flex;align-items:center;gap:6px}
 .graph-toolbar{padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
@@ -234,6 +239,35 @@ export function mountWorkflowUI(document, window) {
     const headers = document.querySelectorAll(".run-table th");
     for (const index of [2, 3, 4]) tr.children[index].dataset.label = headers[index].textContent;
     return tr;
+  }
+
+  function forecast(plan, durationMs, usage) {
+    const table = $("forecast");
+    table.hidden = !plan;
+    table.replaceChildren();
+    if (!plan) return;
+    const { historical: sample } = plan;
+    const header = el("tr");
+    for (const label of [sample ? "По истории (" + sample.count + ")" : "Прогноз", "Время", "Токены"]) {
+      const th = el("th", label);
+      th.scope = "col";
+      header.append(th);
+    }
+    table.append(header);
+    const time = ms => !Number.isFinite(ms) ? "—" : ms < 60000 ? (ms / 1000).toLocaleString("ru-RU") + " с"
+      : Math.floor(ms / 60000) + " мин " + Math.floor(ms / 1000 % 60) + " с";
+    function add(label, elapsed, tokens, cls) {
+      const tr = el("tr", undefined, cls);
+      const name = el("th", label);
+      name.scope = "row";
+      tr.append(name, el("td", elapsed), el("td", Number.isFinite(tokens) ? tokens.toLocaleString("ru-RU") : "—"));
+      table.append(tr);
+    }
+    if (sample) {
+      add("Медиана (p50)", time(sample.p50Ms), sample.p50Tokens);
+      if (sample.count >= 10) add("p90", time(sample.p90Ms), sample.p90Tokens);
+    } else add("По плану", plan.minutes + " мин", plan.tokens);
+    if (Number.isFinite(durationMs) || Number.isFinite(usage)) add("Факт", time(durationMs), usage, "actual");
   }
 
   const svg = (tag, attrs, text) => {
@@ -662,5 +696,5 @@ export function mountWorkflowUI(document, window) {
     if (truncated) container.append(el("div", "Снимок неполный. Показаны сохранённые попытки.", "gantt-empty"));
     drawUsage(usageBreakdown, estimatedUSD, labels, visitNames);
   }
-  return { row, graph, select, matches, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
+  return { row, forecast, graph, select, matches, progress, usageValue, agentStates, agentStatus, get selection() { return selection; } };
 }

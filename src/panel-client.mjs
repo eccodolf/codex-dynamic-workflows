@@ -740,6 +740,7 @@ export function startPanel(environment, mount) {
     text('cli-runtime',s.codexRuntime?'Codex CLI '+s.codexRuntime.version+' · '+s.codexRuntime.source:'Версия CLI ещё не проверена');
     text('active-count',number(graph.nodes.filter((n)=>n.state==='active').length)+' / '+number(graph.nodes.length));
     text('tokens',usageText(s,'tokens')+(s.budget?' / '+number(s.budget.cap):''));text('cached',usageText(s,'cachedTokens'));
+    ui.forecast(s.forecast, s.durationMs, s.progress?.usage);
     const gs=JSON.stringify(graph);if(graphStamp!==gs){graphStamp=gs;drawGraph(graph, initial);}else if(ui.selection.phaseId)detail(graph);
     if (ui.selection.askId && ui.selection.attempt === undefined && !s.monitor?.agents?.some(agent => agent.id === ui.selection.askId)) ui.select();
     else if (ui.selection.visitId || ui.selection.phaseId || ui.selection.attempt !== undefined) drawOutput();

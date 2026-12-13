@@ -21,6 +21,7 @@ export const PANEL_HTML = `<!doctype html>
   <div id="run-completed" class="panel run-completed" hidden><h2 id="completion-title" aria-live="polite">Итог запуска</h2><p id="result-preview"></p><dl id="completion-stats" class="report-metrics"></dl><p id="primary-artifact" hidden><strong id="primary-title"></strong><code id="primary-path"></code></p><a href="#results-section">Открыть итог и материалы</a></div>
 </section>
 <section class="metrics" aria-label="Состояние запуска" data-od-id="metrics"><div><span>Состояние</span><strong id="run-status">Ожидание</strong></div><div><span>Активные фазы</span><strong id="active-count">—</strong></div><div><span>Учтённые токены / лимит</span><strong id="tokens">—</strong></div><div><span>Токены из кэша</span><strong id="cached">—</strong></div></section>
+<table id="forecast" aria-label="Прогноз и факт" hidden></table>
 <section id="monitor-section" class="panel" data-od-id="agent-monitor"><div class="section-heading"><div><p class="eyebrow">ВЫПОЛНЕНИЕ И ВЫВОД</p><h2>Агенты</h2></div><span id="monitor-summary" class="subtle" role="status"></span></div><p id="monitor-note" class="monitor-note"></p>
   <div class="monitor-layout"><div class="agent-column"><div class="agent-tools">
     <label>Найти агента<input id="agent-search" type="search" placeholder="Имя или фаза" autocomplete="off"></label>

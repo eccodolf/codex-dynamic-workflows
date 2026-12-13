@@ -126,9 +126,21 @@ export function inspectionResult(run, recent) {
     }
     if (run.meta.status === "running")
         current.progress ??= snapshot.progress;
+    const { forecast } = run.meta;
+    const sample = forecast?.historical;
+    const comparison = forecast && {
+        durationMs: number(snapshot.durationMs),
+        forecast: {
+            minutes: number(forecast.minutes), tokens: number(forecast.tokens),
+            historical: sample && {
+                count: number(sample.count), p50Ms: number(sample.p50Ms), p50Tokens: number(sample.p50Tokens),
+                p90Ms: number(sample.p90Ms), p90Tokens: number(sample.p90Tokens),
+            },
+        },
+    };
     return {
         text: JSON.stringify(summary, null, 2) + "\nFor the live monitor and artifacts, use workflow_view with run_id " + run.id + ".",
-        structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data },
+        structuredContent: { ...summary, runs, timeline, timelineTruncated, diagram, ...metrics.data, ...comparison },
     };
 }
 const bridge = `(() => {
@@ -330,6 +342,7 @@ const bridge = `(() => {
     for (const key of ["phases", "questions", "continuations", "artifacts", "agents"]) {
       set(key, Number.isSafeInteger(summary[key]) && summary[key] >= 0 ? summary[key] : "—");
     }
+    ui.forecast(summary.forecast, summary.durationMs, summary.runs.find(run => run.run_id === selected)?.progress?.usage);
     drawGraph(summary);
     if ((summary.status === "running" || summary.status === "waiting_holes") &&
         (summary.execution === "local" || summary.execution === "other_session")) {
@@ -455,6 +468,7 @@ button:hover{background:var(--tint)}
 <dl><div><dt>Фазы</dt><dd id="phases"></dd></div><div><dt>Запросы агентам</dt><dd id="agents"></dd></div>
 <div><dt>Вопросы</dt><dd id="questions"></dd></div><div><dt>Продолжения</dt><dd id="continuations"></dd></div>
 <div><dt>Материалы</dt><dd id="artifacts"></dd></div></dl>
+<table id="forecast" aria-label="Прогноз и факт" hidden></table>
 <section id="diagram" hidden><h2>Граф фаз</h2>${GRAPH}<div id="phase-detail" aria-live="polite"></div></section>
 <section id="progress" aria-labelledby="progress-title" tabindex="0" hidden><h2 id="progress-title">Ход выполнения</h2>${TIMELINE}<ol id="timeline"></ol><p id="timeline-limit" class="meta" hidden>Полный список этапов, попыток и запросов доступен в мониторе.</p></section>
 <p class="meta">Живой монитор и материалы доступны через <code>workflow_view</code>.</p></div></main>
