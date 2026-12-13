@@ -71,6 +71,13 @@ test("the tool surface is complete", () => {
   ]);
 });
 
+test("workflow_plan exposes an optional one- or two-round verification limit", () => {
+  const { properties, required } = TOOLS.find(t => t.name === "workflow_plan").inputSchema;
+  assert.equal(properties.max_verification_rounds.type, "integer");
+  assert.deepEqual(properties.max_verification_rounds.enum, [1, 2]);
+  assert.ok(!required.includes("max_verification_rounds"));
+});
+
 test("workflow_create compiles, prepares and reports the summary for confirmation", async () => {
   const r = parse(
     await call("workflow_create", {

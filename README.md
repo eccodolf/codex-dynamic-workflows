@@ -86,8 +86,13 @@ All agents here run through the selected Codex CLI. Generated plans deny
 `world.run` and default to `read-only`. With explicit `sandbox: "workspace-write"`
 only the author receives write access. Other roles use `agent(name, { readOnly: true })`.
 A fresh verifier checks the candidate against the request and workspace.
-A rejection or empty explanation fails the workflow and leaves a verification report.
-Already applied changes remain in the workspace.
+By default, `max_verification_rounds` is `1` and a rejection ends the run.
+Set it to `2` to let the same author address the feedback once. A new
+read-only verifier checks the revision independently. The draft's upper
+estimate includes both extra turns. Each verdict leaves a `verification`
+report. An empty explanation or a second rejection fails the run, including
+when the feedback repeats. The token cap applies across rounds. Changes
+already made remain in the workspace.
 
 Review `script`, `summary.plan`, `summary.permissions` and `summary.estimate`.
 To edit, resubmit the edited `draftPath` via `workflow_create` with the intended
