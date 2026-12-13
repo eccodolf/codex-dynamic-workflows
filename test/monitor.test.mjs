@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { Engine } from "../dist/engine.js";
 import { WorkflowViewer } from "../dist/viewer.js";
-import { askActivityId } from "../dist/activity.js";
+import { ActivityStore, askActivityId } from "../dist/activity.js";
 import { waitFor, workflowFixture } from "./helpers.mjs";
 
 const STUB = String.raw`
@@ -245,6 +245,23 @@ test("usage groups include discarded cards and merge partial cumulative events p
   assert.equal(usageBreakdown.byModel.find(r => r.model === "second").tokens, 12);
   assert.equal(usageBreakdown.byVisit.find(r => r.visitId === "a").cachedTokens, 5);
   assert.equal(usageBreakdown.byVisit.find(r => !r.visitId).cachedTokens, undefined);
+});
+
+test("reloading after the last card was evicted preserves the attempt and counts the ask once", t => {
+  const { engine } = fixture(t), run = prepared(engine, "return 1;");
+  const store = new ActivityStore(run.dir), id = askActivityId("large");
+  store.queue({ id, agent: "worker", seq: 1, phase: "Я".repeat(530000) });
+  store.beginAttempt(id, "1");
+  store.complete(id, "answer");
+  run.journal.append({ k: "ask", key: "large", agent: "worker", seq: 1, prompt: "?", result: "answer", tokens: 10 });
+  run.journal.close();
+  engine.runs.delete(run.id);
+  const restored = engine.getRun(run.id), { monitor } = restored.snapshot();
+  assert.equal(restored.progress().total, 1);
+  assert.equal(restored.progress().usage, 10);
+  assert.equal(monitor.agentsDiscarded, 1);
+  assert.deepEqual(monitor.agents, []);
+  assert.equal(monitor.attempts[0].askId, id);
 });
 
 test("reloading a bounded modern monitor does not replace retained live history with legacy saved answers",(t)=>{

@@ -236516,7 +236516,8 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         this.artifacts = [];
         const filled = /* @__PURE__ */ new Set();
         let pendingFill;
-        const legacyActivity = this.activity.snapshot(false).agents.length === 0;
+        const { agents, agentsDiscarded } = this.activity.snapshot(false);
+        const legacyActivity = agents.length === 0 && agentsDiscarded === 0;
         for (const [index, e] of this.journal.all().entries()) {
           if (e.k === "hole_fill_started")
             pendingFill = e;

@@ -168,7 +168,8 @@ test("attempt metrics use opaque identifiers and keep full totals in a bounded i
   const result = await client.callTool({ name: "workflow_inspect", arguments: { run_id: run.id } });
   const summary = result.structuredContent;
   assert.equal(summary.timelineTruncated, true);
-  assert.ok(summary.attempts.length > 0 && summary.attempts.length < attempts.length);
+  assert.equal(summary.attempts.length, 96);
+  assert.equal(summary.usageBreakdown.byVisit.length, 128);
   assert.equal(summary.usageBreakdown.tokens, 1300);
   assert.equal(summary.usageBreakdown.cachedTokens, 260);
   assert.equal(summary.usageBreakdown.byPhase[0].phase, "0");
@@ -187,11 +188,17 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
   post({ id:1, result:{ protocolVersion:"2026-01-26" } });
   const meta = { id:"wf-one", name:"One", status:"completed", createdAt:new Date().toISOString() };
   const other = { ...meta, id:"wf-two", name:"Two" };
+  const agents = [1, 2].map(i => ({
+    phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
+    id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
+  }));
+  const attempts = agents.map(({ id, visitId, phase, state, attempt }) => ({
+    executionId:"PRIVATE_EXEC", askId:id, visitId, phase, state, attempt, tokens:10,
+  }));
   const snapshot = {
-    monitor:{ agentsDiscarded:0, agents:[1, 2].map(i => ({
-      phase:"Test", agent:"worker " + i, state:i === 2 ? "completed" : "running", attempt:1,
-      id:"PRIVATE_ASK" + i, visitId:"PRIVATE_VISIT" + i, prompt:"PRIVATE_PROMPT",
-    })) },
+    monitor:{ agentsDiscarded:0, agents, attempts, attemptsDiscarded:0 },
+    usageBreakdown:{ tokens:20, cachedTokens:0, byPhase:[{ phase:"Test", tokens:20 }],
+      byVisit:attempts.map(({ visitId, tokens }) => ({ visitId, tokens })), byModel:[{ tokens:20 }] },
     phaseGraph:{ nodes:["Test","Review"].map(id => ({ id, label:id, state:"settled" })),
       edges:[{ from:"Test", to:"Review", kind:"control" }] },
     phaseInstances:[1, 2].map(i => ({
@@ -205,11 +212,15 @@ test("Desktop links opaque calls to nested passes and keeps the project table in
     post({ method:"ui/notifications/tool-result", params });
     return params.structuredContent;
   }
-  const { diagram, timeline } = show();
+  const { diagram, timeline, attempts: projected, usageBreakdown } = show();
   const right = timeline[0].agents[1];
   assert.ok(right.askId && right.visitId);
   assert.equal(timeline[0].phaseId, diagram.nodes[0].id);
   assert.equal(right.visitId, diagram.visits[1].visitId);
+  assert.equal(projected[1].askId, right.askId);
+  assert.equal(projected[1].visitId, right.visitId);
+  assert.equal(projected[1].phase, timeline[0].phaseId);
+  assert.equal(usageBreakdown.byVisit[1].visitId, right.visitId);
   assert.notEqual(right.askId, timeline[0].agents[0].askId);
   document.getElementById("graph-actual").click();
   assert.equal(document.querySelector(".edge"), null, "parallel completions are not a path");
