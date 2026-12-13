@@ -273,6 +273,10 @@ Use `workflow_amend` when the script itself needs a correction.
   (`auto_confirm`).
 - After start, loop `workflow_wait` — it returns on every change (status, new hole, new
   question) or after its timeout with `timedOut: true`, and carries a full snapshot.
+  For repeated phases, match `monitor.agents[].visitId` to the current
+  `phaseInstances[].visitId`. Read `loopPath` from outermost to innermost.
+  Check `historical`, `branchId` and `exitReason` before describing a retry.
+  Leave missing branch and visit information unknown on older runs.
   The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
   (with its token cost) and status lands there, timestamped. Tell the user they can
   `tail -f` it to watch the run with their own eyes.

@@ -71,3 +71,34 @@ test("optional agent calls keep their type contract and ordinary optional method
 test("buildExecSource keeps top-level await and return semantics", async () => {
   assert.equal(await execute("const a = await Promise.resolve(2); return a * 21;"), 42);
 });
+
+test("computational loops only use the existing guard, including nested branches", async () => {
+  const events = [];
+  const result = await execute(`
+    phase("Work");
+    let sum = 0;
+    for (let i = 0; i < 1000; i++) if (i % 2) sum++;
+    return sum;`, { phase: () => "one", trace: (...args) => events.push(args) });
+  assert.equal(result, 500);
+  assert.deepEqual(events, []);
+});
+
+test("a deferred future captures the original visit before a sibling reuses its name", async () => {
+  const parents = [], reports = [];
+  await execute(`
+    phase("Test");
+    const worker = future(async () => { report("first"); phase("Child"); });
+    phase("Test");
+    report("second");
+    await worker;`, {
+    phase: (_name, _path, parent) => "v" + parents.push(parent),
+    report: (item, _tag, _site, _phase, visitId) => reports.push([item, visitId]),
+  });
+  assert.deepEqual(reports, [["second", "v2"], ["first", "v1"]]);
+  assert.deepEqual(parents, [undefined, undefined, "v1"]);
+});
+
+test("adding a visit cursor preserves strict function receivers", async () => {
+  const value = await execute('function check() { "use strict"; phase("Check"); return this === undefined; } return check();');
+  assert.equal(value, true);
+});

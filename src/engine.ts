@@ -10,7 +10,7 @@ import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform
 import { validateResult } from "./result-schema.js";
 import { estimate, type Plan } from "./planner.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
-import { Journal, type CacheEntry, type JournalEntry, type WriteAttempt } from "./journal.js";
+import { Journal, type CacheEntry, type ExitReason, type JournalEntry, type LoopPass, type WriteAttempt } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
 import { Dashboards, renderChart, type ChartSpec, type ChartOptions } from "./dashboards.js";
 import { ActivityStore, askActivityId } from "./activity.js";
@@ -106,41 +106,80 @@ const REALM_BOOTSTRAP = String.raw`
   };
   const pass = (v) => v; // realm values cross to the host by property reads, which are safe
 
-  const passes = new Map();
-  Object.defineProperty(globalThis, "__wfCheckLoop", { value: (loop) => {
+  // Each function activation and loop pass owns its cursor. A later sibling
+  // cannot change the visit captured at dispatch, even across an await.
+  const frame = (parent, path = parent?.path ?? [], previous) => ({
+    path, previous, parentVisitId: parent?.id, visits: Object.assign(Object.create(null), parent?.visits),
+    mark(name) {
+      this.id = this.previous = this.visits[name] = wf.phase?.(name, path, this.parentVisitId, this.previous, this.branchId);
+      this.branchId = undefined;
+    },
+    branch(id, incoming = true) {
+      if (this.id) wf.trace?.(this.id, id);
+      if (incoming) this.branchId = id;
+      return true;
+    },
+    choose(id, value, yes, no) {
+      this.branch(id + (value ? "-then" : "-else"), value ? yes : no);
+      return value;
+    },
+    loop(loop) {
+      let iteration = 0, current, control;
+      const finish = (reason) => {
+        if (current?.id) wf.trace?.(current.id, undefined, reason);
+      };
+      return {
+        next() {
+          if (control) finish(control);
+          control = undefined;
+          current = frame(this.parent, [...path, { loop, iteration: ++iteration }], current?.previous);
+          return current;
+        },
+        parent: this,
+        control(reason) { control = reason; },
+        end(reason) {
+          if (current) {
+            finish(reason === "error" ? reason : control ?? reason);
+            if (current.previous) this.parent.previous = current.previous;
+            current = undefined;
+          }
+        }
+      };
+    }
+  });
+  const checkLoop = (loop) => {
     const problem = wf.checkLoop();
     if (problem !== undefined) throw new Error(problem);
-    if (loop !== undefined) {
-      const pass = (passes.get(loop) || 0) + 1;
-      passes.set(loop, pass);
-      return pass;
-    }
-  }});
+    return loop?.next();
+  };
+  checkLoop.frame = frame;
+  Object.defineProperty(globalThis, "__wfCheckLoop", { value: checkLoop });
 
-  globalThis.phase = (name, loop, iteration) => wf.phase(name, loop, iteration);
+  globalThis.phase = (name, cursor = frame()) => cursor.mark(name);
   globalThis.log = (...values) => wf.log(...values);
-  globalThis.report = (item, tag, site, phase) => wf.report(pass(item), tag, site, phase);
+  globalThis.report = (item, tag, site, phase, visitId) => wf.report(pass(item), tag, site, phase, visitId);
   const agentMethods = new WeakMap();
   globalThis.agent = (name, opts) => {
     const handle = wf.agent(name, pass(opts));
-    const api = { ask: (prompt, typeName, phase) => wrap(handle.ask(prompt, typeName, phase)) };
+    const api = { ask: (prompt, typeName, phase, visitId) => wrap(handle.ask(prompt, typeName, phase, visitId)) };
     agentMethods.set(api, api.ask);
     return api;
   };
-  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false) => {
+  globalThis.__wfPrepareAsk = (receiver, typeName, phase, optionalReceiver = false, optionalMethod = false, visitId) => {
     if (optionalReceiver && receiver == null) return undefined;
     const method = receiver.ask;
     if (optionalMethod && method == null) return undefined;
-    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase] : [prompt]);
+    return (prompt) => Reflect.apply(method, receiver, agentMethods.get(receiver) === method ? [prompt, typeName, phase, visitId] : [prompt]);
   };
-  globalThis.hole = (name, prompt, body, bindings) => {
+  globalThis.hole = (name, prompt, body, bindings, parent) => {
+    const cursor = frame(parent);
     if (body !== undefined) {
-      wf.phase?.(name);
-      return P.resolve().then(body);
+      cursor.mark(name);
+      return P.resolve(cursor).then(body);
     }
     return wrap(wf.hole(name, prompt, bindings), (resume) => {
-      wf.phase?.(name);
-      return resume();
+      cursor.mark(name);
+      return resume(cursor);
     });
   };
   globalThis.future = (body) => P.resolve().then(body);
@@ -169,7 +208,7 @@ const REALM_BOOTSTRAP = String.raw`
   globalThis.run = wf.runInfo ? clone(wf.runInfo()) : undefined;
   globalThis.args = wf.argsValue ? clone(wf.argsValue()) : {};
   const deferWorld = (action) => wrap(P.resolve().then(action));
-  globalThis.world = { run: (cmd, args, o, phase, site) => deferWorld(() => wf.worldRun(cmd, pass(args), pass(o), phase, site)) };
+  globalThis.world = { run: (cmd, args, o, phase, site, visitId) => deferWorld(() => wf.worldRun(cmd, pass(args), pass(o), phase, site, visitId)) };
   globalThis.files = {
     glob: (pattern) => deferWorld(() => wf.filesGlob(pattern)),
     read: (file, o) => deferWorld(() => wf.filesRead(file, pass(o))),
@@ -855,13 +894,21 @@ export class WfRun {
   private buildBridge(): Record<string, unknown> {
     const generation = this.execGeneration;
     const bridge: Record<string, (...args: never[]) => unknown> = {
-      phase: (name: string, loop?: number, iteration?: number) => {
-        const pass = Number.isSafeInteger(loop) && Number.isSafeInteger(iteration) ? { loop, iteration } : {};
-        this.journal.append({ k: "phase", name, seq: this.phaseSeq++, ...pass });
+      phase: (name: string, path: LoopPass[], parentVisitId?: string, previousVisitId?: string, branchId?: string) => {
+        const visitId = "phase-" + this.journal.all().length;
+        const loopPath = Array.from(path, ({ loop, iteration }) => ({ loop, iteration }));
+        this.journal.append({
+          k: "phase", name, seq: this.phaseSeq++, visitId, loopPath, ...loopPath.at(-1),
+          ...(parentVisitId && { parentVisitId }), ...(previousVisitId && { previousVisitId }), ...(branchId && { branchId }),
+        });
         if (this.phaseNames.size < 200) this.phaseNames.add(name);
         this.currentPhase = name;
         this.live(`phase: ${name}`);
         this.notify();
+        return visitId;
+      },
+      trace: (visitId: string, branchId?: string, exitReason?: ExitReason) => {
+        this.journal.append({ k: "trace", visitId, branchId, exitReason });
       },
       log: (...values: unknown[]) => {
         const line = values.map((v) => (typeof v === "string" ? v : stringify(v))).join(" ");
@@ -870,7 +917,7 @@ export class WfRun {
         if (this.logTail.length > 400) this.logTail.splice(0, this.logTail.length - 400);
         this.live(line);
       },
-      report: (item: unknown, tag?: string, site?: string) => this.recordReport(item, tag, site),
+      report: (item: unknown, tag?: string, site?: string, _phase?: string, visitId?: string) => this.recordReport(item, tag, site, visitId),
       agent: (name: unknown, opts: unknown) => this.makeAgent(name as string | undefined, opts as { system?: string; model?: unknown; readOnly?: boolean } | undefined),
       hole: (name: string, prompt: string, bindings?: object) => this.makeHole(name, prompt, bindings),
       channel: (name: string) => this.makeChannel(name),
@@ -882,8 +929,8 @@ export class WfRun {
         this.artifactChart(id, spec as ChartSpec, o),
       runInfo: () => ({ id: this.id, resumedFrom: this.meta.supersedes }),
       argsValue: () => this.meta.args,
-      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }, phase?: string, site?: string) =>
-        this.worldRun(cmd, (args ?? []) as string[], o, phase, site),
+      worldRun: (cmd: string, args: unknown[], o?: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } }, phase?: string, site?: string, visitId?: string) =>
+        this.worldRun(cmd, (args ?? []) as string[], o, phase, site, visitId),
       filesGlob: (pattern: string) =>
         this.cachedRead(
           `f|glob|${pattern}`,
@@ -931,7 +978,7 @@ export class WfRun {
   private makeAgent(
     name: string | undefined,
     opts: { system?: string; model?: unknown; readOnly?: boolean } | undefined,
-  ): { ask: (prompt: string, typeName?: string, phaseName?: string) => Promise<unknown> } {
+  ): { ask: (prompt: string, typeName?: string, phaseName?: string, visitId?: string) => Promise<unknown> } {
     let agentName: string;
     if (typeof name === "string" && name.length > 0) {
       if (this.agentNames.has(name)) {
@@ -960,7 +1007,7 @@ export class WfRun {
     const askModel = (): string => modelId ?? this.meta.model ?? "";
     const generation = this.execGeneration;
     return {
-      ask: (prompt: string, typeName?: string, phaseName?: string) => {
+      ask: (prompt: string, typeName?: string, phaseName?: string, visitId?: string) => {
         if (generation !== this.execGeneration) return Promise.resolve(undefined);
         const phase = phaseName ?? this.currentPhase;
         if (typeof prompt !== "string" || prompt.length === 0) {
@@ -988,7 +1035,7 @@ export class WfRun {
         const activityId = askActivityId(legacy?.k === "ask" ? legacyKey : key);
         this.attributeToPhase("asks", phase);
         const queue = (): void => {
-          this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, model: askModel() || undefined });
+          this.activity.queue({ id: activityId, agent: agentName, seq: askSeq, phase, visitId, model: askModel() || undefined });
           this.notify();
         };
         if (!mightReplay) queue();
@@ -1005,7 +1052,7 @@ export class WfRun {
                   reuseLegacyPrefix = reuseLegacyPrefix && cached.key === legacyKey;
                   // Codex resumes the latest turn, which can include a discarded branch.
                   history.push({ prompt: cached.prompt, result: cached.result, clarification: cached.escalated?.answer });
-                  this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, model: cached.model, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
+                  this.activity.savedResult({ id: activityId, agent: agentName, seq: askSeq, phase, visitId, model: cached.model, tokens: cached.tokens, cachedTokens: cached.cachedTokens }, cached.result);
                   resolve(await this.replayValue(cached, () => cached.result));
                   this.notify();
                   return;
@@ -1025,7 +1072,7 @@ export class WfRun {
                   const context = !sessionId && history.length
                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                     : "";
-                  return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key);
+                  return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key, visitId);
                 });
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let result: unknown;
@@ -1072,7 +1119,7 @@ export class WfRun {
                 }
                 if (generation !== this.execGeneration || this.stopped) { resolve(result); return; }
                 this.journal.append({
-                  k: "ask", key, ...write, phase, agent: agentName, seq: askSeq, prompt, typeName,
+                  k: "ask", key, ...write, phase, visitId, agent: agentName, seq: askSeq, prompt, typeName,
                   model: askModel() || undefined, result, sessionId,
                   tokens, cachedTokens, escalated,
                 });
@@ -1103,6 +1150,7 @@ export class WfRun {
     sessionId: string | undefined,
     activityId: string,
     key: string,
+    visitId?: string,
   ) {
     const generation = this.execGeneration;
     const launch = () => this.sharedAskPool.run(async () => {
@@ -1129,7 +1177,7 @@ export class WfRun {
         // The bounded activity history can evict a queued ask before it starts.
         const attemptId = this.activity.beginAttempt(activityId, runtime.version) ||
           this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
-        const write = sandbox === "read-only" ? undefined : { askId: activityId, attempt: attemptId, executionId: this.executionId };
+        const write = sandbox === "read-only" ? undefined : { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
         if (write) this.journal.append({ k: "ask_started", key, ...write });
         let launched = false;
         const res = await codexAsk(
@@ -1146,7 +1194,7 @@ export class WfRun {
               if (!current()) return;
               if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool") observedEffects = true;
               if (event.kind === "usage") {
-                this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, visitId, tokens: event.tokens, cachedTokens: event.cachedTokens });
               }
               this.activity.observe(activityId, attemptId, event);
               if (event.kind === "warning") this.recordWarning(event.text);
@@ -1394,6 +1442,7 @@ export class WfRun {
     o: { timeoutMs?: number; cwd?: string; output?: "capture" | "discard" | { tail: number } } | undefined,
     phaseName?: string,
     site?: string,
+    visitId?: string,
   ): Promise<world.RunResult> {
     if (this.meta.worldCommands === "deny" || !this.compile?.commands.includes(cmd)) {
       return Promise.reject(new Error("External command execution is denied for this command."));
@@ -1447,7 +1496,7 @@ export class WfRun {
       let commandCwd: string;
       try {
         commandCwd = world.resolveWorkspaceCwd(this.meta.workspace, cwd);
-        this.journal.append({ k: "run_started", key, inputHash, cmd, args });
+        this.journal.append({ k: "run_started", key, inputHash, visitId, cmd, args });
       } catch (error) {
         reject(error);
         return;
@@ -1459,7 +1508,7 @@ export class WfRun {
         })
         .then((result) => {
           if (generation !== this.execGeneration || this.stopped) { resolve(result); return; }
-          this.journal.append({ k: "run", key, inputHash, phase, cmd, args, result });
+          this.journal.append({ k: "run", key, inputHash, phase, visitId, cmd, args, result });
           this.noteWorldState(inputHash, result.exitCode);
           this.live(`world.run ${cmd} ${args.join(" ").slice(0, 80)} → exit ${result.exitCode}`);
           resolve(result);
@@ -1470,6 +1519,8 @@ export class WfRun {
               k: "run",
               key,
               inputHash,
+              phase,
+              visitId,
               cmd,
               args,
               result: { exitCode: -1, stdout: "", stderr: "", __error: { code: err.code, message: err.message } } as never,
@@ -1631,14 +1682,14 @@ export class WfRun {
     });
   }
 
-  private recordReport(item: unknown, tag?: string, site = ""): void {
+  private recordReport(item: unknown, tag?: string, site = "", visitId?: string): void {
     const occurrence = this.reportCounts.get(site) ?? 0;
     this.reportCounts.set(site, occurrence + 1);
     const id = site ? `${site}:${occurrence}` : newId("report");
     if (this.reportIds.has(id)) return;
     const encoded = JSON.stringify(item);
     const value: unknown = encoded === undefined ? undefined : JSON.parse(encoded);
-    this.journal.append({ k: "report", id, item: value, tag });
+    this.journal.append({ k: "report", id, visitId, item: value, tag });
     this.reportIds.add(id);
     this.reports.push({ item: value, tag });
     if (this.reports.length > 2000) this.reports.splice(0, this.reports.length - 2000);
@@ -1766,7 +1817,7 @@ export class WfRun {
       } else if ((e.k === "ask" || e.k === "run") && e.phase) {
         this.attributeToPhase(e.k === "ask" ? "asks" : "worldRuns", e.phase);
       }
-      if (e.k === "ask" && legacyActivity) this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
+      if (e.k === "ask" && legacyActivity) this.activity.savedResult({ id: askActivityId(e.key), agent: e.agent, seq: e.seq, phase: e.phase, visitId: e.visitId, model: e.model, tokens: e.tokens, cachedTokens: e.cachedTokens }, e.result);
     }
     if (pendingFill) {
       try {
@@ -1820,6 +1871,13 @@ export class WfRun {
     const execution = executionState(this.dir, this.meta.status, this.isLive(), this.readOnly);
     const writeWarning = execution === "local" || execution === "other_session" ? undefined : this.writeWarning();
     const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
+    const traces = new Map<string, { branchId?: string; exitReason?: ExitReason }>();
+    for (const e of entries) if (e.k === "trace") {
+      const trace = traces.get(e.visitId) ?? {};
+      if (e.branchId) trace.branchId = e.branchId;
+      if (e.exitReason) trace.exitReason = e.exitReason;
+      traces.set(e.visitId, trace);
+    }
     const askEntries = entries.filter((e) => e.k === "ask");
     const { tokens, cachedTokens } = this.observedUsage();
     const monitor = this.activity.snapshot(this.executing && !this.settled);
@@ -1863,11 +1921,11 @@ export class WfRun {
       phaseGraph: this.graphSnapshot(),
       phases: [...this.phaseNames],
       phasesTimeline: [...this.phaseNames].map((name) => ({ name, ...(this.phaseStats.get(name) ?? { asks: 0, worldRuns: 0 }) })),
-      phaseInstances: entries.flatMap((entry, index) => entry.k === "phase" ? [{
-        id: "phase-" + index, name: entry.name, seq: entry.seq,
-        ...(entry.loop !== undefined ? { loop: entry.loop, iteration: entry.iteration } : {}),
-        historical: latestStart < 0 || index < latestStart,
-      }] : []),
+      phaseInstances: entries.flatMap((entry, index) => {
+        if (entry.k !== "phase") return [];
+        const { k, ...visit } = entry;
+        return [{ id: "phase-" + index, ...visit, ...traces.get(visit.visitId ?? ""), historical: latestStart < 0 || index < latestStart }];
+      }),
       agents: [...agents.values()],
       monitor,
       estimatedUSD: this.meta.estimatedUSD,

@@ -49,6 +49,102 @@ return { done: true, feedback: v.feedback };
   assert.equal(snap.tokens, 1234);
 });
 
+test("nested visits retain their parent, reset the inner counter and survive reload", async () => {
+  const run = await runScript(`
+for (let outer = 1; outer <= 2; outer++) {
+  phase("Outer");
+  for (let inner = 1; inner <= 2; inner++) {
+    phase("Inner");
+    if (inner === 1) continue;
+    if (outer === 1) break;
+  }
+}`);
+  const visits = run.snapshot().phaseInstances;
+  const outer = visits.filter(v => v.name === "Outer");
+  const inner = visits.filter(v => v.name === "Inner");
+  assert.deepEqual(inner.map(v => v.loopPath.map(p => p.iteration)), [[1, 1], [1, 2], [2, 1], [2, 2]]);
+  assert.deepEqual(inner.map(v => v.iteration), [1, 2, 1, 2]);
+  assert.equal(new Set(visits.map(v => v.visitId)).size, 6);
+  assert.deepEqual(inner.map(v => v.parentVisitId), outer.flatMap(v => [v.visitId, v.visitId]));
+  assert.deepEqual(inner.map(v => v.exitReason), ["continue", "break", "continue", "condition"]);
+  assert.deepEqual(inner.map(v => v.branchId.split("-").at(-1)), ["then", "then", "then", "else"]);
+  assert.deepEqual(new Engine(ws).getRun(run.id).snapshot().phaseInstances, visits);
+});
+
+test("only the chosen switch arm and if branch are recorded, even on fallthrough", async () => {
+  const run = await runScript(`
+let calls = 0;
+for (let i = 0; i < 2; i++) {
+  phase("Route");
+  switch (++calls) {
+    case 1:
+    case 3: phase("First"); break;
+    default: phase("Second");
+  }
+  if (++calls < 3) { calls++; } else { return calls; }
+}`);
+  const visits = run.snapshot().phaseInstances;
+  assert.equal(run.snapshot().result, 5);
+  assert.deepEqual(visits.map(v => v.name), ["Route", "First", "Route", "Second"]);
+  assert.match(visits[0].branchId, /^switch-\d+-case-1$/);
+  assert.match(visits[1].branchId, /^if-\d+-then$/);
+  assert.match(visits[2].branchId, /^switch-\d+-default$/);
+  assert.match(visits[3].branchId, /^if-\d+-else$/);
+  assert.equal(visits[3].exitReason, "return");
+  assert.equal(visits[1].previousVisitId, visits[0].visitId);
+  assert.equal(visits[2].previousVisitId, visits[1].visitId);
+});
+
+test("an exception leaving the tracked loop preserves the original error", async () => {
+  const run = await runScript('while (true) { phase("Fail"); throw new Error("expected error"); }');
+  assert.equal(run.snapshot().phaseInstances[0].exitReason, "error");
+  assert.match(run.snapshot().error.message, /expected error/);
+});
+
+test("labeled control flow crosses only the loops it leaves", async () => {
+  const run = await runScript(`
+outer: for (let i = 0; i < 3; i++) {
+  phase("Outer");
+  while (true) {
+    phase("Inner");
+    if (i === 0) continue outer;
+    break outer;
+  }
+}`);
+  assert.deepEqual(run.snapshot().phaseInstances.map(v => v.exitReason), ["continue", "continue", "break", "break"]);
+});
+
+test("parallel visits of the same phase keep ask, command and report ownership across awaits", async () => {
+  const run = await runScript(`
+async function first() {
+  phase("Test");
+  await Promise.resolve();
+  await agent("slow").ask("SLOW first");
+  await world.run("node", ["-v"]);
+  report("slow");
+}
+async function second() {
+  phase("Test");
+  await agent("fast").ask("second");
+  report("fast");
+}
+await Promise.all([first(), second()]);`, { maxConcurrency: 2 });
+  const snap = run.snapshot();
+  assert.equal(snap.status, "completed", JSON.stringify(snap.error));
+  const [first, second] = snap.phaseInstances;
+  assert.ok(first.visitId && second.visitId && first.visitId !== second.visitId);
+  assert.equal(second.previousVisitId, undefined);
+  const entries = run.journal.all();
+  for (const kind of ["ask", "report"]) {
+    assert.deepEqual(entries.filter(e => e.k === kind).map(e => e.visitId), [second.visitId, first.visitId]);
+  }
+  assert.equal(entries.find(e => e.k === "run").visitId, first.visitId);
+  for (const agent of snap.monitor.agents) {
+    assert.equal(agent.visitId, agent.agent === "slow" ? first.visitId : second.visitId);
+    assert.ok(run.agentOutput({ askId: agent.id }).events.every(e => e.visitId === agent.visitId));
+  }
+});
+
 test("status distinguishes history access from the CLI sandbox", async () => {
   const run = await runScript('return await agent().ask("permissions");', { sandbox: "read-only", worldCommands: "deny" });
   assert.deepEqual(run.snapshot().permissions, { historyReadOnly: false, subagentSandbox: "read-only", worldCommands: "deny" });
@@ -189,6 +285,12 @@ return await hole<string>("decide next", ` + "`scout said ${info}`" + `);
   // the scout ask replayed from the journal: no new stub calls
   assert.equal(readStubCalls(ws).length, asksBefore);
   assert.ok(run.snapshot().replayedAsks >= 1);
+  const { phaseInstances, monitor, tokens } = new Engine(ws).getRun(run.id).snapshot();
+  const [past, now] = phaseInstances.filter(v => v.name === "Gather");
+  assert.ok(past.historical && !now.historical && past.visitId !== now.visitId);
+  assert.equal(monitor.agents[0].visitId, now.visitId);
+  assert.equal(run.journal.all().find(e => e.k === "ask").visitId, past.visitId);
+  assert.equal(tokens, 1234);
 });
 
 test("a hole fill with bad diagnostics does not splice", async () => {

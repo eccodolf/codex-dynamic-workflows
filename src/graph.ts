@@ -184,6 +184,13 @@ export function analyzePhases(source: string): { graph: PhaseGraph; sites: Map<n
           return next ? label + " → " + next : label;
         });
         hint(f, "switch (" + conditionText(n.expression) + ") · " + cases.join(" · "));
+        const condition = expression(n.expression, f);
+        for (const clause of n.caseBlock.clauses) {
+          const arm = fork(f);
+          arm.frontier = union(arm.frontier, condition);
+          for (const s of clause.statements) statement(s, arm);
+          f.returned = union(f.returned, arm.returned);
+        }
       }
       warning(n, "This statement's phase dependencies are not fully inferred.");
     }
