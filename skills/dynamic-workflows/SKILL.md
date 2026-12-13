@@ -102,6 +102,14 @@ Rules the compiler enforces:
 
 ## 3. Topology: fresh subagent per item, or one shared?
 
+For a `treesearch` elimination tournament, pass the absolute path to
+[`examples/tournament.ts`](../../examples/tournament.ts) to `workflow_create`
+with `args.task` and at least two alternatives in `args.items`. Keep their
+order stable for replay. Read-only judges compare adjacent proposals in
+parallel under one rubric. Check the `bracket` reports for decisions and
+byes, then the independent `verification` report. The generated `treesearch`
+plan still uses scores.
+
 Every `agent()` call is a new session; sharing means sharing the *variable*:
 
 ```ts
