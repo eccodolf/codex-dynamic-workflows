@@ -43,6 +43,10 @@ and comparison over edits across multiple scopes. Show the reason from
 Keep the default read-only mode for analysis. Use workspace-write only for
 requested edits. Show the stages, script, permissions, token estimate, time
 and reference cost before launch. The USD figure assumes GPT-5.4 API rates.
+Show `summary.estimate.askRange` and `waveRange` for plans and custom scripts.
+If `max` is null, say the upper bound is unknown. Use `basis` to explain the
+numeric estimate. Even when `overBudget` is false, actual usage may exceed
+the cap. Review the refreshed estimate after draft changes or amendments.
 Pass the approved draft's confirmation to `workflow_start`. Check the final
 verification report and surface any rejected result and remaining changes.
 

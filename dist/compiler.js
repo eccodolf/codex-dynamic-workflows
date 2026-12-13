@@ -73,19 +73,216 @@ function isNonlinear(node) {
     if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) ||
         ts.isWhileStatement(node) || ts.isDoStatement(node))
         return true;
-    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) ||
-        !ts.isIdentifier(node.expression.expression) || node.expression.expression.text !== "Promise" ||
-        !["all", "allSettled", "any", "race"].includes(node.expression.name.text))
-        return false;
-    const [tasks] = node.arguments;
+    const tasks = promiseTasks(node);
     return tasks !== undefined && (!ts.isArrayLiteralExpression(tasks) || tasks.elements.some(ts.isSpreadElement) ||
         tasks.elements.filter((element) => !ts.isAwaitExpression(element)).length > 1);
+}
+function promiseTasks(node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Promise" &&
+        ["all", "allSettled", "any", "race"].includes(node.expression.name.text))
+        return node.arguments[0];
+}
+// Keep only the arithmetic for re-estimating waves, never the compiler's AST or checker.
+var Exit;
+(function (Exit) {
+    Exit[Exit["None"] = 0] = "None";
+    Exit[Exit["Continue"] = 1] = "Continue";
+    Exit[Exit["Break"] = 2] = "Break";
+    Exit[Exit["Return"] = 3] = "Return";
+})(Exit || (Exit = {}));
+function range(min, max) {
+    return { min: Math.min(min, Number.MAX_SAFE_INTEGER), max: Number.isSafeInteger(max) ? max : null };
+}
+function batch(width) {
+    return { width, exit: Exit.None, waves: limit => {
+            const n = Math.ceil(width / limit);
+            return { min: n, max: n };
+        } };
+}
+const empty = batch(0);
+const single = batch(1);
+function combine(parts, alternatives = false) {
+    if (!parts.length)
+        return empty;
+    if (parts.length === 1)
+        return parts[0];
+    const width = parts.reduce((n, p) => Math.max(n, p.width), 0);
+    const exit = parts.reduce((n, p) => Math.max(n, p.exit), Exit.None);
+    return { width, exit, waves(limit) {
+            let min = alternatives ? Infinity : 0, max = 0, canExit = false;
+            for (const part of parts) {
+                const count = part.waves(limit);
+                if (alternatives) {
+                    min = Math.min(min, count.min);
+                    max = Math.max(max, count.max ?? Infinity);
+                }
+                else {
+                    if (!canExit)
+                        min += count.min;
+                    max += count.max ?? Infinity;
+                    canExit ||= part.exit !== Exit.None;
+                }
+            }
+            return range(min, max);
+        } };
+}
+function repeat(body, times) {
+    if (times === 0)
+        return empty;
+    const exit = body.exit === Exit.Return ? Exit.Return : Exit.None;
+    if (times === null) {
+        const width = body.width;
+        return { width, exit, waves: () => ({ min: 0, max: width ? null : 0 }) };
+    }
+    return { width: body.width, exit, waves(limit) {
+            const { min, max } = body.waves(limit);
+            const least = body.exit >= Exit.Break ? 1 : times;
+            return range(min * least, (max ?? Infinity) * times);
+        } };
+}
+function integer(node) {
+    if (!node)
+        return NaN;
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken)
+        return -integer(node.operand);
+    return ts.isNumericLiteral(node) ? Number(node.text) : NaN;
+}
+function iterations(loop) {
+    const { initializer, condition, incrementor } = loop;
+    if (!initializer || !ts.isVariableDeclarationList(initializer) || !(initializer.flags & ts.NodeFlags.Let) ||
+        initializer.declarations.length !== 1 || !condition || !ts.isBinaryExpression(condition) || !incrementor)
+        return null;
+    const decl = initializer.declarations[0];
+    if (!ts.isIdentifier(decl.name))
+        return null;
+    const name = decl.name.text;
+    const counter = (n) => ts.isIdentifier(n) && n.text === name;
+    if (!counter(condition.left))
+        return null;
+    const k = ts.SyntaxKind;
+    const op = condition.operatorToken.kind;
+    const direction = op === k.LessThanToken || op === k.LessThanEqualsToken ? 1
+        : op === k.GreaterThanToken || op === k.GreaterThanEqualsToken ? -1 : 0;
+    let step = NaN;
+    if ((ts.isPostfixUnaryExpression(incrementor) || ts.isPrefixUnaryExpression(incrementor)) && counter(incrementor.operand)) {
+        if (incrementor.operator === k.PlusPlusToken)
+            step = 1;
+        if (incrementor.operator === k.MinusMinusToken)
+            step = -1;
+    }
+    else if (ts.isBinaryExpression(incrementor) && counter(incrementor.left)) {
+        if (incrementor.operatorToken.kind === k.PlusEqualsToken)
+            step = integer(incrementor.right);
+        if (incrementor.operatorToken.kind === k.MinusEqualsToken)
+            step = -integer(incrementor.right);
+    }
+    const start = integer(decl.initializer), end = integer(condition.right);
+    const inclusive = op === k.LessThanEqualsToken || op === k.GreaterThanEqualsToken;
+    const distance = (end - start) * direction + Number(inclusive);
+    if (![start, end, step, distance].every(Number.isSafeInteger) || step * direction <= 0)
+        return null;
+    const count = Math.max(0, Math.ceil(distance / Math.abs(step)));
+    if (!Number.isSafeInteger(count * step) || !Number.isSafeInteger(start + count * step))
+        return null;
+    // An assignment target can also be destructured, parenthesized or in a nested closure.
+    function targetsCounter(n) {
+        if (ts.isElementAccessExpression(n) || ts.isPropertyAccessExpression(n))
+            return false;
+        return counter(n) || !!n.forEachChild(targetsCounter);
+    }
+    function writes(n) {
+        if (ts.isBinaryExpression(n) && n.operatorToken.kind >= k.FirstAssignment && n.operatorToken.kind <= k.LastAssignment &&
+            targetsCounter(n.left))
+            return true;
+        if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
+            (n.operator === k.PlusPlusToken || n.operator === k.MinusMinusToken) && targetsCounter(n.operand))
+            return true;
+        if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && targetsCounter(n.initializer))
+            return true;
+        return !!n.forEachChild(writes);
+    }
+    return writes(loop.statement) ? null : count;
+}
+function analyzeAsks(root, sites) {
+    function unwrap(expression) {
+        while (ts.isParenthesizedExpression(expression) || ts.isAssertionExpression(expression) ||
+            ts.isSatisfiesExpression(expression) || ts.isNonNullExpression(expression))
+            expression = expression.expression;
+        return expression;
+    }
+    function visit(n) {
+        if (!n)
+            return empty;
+        if (ts.isBreakStatement(n) || ts.isContinueStatement(n)) {
+            return { ...empty, exit: n.label ? Exit.Return : ts.isBreakStatement(n) ? Exit.Break : Exit.Continue };
+        }
+        if (ts.isReturnStatement(n) || ts.isThrowStatement(n))
+            return { ...visit(n.expression), exit: Exit.Return };
+        if (ts.isIfStatement(n) || ts.isConditionalExpression(n)) {
+            const [test, yes, no] = ts.isIfStatement(n) ? [n.expression, n.thenStatement, n.elseStatement] : [n.condition, n.whenTrue, n.whenFalse];
+            return combine([visit(test), combine([visit(yes), visit(no)], true)]);
+        }
+        if (ts.isBinaryExpression(n) && [
+            ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken,
+            ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken,
+        ].includes(n.operatorToken.kind)) {
+            return combine([visit(n.left), combine([empty, visit(n.right)], true)]);
+        }
+        if (ts.isForStatement(n)) {
+            const condition = visit(n.condition);
+            const body = combine([visit(n.statement), visit(n.incrementor), condition]);
+            return combine([visit(n.initializer), condition, repeat(body, iterations(n))]);
+        }
+        if (ts.isForOfStatement(n) || ts.isForInStatement(n)) {
+            const count = ts.isForOfStatement(n) && ts.isArrayLiteralExpression(n.expression) &&
+                !n.expression.elements.some(ts.isSpreadElement) ? n.expression.elements.length : null;
+            return combine([visit(n.expression), repeat(combine([visit(n.initializer), visit(n.statement)]), count)]);
+        }
+        if (ts.isWhileStatement(n) || ts.isDoStatement(n)) {
+            const test = visit(n.expression);
+            const iteration = combine([visit(n.statement), test]);
+            return combine([ts.isWhileStatement(n) ? test : repeat(iteration, 1), repeat(iteration, null)]);
+        }
+        const argument = promiseTasks(n);
+        const tasks = argument && unwrap(argument);
+        if (tasks && ts.isArrayLiteralExpression(tasks)) {
+            const elements = tasks.elements.map(unwrap);
+            const branches = elements.map(visit);
+            if (branches.every((part, i) => part === empty || (part === single && sites.has(elements[i])))) {
+                return batch(branches.filter(part => part === single).length);
+            }
+            return combine(branches);
+        }
+        const children = [];
+        n.forEachChild(child => {
+            const part = visit(child);
+            if (part !== empty)
+                children.push(part);
+        });
+        if (sites.has(n))
+            children.push(single);
+        const work = combine(children);
+        if (ts.isFunctionLike(n) || ts.isClassLike(n)) {
+            if (!work.width)
+                return empty;
+            const parent = n.parent;
+            const fill = ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && parent.expression.text === "hole";
+            const local = { ...work, exit: Exit.None };
+            return fill ? local : repeat(local, null);
+        }
+        if (ts.isSwitchStatement(n) || ts.isTryStatement(n) || ts.isOptionalChain(n))
+            return combine([empty, work], true);
+        return work;
+    }
+    return visit(root);
 }
 export function compileWorkflow(scriptPath, source, mode) {
     const diagnostics = [];
     const phases = [];
     const agentNames = [];
-    let askSites = 0;
+    const askSites = new Set();
+    let work = empty;
     const commands = [];
     const holes = [];
     const typeDecls = new Map();
@@ -319,27 +516,32 @@ export function compileWorkflow(scriptPath, source, mode) {
         const checkedSource = program.getSourceFile("/__wf_script__.ts");
         const checker = program.getTypeChecker();
         checkedSource.forEachChild(collectRuntimeMetadata);
+        const main = checkedSource.statements[0];
+        if (askSites.size && main && ts.isFunctionDeclaration(main) && main.body)
+            work = analyzeAsks(main.body, askSites);
         function collectRuntimeMetadata(node) {
-            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "hole" &&
-                node.arguments.length === 2 &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+            if (!ts.isCallExpression(node))
+                return node.forEachChild(collectRuntimeMetadata);
+            const declaration = checker.getResolvedSignature(node)?.declaration;
+            if (declaration?.getSourceFile().fileName !== "/__wf_facade__.d.ts")
+                return node.forEachChild(collectRuntimeMetadata);
+            if (ts.isIdentifier(node.expression) && node.expression.text === "hole" && node.arguments.length === 2) {
                 const bindings = checker.getSymbolsInScope(node, ts.SymbolFlags.Value)
                     .filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration) => declaration.getSourceFile() === checkedSource && declaration.getStart(checkedSource) >= WRAP_PREFIX.length))
                     .map((symbol) => symbol.getName());
                 holeBindings[node.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
             }
-            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "agent" &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
+            if (ts.isIdentifier(node.expression) && node.expression.text === "agent") {
                 const persona = node.arguments[1];
                 if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
                     diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
                 }
             }
-            if (ts.isCallExpression(node) &&
-                ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "ask" &&
-                checker.getResolvedSignature(node)?.declaration?.getSourceFile().fileName === "/__wf_facade__.d.ts") {
-                askSites++;
-                if (!canBuildContracts || node.typeArguments?.length !== 1)
+            if (ts.isMethodSignature(declaration) && ts.isIdentifier(declaration.name) && declaration.name.text === "ask") {
+                askSites.add(node);
+                // Only direct .ask calls carry a result contract in the runtime transform.
+                if (!canBuildContracts || node.typeArguments?.length !== 1 || !ts.isPropertyAccessExpression(node.expression) ||
+                    node.expression.name.text !== "ask")
                     return node.forEachChild(collectRuntimeMetadata);
                 const argument = node.typeArguments[0];
                 const name = argument.getText(checkedSource);
@@ -385,7 +587,10 @@ export function compileWorkflow(scriptPath, source, mode) {
         phases: [...new Set(phases)],
         phaseGraph,
         agentNames: [...new Set(agentNames)],
-        askSites,
+        askSites: askSites.size,
+        askRange: work.waves(1),
+        waveRange: work.waves,
+        maxParallel: work.width,
         commands: [...new Set(commands)],
         holes,
         holeBindings,
