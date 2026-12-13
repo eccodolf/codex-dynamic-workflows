@@ -1,5 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { patchPath } from "./worktrees.js";
+// Only local run status exposes these paths. Reports and publication consume journal artifacts.
+export function privatePatches(run) {
+    return run.meta.patches?.map(patch => ({ ...patch, path: patchPath(run.dir, patch) }));
+}
 export function publishedArtifacts(run) {
     return run.journal.all().filter((entry) => entry.k === "artifact");
 }

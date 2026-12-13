@@ -106,6 +106,14 @@ Rules the compiler enforces:
   taking a model slot. In a workflow with declarations, an undeclared writer
   or `world.run` reserves the entire checkout. Use `readOnly: true` for readers.
   Declarations schedule turns only. They grant no permissions or isolation.
+- To isolate authors, use `workflow_create` with `isolation: "worktree"` and
+  `sandbox: "workspace-write"` at a clean Git root. Declare each author's
+  `writes`. Show the exact script, `settings.baseHead` and `summary.writes`
+  before requesting approval and passing the draft confirmation to
+  `workflow_start`. Each writer gets a detached checkout. `world.run` is
+  disabled. Read-only agents and workflow reads see the original project.
+  Inspect `workflow_status.patches` for local paths, digests and violations.
+  Keep patches private and preserve any failed writer's checkout for review.
 - **`ask<T>` takes a named interface, type alias, or primitive** (`string`, `number`, `boolean`), never an inline object literal.
 - Phases and holes have literal names, unique among themselves.
 - Caps **reject rather than truncate**: narrow the glob instead of fanning out over a

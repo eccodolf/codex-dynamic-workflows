@@ -15,6 +15,7 @@ import { inspectionResult, MCP_APP_TOOL } from "./mcp-app.js";
 import { prepareSchedule, schedulePreview, ScheduleStore } from "./schedules.js";
 import { planWorkflow, strategies, estimate } from "./planner.js";
 import { clamp, sha256, truncate } from "./util.js";
+import { assertCleanBase, assertExternalStorage, isolationMode } from "./worktrees.js";
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const workspaceField = str("Absolute existing project working directory from the calling Codex session, NOT the plugin/skill directory. All relative paths and commands use it. Pass it explicitly when the caller root is unknown.");
@@ -82,6 +83,7 @@ export const TOOLS = [
                 max_tokens: int("Total token budget for the run (input+output across asks). When spent exceeds the cap the run stops as budget_exceeded; raise the cap with workflow_amend to continue from the journal."),
                 model: str("Model for the subagents, the name the user used. Only when the user asks."),
                 sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], description: "Codex sandbox for subagent sessions. Default workspace-write." },
+                isolation: { type: "string", enum: ["worktree"], description: "Give each writer a detached Git checkout and export private patches. Requires a clean Git root and workspace-write. Disables world.run." },
                 world_commands: { type: "string", enum: ["allow", "deny"], description: "Whether the workflow may run the external commands shown in the plan." },
                 invocation: { type: "string", enum: ["explicit", "auto"], description: "Mark an automatic draft proposal as auto. Omit for an explicit request." },
                 use_session_consent: { type: "boolean", description: "Use a matching exact-draft session grant if the user requested it." },
@@ -427,9 +429,11 @@ export async function callTool(ctx, name, args) {
                     const session = args.use_session_consent === true;
                     if (session && !draftSession(ctx).approved.has(fingerprint))
                         throw new Error("No matching session consent for this draft.");
-                    if (mode === "auto" && !session && args.confirmation === undefined) {
+                    if ((mode === "auto" || run.meta.isolation) && !session && args.confirmation === undefined) {
                         throw new Error("Pass the current draft confirmation or matching session consent after user approval.");
                     }
+                    if (run.meta.isolation)
+                        assertCleanBase(run.meta.workspace, run.meta.baseHead);
                     if (session || args.confirmation !== undefined)
                         pinDraftModel(run, settings.model);
                     const effectiveConcurrency = Math.min(settings.maxConcurrency, engine.maxActiveAsks);
@@ -682,6 +686,8 @@ function preparedScript(run) {
 }
 function draftSettings(run) {
     return {
+        isolation: run.meta.isolation,
+        baseHead: run.meta.baseHead,
         model: run.meta.model ?? readConfigDefaultModel() ?? null,
         maxConcurrency: run.meta.maxConcurrency,
         maxTokens: run.meta.maxTokens ?? null,
@@ -689,8 +695,9 @@ function draftSettings(run) {
         worldCommands: run.meta.worldCommands ?? "allow",
     };
 }
-function draftFingerprint(run, script, settings) {
-    return sha256(JSON.stringify([run.meta.workspace, script, settings, run.meta.args, run.meta.savedWorkflow ?? null]));
+function draftFingerprint(run, script, settings, compiled) {
+    const writes = settings.isolation && draftWrites(run.meta.workspace, compiled ?? compileWorkflow(run.meta.scriptPath, script, "run"));
+    return sha256(JSON.stringify([run.meta.workspace, script, settings, run.meta.args, run.meta.savedWorkflow ?? null, writes]));
 }
 function draftConfirmation(ctx, run, fingerprint) {
     return createHmac("sha256", draftSession(ctx).secret).update(JSON.stringify([run.id, fingerprint])).digest("hex");
@@ -776,7 +783,7 @@ function draftView(ctx, run, script, compiled = compileWorkflow(run.meta.scriptP
         workspace: run.meta.workspace,
         settings,
         ...(run.meta.rerunOf ? { rerunOf: run.meta.rerunOf, args: run.meta.args, savedWorkflow: run.meta.savedWorkflow } : {}),
-        confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings)),
+        confirmation: draftConfirmation(ctx, run, draftFingerprint(run, script, settings, compiled)),
         summary: {
             plan: run.meta.plan,
             estimate: {
@@ -821,6 +828,7 @@ async function workflowRerun(ctx, args) {
     }
     draftWrites(workspace, compiled);
     const draft = ctx.engine.createRun({
+        isolation: source.meta.isolation,
         name, workspace, script, model, sandbox, worldCommands, maxConcurrency, maxTokens, savedWorkflow,
         args: structuredClone(source.meta.args), rerunOf: source.id, plan: source.meta.plan,
     });
@@ -866,7 +874,11 @@ async function workflowCreate(ctx, args, plan) {
     else {
         script = String(args.script);
     }
-    const draftPath = store.writeDraft(name ?? "workflow", script);
+    const isolation = isolationMode(args.isolation, args.sandbox, args.world_commands);
+    const draftStore = isolation ? new Store(engine.runsDir()) : store;
+    if (isolation)
+        assertExternalStorage(workspace, draftStore.draftsDir());
+    const draftPath = draftStore.writeDraft(name ?? "workflow", script);
     const compiled = compileWorkflow(draftPath, script, "run");
     if (!compiled.ok) {
         return {
@@ -878,7 +890,7 @@ async function workflowCreate(ctx, args, plan) {
             }),
         };
     }
-    const worldCommands = worldCommandPolicy(args.world_commands);
+    const worldCommands = isolation ? "deny" : worldCommandPolicy(args.world_commands);
     if (worldCommands === "deny" && compiled.commands.length) {
         return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow.", draftPath }) };
     }
@@ -890,6 +902,7 @@ async function workflowCreate(ctx, args, plan) {
     }
     const run = engine.createRun({
         plan,
+        isolation,
         worldCommands,
         name: name ?? "workflow",
         script,
@@ -903,9 +916,9 @@ async function workflowCreate(ctx, args, plan) {
     });
     const draft = prepareDraft(ctx, run, script, undefined, compiled);
     const settings = draft.settings;
-    const fingerprint = draftFingerprint(run, script, settings);
+    const fingerprint = draftFingerprint(run, script, settings, compiled);
     const session = args.use_session_consent === true && draftSession(ctx).approved.has(fingerprint);
-    const shouldStart = session || (mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true);
+    const shouldStart = session || (!isolation && mode === "explicit" && args.auto_confirm === true && args.use_session_consent !== true);
     if (shouldStart) {
         run.withOwnership(() => {
             if (session)
@@ -937,6 +950,8 @@ function workflowAmend(ctx, args) {
             throw new Error("An unstarted plan requires an approved draft.");
         if (old.meta.rerunOf && !old.meta.startedAt)
             throw new Error("An unstarted rerun requires an approved draft.");
+        if (old.meta.isolation && !old.meta.startedAt)
+            throw new Error("An isolated run requires an approved draft.");
         if (old.meta.supersededBy)
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
         if (!old.isLive())
@@ -959,6 +974,7 @@ function workflowAmend(ctx, args) {
             sandbox: (args.sandbox ?? old.meta.sandbox),
             worldCommands: worldCommandPolicy(args.world_commands) ?? old.meta.worldCommands ?? "allow",
         };
+        isolationMode(old.meta.isolation, settings.sandbox, settings.worldCommands);
         if (settings.worldCommands === "deny" && compiled.commands.length) {
             return { text: json({ compiled: false, diagnostics: "External command execution is denied for this workflow." }) };
         }
@@ -1014,7 +1030,12 @@ function workflowFillHole(ctx, args) {
 }
 function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
     const original = compileWorkflow(run.meta.scriptPath, before, "run");
+    if (run.meta.isolation)
+        assertCleanBase(run.meta.workspace, run.meta.baseHead);
+    const writes = draftWrites(run.meta.workspace, compiled);
     const baseline = {
+        isolation: run.meta.isolation,
+        baseHead: run.meta.baseHead,
         name: run.meta.name,
         maxConcurrency: run.meta.maxConcurrency,
         maxTokens: run.meta.maxTokens ?? null,
@@ -1026,7 +1047,7 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
     const concurrency = Math.min(Number(settings.maxConcurrency ?? run.meta.maxConcurrency), ctx.engine.maxActiveAsks);
     const cap = "maxTokens" in settings ? settings.maxTokens : run.meta.maxTokens;
     const confirmation = createHmac("sha256", draftSession(ctx).secret)
-        .update(JSON.stringify([run.id, operation, run.meta.workspace, before, after, baseline, settings]))
+        .update(JSON.stringify([run.id, operation, run.meta.workspace, before, after, baseline, settings, writes]))
         .digest("hex");
     return {
         prepared: true,
@@ -1035,7 +1056,9 @@ function revisionPlan(ctx, run, operation, before, after, settings, compiled) {
         workspace: run.meta.workspace,
         scriptPath: run.meta.scriptPath,
         phases: compiled.phases,
-        writes: draftWrites(run.meta.workspace, compiled),
+        isolation: run.meta.isolation,
+        baseHead: run.meta.baseHead,
+        writes,
         estimate: estimate(compiled, after.length, concurrency, typeof cap === "number" ? cap : undefined),
         changes: {
             diff: revisionDiff(before, after),

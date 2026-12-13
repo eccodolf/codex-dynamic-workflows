@@ -21,6 +21,9 @@ import { ModelTurnError } from "./model-failure.js";
 import { readCodexQuota } from "./quota-reset.js";
 import { ModelSlots } from "./model-slots.js";
 import { normalizeWrites, WriteQueue } from "./write-queue.js";
+import { assertCleanBase, assertExternalStorage, assertWriter, collectPatch, isolationMode, readPatch, savePatch, writerCheckout, writerPath } from "./worktrees.js";
+import { releaseCleanWriter } from "./maintenance.js";
+import { privatePatches } from "./run-export.js";
 import { Deferred, Pool, extractJson, killProcessTree, newId, sha256, shortHash, truncate, writeFileAtomic } from "./util.js";
 /**
  * Runs once inside the freshly created vm context. Everything the workflow script can
@@ -321,6 +324,7 @@ export class WfRun {
     askPool;
     sharedAskPool;
     writeQueue;
+    writerPatches = new Map();
     modelSlots;
     agentNames = new Set();
     anonCounter = 0;
@@ -419,8 +423,9 @@ export class WfRun {
     // ---------------------------------------------------------------- lifecycle
     writeWarning() {
         const write = this.journal.unfinishedWrite;
+        const target = this.meta.isolation ? "the retained writer worktrees beside the run script" : "the workspace diff";
         if (write)
-            return `The outcome of writable ask ${write.askId} (attempt ${write.attempt}) is unknown. Check the workspace diff and any external effects. If still running, use workflow_stop. Only after owner review, use workflow_rerun and approve a fresh start.`;
+            return `The outcome of writable ask ${write.askId} (attempt ${write.attempt}) is unknown. Check ${target} and any external effects. If still running, use workflow_stop. Only after owner review, use workflow_rerun and approve a fresh start.`;
     }
     assertCanReplay() {
         const warning = this.writeWarning();
@@ -459,6 +464,9 @@ export class WfRun {
             this.questionsPending.clear();
             this.channels.clear();
             this.agentNames.clear();
+            this.writerPatches.clear();
+            for (const patch of this.meta.patches ?? [])
+                this.writerPatches.set(patch.agent, patch);
             this.currentPhase = "";
             this.phaseStats = new Map();
             this.worldOccurrences.clear();
@@ -474,6 +482,12 @@ export class WfRun {
             if (this.meta.pauseState)
                 this.meta.pauseState = "paused";
             this.setStatus("running");
+            if (this.meta.isolation) {
+                if (this.meta.isolation !== "worktree" || this.meta.sandbox !== "workspace-write" || !this.meta.baseHead || this.meta.worldCommands !== "deny") {
+                    throw new Error("Invalid isolated run settings.");
+                }
+                assertCleanBase(this.meta.workspace, this.meta.baseHead);
+            }
             const source = fs.readFileSync(this.meta.scriptPath, "utf8");
             if (this.meta.scriptDigest && sha256(source) !== this.meta.scriptDigest) {
                 this.failRun({ name: "ScriptChanged", message: "Workflow script changed since preparation. Prepare an amendment to apply the new source." });
@@ -617,6 +631,16 @@ export class WfRun {
                 detail: status === "superseded" ? this.meta.supersededBy : status === "completed" || status === "waiting_holes" ? undefined : this.error ? stringify(this.error) : this.meta.stopReason,
             });
             this.saveMeta();
+            if (status === "completed" && this.meta.isolation) {
+                for (const patch of this.meta.patches ?? []) {
+                    try {
+                        releaseCleanWriter(this.dir, this.meta.workspace, patch);
+                    }
+                    catch {
+                        this.live("Retained writer worktree for inspection: " + patch.agent);
+                    }
+                }
+            }
             this.live(status === "completed"
                 ? `status: completed — ${truncate(stringify(this.result), 300)}`
                 : status === "errored"
@@ -758,6 +782,11 @@ export class WfRun {
                 throw new Error("An unstarted plan requires an approved draft.");
             if (this.meta.rerunOf && !this.meta.startedAt)
                 throw new Error("An unstarted rerun requires an approved draft.");
+            if (this.meta.isolation) {
+                if (!this.meta.startedAt)
+                    throw new Error("An isolated run requires an approved draft.");
+                assertCleanBase(this.meta.workspace, this.meta.baseHead);
+            }
             if (this.executing && this.meta.pauseState && !this.stopped) {
                 this.setPauseState();
                 return;
@@ -1016,6 +1045,11 @@ export class WfRun {
     buildSandbox() {
         return realmContext(this.buildBridge());
     }
+    rememberPatch(patch) {
+        this.writerPatches.set(patch.agent, patch);
+        this.meta.patches = [...this.writerPatches.values()].filter(item => item !== undefined);
+        this.saveMeta();
+    }
     makeAgent(name, opts) {
         let agentName;
         if (typeof name === "string" && name.length > 0) {
@@ -1027,6 +1061,11 @@ export class WfRun {
         }
         else {
             agentName = `@${++this.anonCounter}`;
+            if (this.meta.isolation) {
+                if (this.agentNames.has(agentName))
+                    throw new Error("duplicate subagent name " + agentName);
+                this.agentNames.add(agentName);
+            }
         }
         let seq = 0;
         const declared = Array.isArray(opts?.writes) ? [...opts.writes] : opts?.writes;
@@ -1034,6 +1073,8 @@ export class WfRun {
         let prefix = opts?.readOnly ? "read-only" : "";
         if (writes)
             prefix = JSON.stringify([prefix, process.platform === "win32" ? writes.map(s => s.toLowerCase()).sort() : writes]);
+        if (this.meta.isolation)
+            prefix = JSON.stringify([prefix, this.meta.isolation, this.meta.baseHead]);
         const legacyCompatible = !prefix;
         let reuseLegacyPrefix = legacyCompatible;
         let reuseImportedPrefix = true;
@@ -1062,6 +1103,9 @@ export class WfRun {
                     return Promise.reject(new Error(`ask<${typeName}> has no compiled result contract.`));
                 const rawReply = typeName === "string" || typeName === "unknown";
                 const askSeq = ++seq;
+                // Keep dispatch order even when a later writer replies first.
+                if (this.meta.isolation && !opts?.readOnly && !this.writerPatches.has(agentName))
+                    this.writerPatches.set(agentName, undefined);
                 prefix = sha256(JSON.stringify([
                     prefix, prompt, opts?.system ?? "", modelId ?? "", typeName ?? "", contract?.digest ?? "",
                     ...(this.worldState ? [this.worldState] : []),
@@ -1093,6 +1137,14 @@ export class WfRun {
                                 throw new Error("Run stopped before queued ask started.");
                             const cached = recorded ?? (reuseLegacyPrefix ? legacy : undefined) ?? (reuseImportedPrefix ? imported : undefined);
                             if (cached?.k === "ask") {
+                                if (this.meta.isolation && !opts?.readOnly) {
+                                    if (!cached.patch || cached.patch.baseHead !== this.meta.baseHead || cached.patch.agent !== agentName) {
+                                        throw new Error("Missing or incompatible isolated writer patch.");
+                                    }
+                                    readPatch(this.dir, cached.patch);
+                                    if (!fs.existsSync(writerPath(this.dir, agentName)))
+                                        this.rememberPatch(cached.patch);
+                                }
                                 const mismatch = contract ? validateResult(cached.result, contract.schema) : undefined;
                                 if (mismatch)
                                     throw new Error(`recorded result for ask<${typeName}> does not match the contract: ${mismatch}`);
@@ -1180,6 +1232,7 @@ export class WfRun {
                             this.journal.append({
                                 k: "ask", key, ...write, phase, visitId, agent: agentName, seq: askSeq, prompt, typeName,
                                 model: askModel() || undefined, result, sessionId,
+                                patch: this.writerPatches.get(agentName),
                                 tokens, cachedTokens, escalated,
                             });
                             this.activity.complete(activityId, result);
@@ -1226,6 +1279,12 @@ export class WfRun {
                     throw new Error("An agent writes path changed while queued. Review the project links before retrying.");
                 }
                 start?.();
+                const baseHead = this.meta.isolation && sandbox === "workspace-write" ? assertCleanBase(this.meta.workspace, this.meta.baseHead) : undefined;
+                const writer = baseHead && writerCheckout(this.dir, this.meta.workspace, agent, baseHead, this.writerPatches.get(agent));
+                if (writer && opts?.writes && JSON.stringify(normalizeWrites(writer, opts.declared)) !== JSON.stringify(opts.writes)) {
+                    throw new Error("An agent writes path differs in the isolated checkout. Review the project links before retrying.");
+                }
+                const isolatedWrites = writer ? opts?.writes ?? ["."] : undefined;
                 const attemptId = this.activity.beginAttempt(activityId, runtime.version);
                 const identity = { askId: activityId, attempt: attemptId, executionId: this.executionId, visitId };
                 const write = sandbox === "read-only" ? undefined : identity;
@@ -1234,7 +1293,8 @@ export class WfRun {
                 let launched = false;
                 const res = await codexAsk({
                     runtime,
-                    cwd: this.meta.workspace,
+                    cwd: writer ?? this.meta.workspace,
+                    isolatedWrites,
                     prompt,
                     system: opts?.system,
                     model: opts?.model ?? this.meta.model,
@@ -1283,6 +1343,10 @@ export class WfRun {
                 if (current())
                     for (const w of res.warnings)
                         this.recordWarning(w);
+                if (current() && writer && isolatedWrites && baseHead) {
+                    assertWriter(writer, baseHead);
+                    this.rememberPatch(collectPatch(this.dir, writer, agent, baseHead, isolatedWrites));
+                }
                 return { ...res, write };
             };
             for (;; retries++) {
@@ -1333,7 +1397,7 @@ export class WfRun {
                     return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
                 }, signal);
             };
-            return sandbox === "read-only" ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+            return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
     }
     prepareRuntime() {
@@ -2015,6 +2079,9 @@ export class WfRun {
                 ? Math.max(0, Date.parse(this.meta.finishedAt) - Date.parse(this.meta.startedAt))
                 : undefined,
             worldCommands: this.meta.worldCommands ?? "allow",
+            isolation: this.meta.isolation,
+            baseHead: this.meta.baseHead,
+            patches: privatePatches(this),
             maxConcurrency: this.meta.maxConcurrency,
             scriptPath: this.meta.scriptPath,
             workspace: this.meta.workspace,
@@ -2200,6 +2267,11 @@ export class Engine {
         if (!RUN_ID.test(id))
             throw new Error("Invalid workflow run id.");
         const dir = path.join(this.runsDir(), id);
+        const workspace = opts.workspace ?? this.workspace;
+        const isolation = isolationMode(opts.isolation, opts.sandbox, opts.worldCommands);
+        if (isolation)
+            assertExternalStorage(workspace, dir);
+        const baseHead = isolation && assertCleanBase(workspace);
         fs.mkdirSync(dir, { recursive: true });
         const release = opts.id === undefined ? undefined : acquireWorkflowOwner(dir, `run ${id}`);
         let run;
@@ -2214,15 +2286,15 @@ export class Engine {
                 name: opts.name,
                 status: "awaiting_confirmation",
                 createdAt: new Date().toISOString(),
-                workspace: opts.workspace ?? this.workspace,
-                workspaceFingerprint: world.gitWorkspaceFingerprint(opts.workspace ?? this.workspace),
+                workspace, isolation, baseHead,
+                workspaceFingerprint: baseHead ?? world.gitWorkspaceFingerprint(workspace),
                 scriptPath,
                 maxConcurrency: opts.maxConcurrency ?? Math.max(4, Math.min(16, availableParallelism())),
                 maxTokens: opts.maxTokens,
                 model: opts.model,
                 sandbox: opts.sandbox ?? "workspace-write",
                 scriptDigest: sha256(opts.script),
-                worldCommands: opts.worldCommands,
+                worldCommands: isolation ? "deny" : opts.worldCommands,
                 args: opts.args ?? {},
                 savedWorkflow: opts.savedWorkflow,
                 rerunOf: opts.rerunOf,
@@ -2257,6 +2329,10 @@ export class Engine {
             }
             const id = newId("wf");
             const dir = path.join(this.runsDir(), id);
+            const isolation = isolationMode(old.meta.isolation, opts.sandbox ?? old.meta.sandbox, opts.worldCommands ?? old.meta.worldCommands);
+            if (isolation)
+                assertExternalStorage(old.meta.workspace, dir);
+            const baseHead = isolation && assertCleanBase(old.meta.workspace, old.meta.baseHead);
             fs.mkdirSync(dir, { recursive: true });
             const scriptPath = path.join(dir, "script.ts");
             const script = opts.script ?? fs.readFileSync(old.meta.scriptPath, "utf8");
@@ -2268,7 +2344,8 @@ export class Engine {
                 pauseState: old.meta.pauseState && "paused",
                 createdAt: new Date().toISOString(),
                 workspace: old.meta.workspace,
-                workspaceFingerprint: world.gitWorkspaceFingerprint(old.meta.workspace),
+                isolation, baseHead,
+                workspaceFingerprint: baseHead ?? world.gitWorkspaceFingerprint(old.meta.workspace),
                 scriptPath,
                 maxConcurrency: opts.maxConcurrency ?? old.meta.maxConcurrency,
                 maxTokens: opts.maxTokens === null ? undefined : opts.maxTokens ?? old.meta.maxTokens,
@@ -2296,6 +2373,8 @@ export class Engine {
                     continue;
                 if (workspaceChanged || (entry.k === "ask" && meta.sandbox !== old.meta.sandbox))
                     imported.delete(key);
+                else if (isolation && entry.k === "ask" && entry.patch)
+                    savePatch(dir, entry.patch, readPatch(old.dir, entry.patch));
             }
             Journal.saveImportedCache(dir, imported);
             const run = new WfRun({
