@@ -393,6 +393,22 @@ test("an amendment must wait for a writable clarification to settle", async () =
   }
 });
 
+test("a budget stop after answering a writable clarification explains how to continue safely", async () => {
+  const script = workflowFixture('interface Verdict { approved: boolean } return await agent("writer").ask<Verdict>("ESCALATE budget");');
+  const run = engine.createRun({ name: "clarification budget", script, maxTokens: 500 });
+  const calls = readStubCalls(ws).length;
+  const execution = run.startExecution();
+  await waitFor(() => run.questionsPending.size === 1);
+  run.answerQuestion([...run.questionsPending.keys()][0], "94");
+  await execution;
+  assert.match(run.meta.stopReason, /budget_exceeded \(1234\/500 tokens\)/);
+  const reopened = new Engine(ws).getRun(run.id);
+  assert.throws(() => engine.amendRun(reopened, { maxTokens: 3000 }),
+    /budget.*owner.*workflow_create.*higher max_tokens.*remaining work/i);
+  assert.equal(reopened.meta.supersededBy, undefined);
+  assert.equal(readStubCalls(ws).length, calls + 1);
+});
+
 test("stopping an active writer blocks replay even if a late answer reaches the journal", async () => {
   const script = workflowFixture('return await agent("writer").ask("SLOW stopping-write");');
   const run = engine.createRun({ name: "stopping-write", script, sandbox: "danger-full-access" });
