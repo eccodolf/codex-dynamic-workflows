@@ -53,6 +53,22 @@ test("status distinguishes history access from the CLI sandbox", async () => {
   const run = await runScript('return await agent().ask("permissions");', { sandbox: "read-only", worldCommands: "deny" });
   assert.deepEqual(run.snapshot().permissions, { historyReadOnly: false, subagentSandbox: "read-only", worldCommands: "deny" });
   assert.ok(readStubCalls(ws).at(-1).args.includes("read-only"));
+  assert.ok(!run.journal.all().some((e) => e.k === "ask_started"));
+});
+
+test("a launch configuration error leaves no uncertain write", async () => {
+  const previous = process.env.CODEX_WF_MAX_TURN_MS;
+  process.env.CODEX_WF_MAX_TURN_MS = "-1";
+  try {
+    const calls = readStubCalls(ws).length;
+    const run = await runScript('return await agent("writer").ask("prelaunch");');
+    assert.match(run.snapshot().error.message, /CODEX_WF_MAX_TURN_MS/);
+    assert.equal(new Engine(ws).getRun(run.id).snapshot().writeOutcome, undefined);
+    assert.equal(readStubCalls(ws).length, calls);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_WF_MAX_TURN_MS;
+    else process.env.CODEX_WF_MAX_TURN_MS = previous;
+  }
 });
 
 test("untyped asks return the raw text", async () => {
@@ -88,6 +104,9 @@ return await agent("correction").ask<Verdict>("${prompt}");
   const restored = new Engine(ws).getRun(run.id);
   const snapshot = restored.snapshot();
   assert.deepEqual(snapshot.budget, { cap: 1500, spent: 2468 });
+  assert.equal(snapshot.writeOutcome, undefined);
+  assert.deepEqual(restored.journal.all().filter((e) => e.k.startsWith("ask")).map((e) => [e.k, e.attempt]),
+    [["ask_started", 1], ["ask_finished", 1], ["ask_started", 2], ["ask", 2]]);
   assert.equal(snapshot.tokens, 2468);
   assert.equal(snapshot.cachedTokens, 1000);
   assert.equal(restored.journal.all().filter((entry) => entry.k === "ask").length, 1);
@@ -334,12 +353,88 @@ return "done anyway";
   assert.equal(run.snapshot().error.name, "UnawaitedWork");
 });
 
-test("stop mid-ask then resume replays the settled prefix", async () => {
+test("a dropped file change event cannot cause a retry after a transient failure", async () => {
+  const run = await runScript('return await agent("writer").ask("WRITE_THEN_FAIL");');
+  const snapshot = new Engine(ws).getRun(run.id).snapshot();
+  assert.equal(snapshot.modelFailure.category, "transient");
+  assert.match(snapshot.warnings.join(" "), /oversized/);
+  assert.equal(readStubCalls(ws).filter((c) => c.prompt.includes("WRITE_THEN_FAIL")).length, 1);
+  assert.equal(fs.readFileSync(path.join(ws, "oversized.txt"), "utf8"), "edit\n");
+  assert.equal(snapshot.writeOutcome, "unknown");
+  assert.throws(() => run.resume(), /unknown/);
+  assert.throws(() => engine.amendRun(run, {}), /unknown/);
+});
+
+test("an amendment must wait for a writable clarification to settle", async () => {
+  const script = workflowFixture('return await agent("writer").ask("ESCALATE WRITE_THEN_WAIT");');
+  const run = engine.createRun({ name: "clarify edit", script });
+  fs.writeFileSync(path.join(ws, "release-reply"), "");
+  const execution = run.startExecution();
+  try {
+    await waitFor(() => run.questionsPending.size === 1);
+    const [id] = run.questionsPending.keys();
+    const settings = { maxConcurrency: 1 };
+    assert.throws(() => engine.amendRun(run, settings), /clarification/);
+    run.stop("disconnect");
+    await execution;
+    const reopened = new Engine(ws).getRun(run.id);
+    assert.throws(() => engine.amendRun(reopened, settings), /clarification/);
+    reopened.resume();
+    await waitFor(() => reopened.questionsPending.has(id));
+    reopened.answerQuestion(id, "94");
+    await waitFor(() => reopened.meta.status === "completed");
+    const revised = engine.amendRun(reopened, settings);
+    await waitFor(() => revised.meta.status === "completed");
+    assert.equal(revised.snapshot().result, "94");
+    assert.equal(fs.readFileSync(path.join(ws, "writes.txt"), "utf8"), "edit\n");
+  } finally {
+    if (run.isLive()) run.stop("test cleanup");
+    await execution;
+  }
+});
+
+test("a budget stop after answering a writable clarification explains how to continue safely", async () => {
+  const script = workflowFixture('interface Verdict { approved: boolean } return await agent("writer").ask<Verdict>("ESCALATE budget");');
+  const run = engine.createRun({ name: "clarification budget", script, maxTokens: 500 });
+  const calls = readStubCalls(ws).length;
+  const execution = run.startExecution();
+  await waitFor(() => run.questionsPending.size === 1);
+  run.answerQuestion([...run.questionsPending.keys()][0], "94");
+  await execution;
+  assert.match(run.meta.stopReason, /budget_exceeded \(1234\/500 tokens\)/);
+  const reopened = new Engine(ws).getRun(run.id);
+  assert.throws(() => engine.amendRun(reopened, { maxTokens: 3000 }),
+    /budget.*owner.*workflow_create.*higher max_tokens.*remaining work/i);
+  assert.equal(reopened.meta.supersededBy, undefined);
+  assert.equal(readStubCalls(ws).length, calls + 1);
+});
+
+test("stopping an active writer blocks replay even if a late answer reaches the journal", async () => {
+  const script = workflowFixture('return await agent("writer").ask("SLOW stopping-write");');
+  const run = engine.createRun({ name: "stopping-write", script, sandbox: "danger-full-access" });
+  const execution = run.startExecution();
+  await waitFor(() => readStubCalls(ws).some((c) => c.prompt.includes("stopping-write")));
+  assert.throws(() => engine.amendRun(run, {}), /active writable ask/);
+  run.stop("user");
+  await execution;
+  const marker = run.journal.all().find((e) => e.k === "ask_started");
+  assert.ok(marker?.executionId);
+  run.journal.append({ ...marker, k: "ask", agent: "writer", seq: 1, prompt: "SLOW stopping-write", result: "late" });
+  const restored = new Engine(ws).getRun(run.id);
+  assert.equal(restored.snapshot().writeOutcome, "unknown");
+  assert.equal(restored.journal.get(marker.key), undefined);
+  assert.throws(() => restored.resume(), /unknown/);
+  await assert.rejects(restored.startExecution(), /unknown/);
+  assert.throws(() => engine.amendRun(restored, { completedSteps: "recompute" }), /unknown/);
+  assert.equal(readStubCalls(ws).filter((c) => c.prompt.includes("stopping-write")).length, 1);
+});
+
+test("stop mid-read then resume replays the settled writable prefix", async () => {
   const run = engine.createRun({
     name: "stopme",
     script: workflowFixture(`
 await agent("s1").ask("stop-first");
-await agent("s2").ask("stop-second SLOW");
+await agent("s2", { readOnly: true }).ask("stop-second SLOW");
 return "done";
 `),
   });
@@ -349,6 +444,8 @@ return "done";
   await waitFor(() => run.meta.status === "stopped");
   assert.equal(run.meta.stopReason, "test");
   const callsAtStop = readStubCalls(ws).length;
+  assert.equal(run.journal.all().filter((e) => e.k === "ask_started").length, 1);
+  assert.equal(run.snapshot().writeOutcome, undefined);
   run.resume();
   await waitFor(() => run.meta.status === "completed");
   // first ask replayed from the journal; the killed second ask re-dispatched once

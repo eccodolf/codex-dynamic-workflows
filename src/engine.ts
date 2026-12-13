@@ -10,7 +10,7 @@ import { buildExecSource, buildLiveHoleBody, spliceHoleFills } from "./transform
 import { validateResult } from "./result-schema.js";
 import { estimate, type Plan } from "./planner.js";
 import { CHANNEL_BUFFER_LIMIT } from "./facade.js";
-import { Journal, type CacheEntry, type JournalEntry } from "./journal.js";
+import { Journal, type CacheEntry, type JournalEntry, type WriteAttempt } from "./journal.js";
 import { analyzePhases, type PhaseGraph } from "./graph.js";
 import { Dashboards, renderChart, type ChartSpec, type ChartOptions } from "./dashboards.js";
 import { ActivityStore, askActivityId } from "./activity.js";
@@ -326,6 +326,7 @@ export class WfRun {
   private currentPhase = "";
   /** Bumped per execution: an op left over from a stopped execution never journals. */
   private execGeneration = 0;
+  private executionId = "";
   private phaseStats = new Map<string, { asks: number; worldRuns: number }>();
   private worldOccurrences = new Map<string, number>();
   private worldState = "";
@@ -423,9 +424,20 @@ export class WfRun {
 
   // ---------------------------------------------------------------- lifecycle
 
+  private writeWarning(): string | undefined {
+    const write = this.journal.unfinishedWrite;
+    if (write) return `The outcome of writable ask ${write.askId} (attempt ${write.attempt}) is unknown. Check the workspace diff and any external effects. If still running, use workflow_stop. Only after owner review, use workflow_rerun and approve a fresh start.`;
+  }
+
+  assertCanReplay(): void {
+    const warning = this.writeWarning();
+    if (warning) throw new Error(this.isLive() ? "Wait for the active writable ask to finish before restarting the workflow." : warning);
+  }
+
   async startExecution(): Promise<void> {
     return this.withOwnership(() => {
       if (this.executing) throw new Error(`run ${this.id} is already executing`);
+      this.assertCanReplay();
       this.onStart?.(this);
       return this.execute();
     });
@@ -434,6 +446,7 @@ export class WfRun {
   private async execute(): Promise<void> {
     this.executing = true;
     const generation = ++this.execGeneration;
+    this.executionId = newId("exec");
     let context: vm.Context | undefined;
     try {
       this.activity.beginExecution();
@@ -572,9 +585,7 @@ export class WfRun {
     const abandoned = this.abandonedSignal;
     this.executing = false;
     this.settled = true;
-    // nothing from this execution may settle into the journal anymore — an orphaned
-    // codex process can still resolve its ask after a stop, and the resumed execution
-    // must re-dispatch it instead of replaying a late write
+    // An orphaned Codex process must never settle a stopped execution's ask.
     this.execGeneration++;
     try {
       this.activity.finishPending("stopped", `run ${status}`);
@@ -652,6 +663,7 @@ export class WfRun {
       if (this.meta.plan && !this.meta.startedAt) throw new Error("An unstarted plan requires an approved draft.");
       if (this.meta.rerunOf && !this.meta.startedAt) throw new Error("An unstarted rerun requires an approved draft.");
       if (this.executing) throw new Error(`run ${this.id} is executing in this process`);
+      this.assertCanReplay();
       if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
         throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
       }
@@ -663,7 +675,7 @@ export class WfRun {
 
   private canAutoResumeQuota(): boolean {
     const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
-    return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" &&
+    return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite &&
       !quotaAutoResumes && (maxTokens === undefined || this.spentTokens() < maxTokens);
   }
 
@@ -765,6 +777,7 @@ export class WfRun {
       }
     }
 
+    if (!liveFill) this.assertCanReplay();
     if (sha256(fs.readFileSync(scriptPath, "utf8")) !== beforeDigest) return drift;
     const afterDigest = sha256(nextSource);
     this.journal.append({ k: "hole_fill_started", id, name: holeName, beforeDigest, afterDigest });
@@ -1012,13 +1025,14 @@ export class WfRun {
                   const context = !sessionId && history.length
                     ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history)
                     : "";
-                  return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId);
+                  return this.dispatchAsk(agentName, task + context, rawReply ? undefined : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key);
                 });
                 let escalated: { question: string; evidence?: string; answer: string } | undefined;
                 let result: unknown;
                 let tokens: number | undefined;
                 let cachedTokens: number | undefined;
                 let pending = reopened;
+                let write: WriteAttempt | undefined;
                 let task = prompt;
                 let corrections = 0;
                 for (;;) {
@@ -1035,27 +1049,30 @@ export class WfRun {
                     pending = undefined;
                   }
                   const reply = await send(task);
-                  if (generation !== this.execGeneration) { resolve(reply.text); return; }
+                  if (generation !== this.execGeneration || this.stopped) { resolve(reply.text); return; }
+                  write = reply.write;
                   sessionId = reply.sessionId ?? sessionId;
                   if (reply.tokens !== undefined) tokens = (tokens ?? 0) + reply.tokens;
                   if (reply.cachedTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
                   const esc = parseEscalation(reply.text);
                   if (esc) {
-                    pending = this.openQuestion(key, agentName, esc);
+                    pending = this.openQuestion(key, agentName, esc, write);
+                    write = undefined;
                     continue;
                   }
                   result = contract && !rawReply ? extractJson(reply.text) : reply.text;
                   if (!contract) break;
                   const error = result === undefined ? "$: expected valid JSON" : validateResult(result, contract.schema);
                   if (error === undefined) break;
+                  if (write) this.journal.append({ k: "ask_finished", key, ...write });
                   if (corrections++) throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error}; last reply: ${truncate(reply.text, 800)}`);
                   this.activity.transition(activityId, "retrying", "retry: invalid typed response");
                   this.notify();
                   task = `Task (again): ${task.slice(0, 400)}\n\nYour previous reply failed validation: ${truncate(error, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                 }
-                if (generation !== this.execGeneration) { resolve(result); return; }
+                if (generation !== this.execGeneration || this.stopped) { resolve(result); return; }
                 this.journal.append({
-                  k: "ask", key, phase, agent: agentName, seq: askSeq, prompt, typeName,
+                  k: "ask", key, ...write, phase, agent: agentName, seq: askSeq, prompt, typeName,
                   model: askModel() || undefined, result, sessionId,
                   tokens, cachedTokens, escalated,
                 });
@@ -1085,7 +1102,8 @@ export class WfRun {
     opts: { system?: string; model?: string; readOnly?: boolean } | undefined,
     sessionId: string | undefined,
     activityId: string,
-  ): Promise<{ text: string; sessionId?: string; tokens?: number; cachedTokens?: number }> {
+    key: string,
+  ) {
     const generation = this.execGeneration;
     const launch = () => this.sharedAskPool.run(async () => {
       const current = (): boolean => this.executing && !this.stopped && generation === this.execGeneration;
@@ -1095,8 +1113,7 @@ export class WfRun {
       const runtime = await this.prepareRuntime();
       const sandbox = opts?.readOnly ? "read-only" : this.meta.sandbox;
       if (!current()) throw new Error("Run stopped before Codex launch.");
-      let observedEffects = false;
-      const attempt = async (): Promise<Awaited<ReturnType<typeof codexAsk>>> => {
+      const attempt = async () => {
         if (this.quotaCheck) await this.quotaCheck;
         if (!current()) throw new Error("Run stopped before Codex launch.");
         const cap = this.meta.maxTokens;
@@ -1108,7 +1125,12 @@ export class WfRun {
             throw new Error(reason);
           }
         }
-        const attemptId = this.activity.beginAttempt(activityId, runtime.version);
+        // The bounded activity history can evict a queued ask before it starts.
+        const attemptId = this.activity.beginAttempt(activityId, runtime.version) ||
+          this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
+        const write = sandbox === "read-only" ? undefined : { askId: activityId, attempt: attemptId, executionId: this.executionId };
+        if (write) this.journal.append({ k: "ask_started", key, ...write });
+        let launched = false;
         const res = await codexAsk(
           {
             runtime,
@@ -1121,9 +1143,8 @@ export class WfRun {
             resumeSessionId: sessionId,
             onEvent: (event) => {
               if (!current()) return;
-              if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool") observedEffects = true;
               if (event.kind === "usage") {
-                this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, tokens: event.tokens, cachedTokens: event.cachedTokens });
               }
               this.activity.observe(activityId, attemptId, event);
               if (event.kind === "warning") this.recordWarning(event.text);
@@ -1131,6 +1152,7 @@ export class WfRun {
             },
           },
           (child) => {
+            launched = child.pid !== undefined;
             if (!current()) { killProcessTree(child); return; }
             this.children.add(child);
             child.once("spawn", () => {
@@ -1143,9 +1165,15 @@ export class WfRun {
               if (current()) { this.activity.processExited(activityId, attemptId); this.notify(); }
             });
           },
-        );
+        ).catch((error) => {
+          // A failed CLI can have written files even when its event stream showed no effects.
+          if (write && current() && !launched) {
+            this.journal.append({ k: "ask_finished", key, ...write });
+          }
+          throw error;
+        });
         if (current()) for (const w of res.warnings) this.recordWarning(w);
-        return res;
+        return { ...res, write };
       };
       for (let retries = 0; ; retries++) {
         try {
@@ -1154,7 +1182,7 @@ export class WfRun {
           const failure = error instanceof ModelTurnError ? error.failure : undefined;
           const stalled = isAskTimeout(error);
           const retryable = stalled || failure?.category === "transient";
-          if (retries === 0 && retryable && current() && (sandbox === "read-only" || !observedEffects)) {
+          if (retries === 0 && retryable && current() && sandbox === "read-only") {
             const reason = stalled ? "Codex turn timed out" : "transient model connection";
             this.live(`ask ${agent}: ${reason}; retrying once`);
             this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: undefined });
@@ -1233,7 +1261,7 @@ export class WfRun {
     for (const entry of journal) {
       if (entry.k !== "usage") continue;
       trackedAsks.add(entry.askId);
-      attempts.set(`${entry.askId}:${entry.attempt}`, entry);
+      attempts.set(`${entry.executionId ?? ""}:${entry.askId}:${entry.attempt}`, entry);
     }
     const total = { tokens: 0, cachedTokens: 0 };
     for (const entry of attempts.values()) {
@@ -1266,11 +1294,11 @@ export class WfRun {
     this.phaseStats.set(phase, stats);
   }
 
-  private openQuestion(key: string, agent: string, esc: { question: string; evidence?: string }) {
+  private openQuestion(key: string, agent: string, esc: { question: string; evidence?: string }, write?: WriteAttempt) {
     const id = `dwfq-${newId("q")}`;
     this.questionSeq++;
     const question = { id, agent, key, ...esc };
-    this.journal.append({ k: "question", ...question });
+    this.journal.append({ k: "question", ...question, ...write });
     return question;
   }
 
@@ -1786,8 +1814,10 @@ export class WfRun {
     return pending.values();
   }
 
-  snapshot(): Record<string, unknown> & { questions: Question[] } {
+  snapshot(): Record<string, unknown> & { questions: Question[]; writeOutcome?: "unknown" } {
     const entries = this.journal.all();
+    const execution = executionState(this.dir, this.meta.status, this.isLive(), this.readOnly);
+    const writeWarning = execution === "local" || execution === "other_session" ? undefined : this.writeWarning();
     const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
     const askEntries = entries.filter((e) => e.k === "ask");
     const { tokens, cachedTokens } = this.observedUsage();
@@ -1808,7 +1838,7 @@ export class WfRun {
       name: this.meta.name,
       status: this.meta.status,
       stopReason: this.meta.stopReason,
-      modelFailure: this.meta.modelFailure,
+      modelFailure: writeWarning && this.meta.modelFailure ? { ...this.meta.modelFailure, action: writeWarning } : this.meta.modelFailure,
       quotaResumeAt: this.meta.quotaResumeAt,
       quotaAutoResumes: this.meta.quotaAutoResumes,
       logsPruned: this.meta.logsPruned ?? false,
@@ -1825,7 +1855,8 @@ export class WfRun {
       workspace: this.meta.workspace,
       readOnly: this.readOnly,
       permissions: { subagentSandbox: this.meta.sandbox, worldCommands: this.meta.worldCommands ?? "allow", historyReadOnly: this.readOnly },
-      execution: executionState(this.dir, this.meta.status, this.isLive(), this.readOnly),
+      execution,
+      writeOutcome: writeWarning ? "unknown" : undefined,
       codexRuntime: this.meta.codexRuntime,
       savedWorkflow: this.meta.savedWorkflow,
       phaseGraph: this.graphSnapshot(),
@@ -1847,7 +1878,7 @@ export class WfRun {
       reports: this.reports.slice(-20),
       artifacts: this.artifacts,
       dashboards: this.dashboards.snapshots(),
-      warnings: [...this.warnings],
+      warnings: writeWarning ? [...this.warnings, writeWarning] : [...this.warnings],
       result: this.result,
       error: this.error,
       tokens,
@@ -2076,6 +2107,14 @@ export class Engine {
   ): WfRun {
     return old.withOwnership(() => {
       if (old.meta.supersededBy) throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+      old.assertCanReplay();
+      // Only a same-run resume can re-park a clarification. Amendments import settled answers.
+      if (old.journal.all().some((e) => e.k === "question" && e.executionId && e.key && !old.journal.get(e.key))) {
+        if (old.meta.stopReason?.startsWith("budget_exceeded")) {
+          throw new Error("The budget ran out before the writable clarification settled. An amendment could repeat edits. Review the diff and external effects with the owner, then use workflow_create with higher max_tokens for only the remaining work. Include the clarification and exclude completed edits. Get approval before starting.");
+        }
+        throw new Error("Resolve the writable agent's clarification in this run and let the ask finish before amending.");
+      }
       const id = newId("wf");
       const dir = path.join(this.runsDir(), id);
       fs.mkdirSync(dir, { recursive: true });
@@ -2105,7 +2144,7 @@ export class Engine {
         supersedes: old.id,
         amendmentCandidate: true,
       };
-      const imported = Journal.loadCache(old.dir);
+      const imported = Journal.loadCache(old.dir, old.journal);
       // Results obtained with different permissions are not interchangeable.
       const workspaceChanged = meta.workspaceFingerprint === null ||
         old.meta.workspaceFingerprint === null ||

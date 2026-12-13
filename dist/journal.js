@@ -7,6 +7,7 @@ export class Journal {
     entries = [];
     cacheMap = new Map();
     cacheRanks = new Map();
+    writes = new Map();
     fd;
     closed = false;
     diskBytes = 0;
@@ -35,20 +36,17 @@ export class Journal {
             this.fd = fs.openSync(this.filePath, "a");
     }
     /** Finished work available to an amendment, including work inherited by its predecessor. */
-    static loadCache(runDir) {
-        return this.readCache(path.join(runDir, "journal.jsonl"), this.loadImportedCache(runDir));
+    static loadCache(runDir, journal = new Journal(runDir, true)) {
+        const map = this.loadImportedCache(runDir);
+        for (const [key, entry] of journal.cacheMap) {
+            map.delete(key);
+            map.set(key, entry);
+        }
+        return map;
     }
     static loadImportedCache(runDir) {
-        return this.readCache(path.join(runDir, IMPORTED_CACHE_FILE));
-    }
-    static saveImportedCache(runDir, cache) {
-        if (!cache.size)
-            return;
-        // Keep inherited entries out of the journal used for this run's token accounting.
-        const records = Array.from(cache.values(), (entry) => JSON.stringify(entry));
-        fs.writeFileSync(path.join(runDir, IMPORTED_CACHE_FILE), records.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
-    }
-    static readCache(file, map = new Map()) {
+        const file = path.join(runDir, IMPORTED_CACHE_FILE);
+        const map = new Map();
         if (!fs.existsSync(file))
             return map;
         for (const line of fs.readFileSync(file, "utf8").split("\n")) {
@@ -68,6 +66,13 @@ export class Journal {
         }
         return map;
     }
+    static saveImportedCache(runDir, cache) {
+        if (!cache.size)
+            return;
+        // Keep inherited entries out of the journal used for this run's token accounting.
+        const records = Array.from(cache.values(), (entry) => JSON.stringify(entry));
+        fs.writeFileSync(path.join(runDir, IMPORTED_CACHE_FILE), records.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+    }
     append(entry) {
         if (this.readOnly)
             throw new Error("legacy journal is read-only");
@@ -84,7 +89,7 @@ export class Journal {
                 offset += written;
                 this.diskBytes += written;
             }
-            if (entry.k === "run_started" || entry.k === "hole_fill_started")
+            if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started")
                 fs.fsyncSync(this.fd);
             this.needsSeparator = false;
             this.appendRaw(entry);
@@ -107,6 +112,12 @@ export class Journal {
     all() {
         return this.entries;
     }
+    get unfinishedWrite() {
+        for (const write of this.writes.values()) {
+            if (write.state === "open" || write.state === "interrupted")
+                return write;
+        }
+    }
     close() {
         this.closed = true;
         if (this.fd !== undefined) {
@@ -115,8 +126,38 @@ export class Journal {
         }
     }
     appendRaw(entry) {
+        if (entry.k === "ask_started") {
+            const previous = this.writes.get(entry.key);
+            if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
+                return;
+            this.writes.set(entry.key, { ...entry, state: "open" });
+        }
+        else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
+            const write = entry.key && this.writes.get(entry.key);
+            // Old journals and read-only turns have no markers. A text clarification
+            // settles from the owner's answer without launching another attempt.
+            if (write || entry.executionId !== undefined) {
+                if (!write)
+                    return;
+                if (write.state === "question" && entry.k === "ask" && entry.escalated && !entry.executionId) {
+                    write.state = "finished";
+                }
+                else {
+                    if (write.state !== "open" || write.executionId !== entry.executionId ||
+                        write.askId !== entry.askId || write.attempt !== entry.attempt)
+                        return;
+                    write.state = entry.k === "question" ? "question" : "finished";
+                }
+            }
+        }
+        else if (entry.k === "outcome") {
+            for (const write of this.writes.values())
+                if (write.state === "open")
+                    write.state = "interrupted";
+        }
         this.entries.push(entry);
         if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== undefined) {
+            this.cacheMap.delete(entry.key);
             this.cacheMap.set(entry.key, entry);
             this.cacheRanks.set(entry.key, this.entries.length - 1);
         }
