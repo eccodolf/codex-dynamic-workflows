@@ -66,6 +66,164 @@ function mount(t,options={}){
   };
 }
 
+test("parallel attempts share a clock, keep queue time separate and select one retry's output", async t => {
+  const state = snapshot();
+  state.monitor.attempts = [
+    { askId:A, executionId:"run", phase:"Work", attempt:1, state:"retrying", startMs:0, endMs:2000 },
+    { askId:B, executionId:"run", phase:"Work", attempt:1, state:"completed", startMs:0, endMs:2000 },
+  ];
+  const output = [1, 2].map(attempt => ({ ...records()[0], id:attempt, attempt, text:"message " + attempt }));
+  const app = mount(t, { snapshot:state, output, asset:true });
+  await app.ready();
+  const doc = app.document, chart = doc.getElementById("gantt");
+  assert.ok(chart, "attempt timeline");
+  const spanMs = Number(chart.dataset.spanMs);
+  assert.equal(spanMs, 2000);
+  assert.deepEqual(Array.from(chart.querySelectorAll(".gantt-work"), bar => bar.getAttribute("width")), ["100%", "100%"]);
+  const row = (id, attempt) => chart.querySelector('[data-ask="' + id + '"][data-attempt="' + attempt + '"]');
+  assert.equal(row(C, 0).querySelector("rect"), null);
+  assert.match(row(C, 0).textContent, /В очереди/);
+  state.monitor.attempts[1].queuedMs = 0;
+  state.monitor.attempts[1].startMs = 500;
+  state.monitor.attempts.push({ askId:A, executionId:"run", phase:"Work", attempt:2, state:"running", startMs:2200 });
+  state.monitor.agents[0].attempt = 2;
+  app.emit(state);
+  assert.equal(row(B, 1).querySelector(".gantt-queue").getAttribute("width"), "25%");
+  assert.equal(row(B, 1).querySelector(".gantt-work").getAttribute("x"), "25%");
+  assert.equal(row(B, 1).querySelector(".gantt-work").getAttribute("width"), "75%");
+  assert.equal(row(A, 2).querySelector("rect"), null, "an unfinished attempt has no invented end");
+  assert.match(row(A, 2).textContent, /В работе|Выполняется/);
+  row(A, 1).click();
+  await app.flush();
+  assert.ok(doc.querySelector('[data-phase="Work"].selected'));
+  assert.equal(row(A, 1).getAttribute("aria-pressed"), "true");
+  assert.equal(row(A, 2).getAttribute("aria-pressed"), "false");
+  assert.match(doc.getElementById("agent-detail").textContent, /попытка 1/);
+  assert.doesNotMatch(doc.getElementById("agent-detail").textContent, /PID 123/);
+  assert.match(doc.getElementById("output").textContent, /message 1/);
+  assert.doesNotMatch(doc.getElementById("output").textContent, /message 2/);
+  app.click("#theme-toggle");
+  state.monitor.attempts[2].endMs = 3000;
+  app.emit(state);
+  assert.equal(row(A, 1).getAttribute("aria-pressed"), "true");
+  assert.equal(chart.dataset.spanMs, "3000");
+});
+
+test("a replayed answer has no new CLI attempt and completed retries remain recorded offline", async t => {
+  const state = snapshot();
+  state.status = "completed";
+  state.monitor.owned = false;
+  state.phaseInstances = [
+    { name:"Work", visitId:"before", historical:true, loop:1, iteration:1 },
+    { name:"Work", visitId:"now", loop:1, iteration:1 },
+  ];
+  Object.assign(state.monitor.agents[0], { visitId:"now", state:"completed", attempt:2, history:"replayed" });
+  state.monitor.attempts = [1,2].map(attempt => ({
+    askId:A, executionId:"before", phase:"Work", visitId:"before", attempt,
+    state:attempt === 1 ? "retrying" : "completed", startMs:100 * attempt, endMs:100 * attempt + 10,
+  }));
+  const app = mount(t, { snapshot:state });
+  await waitFor(() => app.streams.length > 0);
+  const rows = () => [...app.document.querySelectorAll('#gantt [data-ask="' + A + '"]')];
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /восстановлен/i);
+  assert.doesNotMatch(rows()[0].textContent, /№/);
+  assert.equal(rows()[0].querySelector("rect"), null);
+  app.click("#graph-reset");
+  assert.deepEqual(rows().filter(row => row.querySelector("rect")).map(row => row.dataset.attempt), ["1","2"]);
+  assert.match(rows()[0].textContent, /повтор/i);
+  rows()[0].click();
+  assert.match(app.document.getElementById("agent-detail").textContent, /повтор/i);
+});
+
+test("discarding a selected attempt keeps the console and clipboard scoped until explicit reset", async t => {
+  const state = snapshot();
+  state.monitor.attempts = [{ askId:A, executionId:"run", phase:"Work", attempt:1, state:"completed" }];
+  const app = mount(t, { snapshot:state });
+  await app.ready();
+  app.click('#gantt [data-ask="' + A + '"]');
+  await app.flush();
+  state.monitor.attempts = [];
+  state.monitor.attemptsDiscarded = 1;
+  state.monitor.agents.shift();
+  app.emit(state);
+  await app.flush();
+  app.click("#copy-output");
+  await app.flush();
+  assert.match(app.copied[0], /Public progress/);
+  assert.doesNotMatch(app.copied[0], /checker final answer/);
+  assert.match(app.document.getElementById("agent-detail").textContent, /попытк.*нет в снимке/i);
+  assert.equal(app.document.getElementById("all-agents").getAttribute("aria-pressed"), "false");
+  app.click("#all-agents");
+  await app.flush();
+  assert.match(app.document.getElementById("output").textContent, /checker final answer/);
+});
+
+test("timeline filters by visit while spend uses journal totals beyond the retained attempts", async t => {
+  const state = snapshot();
+  state.phaseInstances = ["a","b","c"].map((visitId, i) => ({ name:"Work", visitId, loop:1, iteration:i+1 }));
+  state.monitor.agents[0].visitId = "b";
+  state.monitor.attempts = ["a","b","c"].map((visitId, i) => ({
+    askId:A, phase:"Work", visitId, executionId:"e" + i, attempt:i + 1, state:"completed", startMs:i * 100, endMs:i * 100 + 50,
+  }));
+  state.estimatedUSD = 0.1234;
+  state.monitor.attemptsDiscarded = 1;
+  state.usageBreakdown = {
+    tokens:321, cachedTokens:88, byModel:[{ model:"model-a", tokens:300, cachedTokens:88 }, { tokens:21 }],
+    byPhase:[{ phase:"Work", tokens:321, cachedTokens:88 }], byVisit:[{ visitId:"b", tokens:75 }],
+  };
+  const app = mount(t, { snapshot:state });
+  await app.flush();
+  const doc = app.document, chart = doc.getElementById("gantt");
+  assert.ok(chart, "attempt timeline");
+  const attempts = () => Array.from(chart.querySelectorAll('[data-ask="' + A + '"]'), row => row.dataset.attempt);
+  assert.deepEqual(attempts(), ["3"]);
+  app.click("#passes button:nth-child(3)");
+  assert.deepEqual(attempts(), ["2"]);
+  assert.match(chart.querySelector(".gantt-row").textContent, /проход 2/);
+  assert.match(chart.textContent, /неполн|сокращ/i);
+  const usage = doc.getElementById("usage-breakdown");
+  assert.match(usage.textContent, /0[.,]1234.*321.*88/);
+  assert.match(usage.textContent, /Work.*75/);
+  assert.match(usage.textContent, /model-a.*300.*88/);
+  assert.doesNotMatch(usage.textContent, /undefined|NaN/);
+  assert.equal(doc.getElementById("tokens").textContent, "321");
+  assert.equal(doc.getElementById("cached").textContent, "88");
+  app.click("#passes button:nth-child(2)");
+  assert.deepEqual(attempts(), ["1"]);
+  app.click("#graph-reset");
+  assert.deepEqual(attempts(), ["1","2","3"]);
+});
+
+test("reused attempt numbers across executions do not mix unlinked output or fabricate missing time", async t => {
+  const state = snapshot();
+  state.monitor.attempts = ["old","new"].map(executionId => ({
+    askId:A, executionId, phase:"Work", attempt:1, state:"completed", queuedMs:null, startMs:100, endMs:90,
+  }));
+  const app = mount(t, { snapshot:state });
+  await app.ready();
+  const doc = app.document;
+  assert.equal(doc.querySelector("#gantt rect"), null);
+  const rows = () => [...doc.querySelectorAll('#gantt [data-ask="' + A + '"]')];
+  rows()[1].click();
+  await app.flush();
+  assert.deepEqual(rows().map(row => row.getAttribute("aria-pressed")), ["false","true"]);
+  assert.doesNotMatch(doc.getElementById("output").textContent, /Public progress/);
+  assert.match(doc.getElementById("output").textContent, /разделить|различить/);
+  state.monitor.attempts.shift();
+  state.monitor.attemptsDiscarded = 1;
+  app.emit(state);
+  assert.match(doc.getElementById("output").textContent, /разделить|различить/);
+  rows()[0].click();
+  await app.flush();
+  app.click("#copy-output");
+  await app.flush();
+  assert.doesNotMatch(app.copied[0], /Public progress|tests: ok/);
+  app.click("#all-agents");
+  await app.flush();
+  assert.match(doc.getElementById("output").textContent, /Public progress/);
+});
+
 test("nested passes match individual visits across parallel branches, output and refresh", async t => {
   const state = snapshot();
   state.phaseGraph.nodes[0].id = state.phaseGraph.nodes[0].label = "Test";
@@ -127,6 +285,10 @@ test("reusing an ask id on resume does not merge output from separate visits", a
     { name:"Work", visitId:"now", loop:1, iteration:1 },
   ];
   state.monitor.agents[0].visitId = "now";
+  state.monitor.attempts = [
+    { askId:A, executionId:"before", visitId:"before", phase:"Work", attempt:1, state:"errored", startMs:10, endMs:20 },
+    { askId:A, executionId:"now", visitId:"now", phase:"Work", attempt:2, state:"running", startMs:100 },
+  ];
   const output = [
     { ...records()[0], visitId:"before", kind:"error", text:"old failure" },
     { ...records()[1], text:"unknown visit" },
@@ -144,6 +306,16 @@ test("reusing an ask id on resume does not merge output from separate visits", a
   app.click("#graph-reset");
   await app.flush();
   assert.match(consoleText(), /old failure.*unknown visit.*current result/s);
+  app.click('#gantt [data-ask="' + A + '"][data-attempt="1"]');
+  await app.flush();
+  assert.match(consoleText(), /old failure/);
+  assert.doesNotMatch(consoleText(), /unknown visit|current result/);
+  assert.match(app.document.getElementById("agent-detail").textContent, /Ошибка/);
+  assert.doesNotMatch(app.document.getElementById("agent-detail").textContent, /PID 123/);
+  state.monitor.agents.shift();
+  app.emit(state);
+  assert.match(consoleText(), /old failure/);
+  assert.equal(app.document.querySelector("#gantt [aria-pressed=true]").dataset.ask, A);
 });
 
 test("a pass keeps the plan layout without drawing planned edges through other nodes", async t => {
