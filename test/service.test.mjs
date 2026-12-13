@@ -39,7 +39,7 @@ test("the installed bridge survives disconnect, keeps live questions and isolate
   const draft = rpcBody(await a.call("workflow_plan", { task: "summarize", model: "fixture" }));
   rpcBody(await a.call("workflow_allow_session", { run_id: draft.run_id, confirmation: draft.confirmation }));
   const run = rpcBody(await a.call("workflow_create", {
-    script: workflowFixture('const x = await agent("owner").ask("SLOW first"); return await agent("question").ask("ESCALATE " + x);'),
+    script: workflowFixture('const x = await agent("owner").ask("SLOW first"); const answer = await agent("question").ask("ESCALATE " + x); await agent("last").ask("after pause"); return answer;'),
     sandbox: "read-only", world_commands: "deny", auto_confirm: true,
   }));
   id = run.run_id;
@@ -59,12 +59,26 @@ test("the installed bridge survives disconnect, keeps live questions and isolate
   for (let i = 0; i < 6 && !snapshot.questions.length; i++) {
     snapshot = rpcBody(await b.call("workflow_wait", { ...params, timeout_ms: 500 }));
   }
+  assert.equal(rpcBody(await b.call("workflow_pause", params)).snapshot.pauseState, "paused");
   rpcBody(await b.call("workflow_answer_question", { question_id: snapshot.questions[0].id, answer: "continue" }));
-  snapshot = rpcBody(await b.call("workflow_status", params));
+  await b.close();
+  // Cross the service's idle shutdown interval with only the paused queue keeping it alive.
+  await new Promise(resolve => setTimeout(resolve, 3600));
+  const c = await connect();
+  snapshot = rpcBody(await c.call("workflow_status", params));
+  assert.equal(snapshot.execution, "local");
+  assert.equal(snapshot.pauseState, "paused");
+  assert.equal(snapshot.questions.length, 0);
+  assert.equal(readStubCalls(ws).length, 2);
+  snapshot = rpcBody(await c.call("workflow_resume", params)).snapshot;
+  for (let i = 0; i < 12 && snapshot.status === "running"; i++) {
+    snapshot = rpcBody(await c.call("workflow_wait", { ...params, timeout_ms: 500 }));
+  }
   assert.equal(snapshot.status, "completed");
   assert.equal(snapshot.result, "continue");
-  assert.equal(readStubCalls(ws).length, 2);
+  assert.equal(snapshot.replayedAsks, 0);
+  assert.equal(readStubCalls(ws).length, 3);
   id = undefined;
-  await b.close();
+  await c.close();
   await waitFor(() => !active());
 });

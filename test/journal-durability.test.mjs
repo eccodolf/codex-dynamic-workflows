@@ -34,6 +34,7 @@ test("killing the host after an edit cannot dispatch the writer again", async (t
   const edits = path.join(ws, "writes.txt");
   await waitFor(() => fs.existsSync(edits));
   assert.equal(new Engine(ws).getRun(run_id).snapshot().writeOutcome, undefined, "another live owner is still working");
+  assert.equal(rpcBody(await owner.call("workflow_pause", { run_id })).snapshot.pauseState, "pausing");
   await owner.close();
   fs.writeFileSync(path.join(ws, "release-reply"), "");
 

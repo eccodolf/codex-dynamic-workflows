@@ -158,13 +158,18 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "workflow_pause",
+    description: "Pause new asks, retries and external commands. Active work finishes. Use workflow_resume to continue.",
+    inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
+  },
+  {
     name: "workflow_stop",
     description: "Stop a running or waiting run. Interrupting a writable ask may prevent resume and amendment.",
     inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false },
   },
   {
     name: "workflow_resume",
-    description: "Resume a stopped or interrupted run, replaying settled steps without spending tokens. An unknown write outcome blocks resume and amendment. Verify effects before approving a fresh workflow_rerun.",
+    description: "Continue a paused live queue in place. For stopped or interrupted runs, replay settled steps without spending tokens. An unknown write outcome blocks replay and amendment. Verify effects before approving a fresh workflow_rerun.",
     inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false },
   },
   {
@@ -383,7 +388,7 @@ export interface ToolContext {
 export async function callTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean; structuredContent?: Record<string, unknown> }> {
   const { engine, store } = ctx;
   try {
-    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name)) await callerWorkspace(ctx, args);
+    if (["workflow_start", "workflow_status", "workflow_view", "workflow_wait", "workflow_pause", "workflow_stop", "workflow_resume", "workflow_retune", "workflow_amend", "workflow_fill_hole", "workflow_answer_question", "workflow_list_runs"].includes(name)) await callerWorkspace(ctx, args);
     switch (name) {
       case "workflow_plan": {
         const { task, strategy, items, name, workspace, model, max_concurrency, max_tokens, sandbox = "read-only", invocation } = args;
@@ -468,6 +473,11 @@ export async function callTool(ctx: ToolContext, name: string, args: Record<stri
         const reason = await run.waitChange(timeoutMs);
         const snapshot = engine.getRun(run.id).snapshot();
         return { text: json({ ...snapshot, timedOut: reason === "timeout" }) };
+      }
+      case "workflow_pause": {
+        const run = engine.getRun(reqRunId(args));
+        run.pause();
+        return { text: json({ paused: true, snapshot: run.snapshot() }) };
       }
       case "workflow_stop": {
         const run = engine.getRun(reqRunId(args));

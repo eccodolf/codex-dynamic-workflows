@@ -39,6 +39,8 @@ return { value, child: (await command).stdout };
   let filled;
   try {
     await waitFor(() => fs.existsSync(started) && run.holesPending.size === 1);
+    run.pause();
+    assert.equal(run.meta.pauseState, "pausing");
     filled = run.fillHole("local value", "return localBinding * 2;");
   } finally {
     fs.writeFileSync(release, "");
@@ -47,9 +49,38 @@ return { value, child: (await command).stdout };
 
   assert.deepEqual(filled, { ok: true, restarted: false });
   assert.equal(run.meta.status, "completed");
+  assert.equal(run.meta.pauseState, undefined);
   assert.deepEqual(run.snapshot().result, { value: 42, child: "untouched" });
   assert.equal(fs.readFileSync(started, "utf8"), "x");
   assert.equal(run.journal.all().filter((entry) => entry.k === "status" && entry.status === "running").length, 1);
+});
+
+test("a cold fill keeps the queue paused and stop releases it without starting a command", async (t) => {
+  const { workspace, engine } = createWorkspace(t);
+  const run = engine.createRun({ name: "cold pause", script: workflowFixture(`
+    await world.run("node", ["--version"]);
+    await hole("gate", "hold");
+    return await world.run("node", ["--version"]);
+  `) });
+  assert.throws(() => run.pause(), /awaiting_confirmation/);
+  await run.startExecution();
+  run.pause();
+  const reopened = new Engine(workspace).getRun(run.id);
+  assert.equal(reopened.meta.status, "waiting_holes");
+  assert.equal(reopened.meta.pauseState, "paused");
+  assert.deepEqual(reopened.fillHole("gate", "return 1;"), { ok: true, restarted: true });
+  await waitFor(() => reopened.dispatchGate);
+  assert.equal(reopened.journal.all().filter(entry => entry.k === "run_started").length, 1);
+  reopened.stop("cancel pause");
+  assert.throws(() => reopened.pause(), /stopping|stopped/);
+  await waitFor(() => !reopened.isLive());
+  assert.equal(reopened.meta.pauseState, undefined);
+  assert.equal(reopened.meta.status, "stopped");
+  assert.equal(reopened.journal.all().filter(entry => entry.k === "run_started").length, 1);
+  reopened.resume();
+  await waitFor(() => !reopened.isLive());
+  assert.equal(reopened.meta.status, "completed");
+  assert.equal(reopened.journal.all().filter(entry => entry.k === "run_started").length, 2);
 });
 
 test("a failed hole commit restores the original source and can be retried", async (t) => {

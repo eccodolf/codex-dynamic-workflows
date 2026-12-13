@@ -298,6 +298,13 @@ Use `workflow_amend` when the script itself needs a correction.
   The snapshot's `liveLog` names `<run>/live.log`: every phase, `log` line, settled ask
   (with its token cost) and status lands there, timestamped. Tell the user they can
   `tail -f` it to watch the run with their own eyes.
+- When the user requests a pause, call `workflow_pause({ run_id })`. Active work
+  finishes while `pauseState` is `pausing`. Once `paused`, report outstanding
+  questions and holes and wait for the user. Both states hold new asks,
+  retries and `world.run` commands, including after a reconnect, clarification,
+  hole fill or approved amendment. Only `workflow_resume({ run_id })` releases
+  a live queue in place. The panel's display pause only freezes updates.
+  Use `workflow_stop` to cancel work, including a scheduled quota retry.
 - If the engine process restarts (Codex was closed), a run left `running` is interrupted:
   `workflow_resume` replays it from the journal. An escalation that was waiting when the
   process died is re-parked under its original id — it does not cost another ask.

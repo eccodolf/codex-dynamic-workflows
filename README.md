@@ -445,7 +445,22 @@ and advances to the next future boundary. Active runs defer overlapping
 occurrences of the same schedule. If a scheduled run asks a question, the tick
 stops it and records the question in the run journal. Resume that run with
 `workflow_resume` to continue interactively. Runs parked at holes can be filled
-through the usual workflow tools.
+through the usual workflow tools. Pausing an occurrence defers the next due
+occurrence until you resume or stop it.
+
+### Pause a queue
+
+Call `workflow_pause({ run_id })` to hold new asks, retries and `world.run`
+commands. Active work finishes normally. The run can finish if it needs no
+more work. Snapshots and CLI `list`, `status` and `watch` report `pauseState`
+as `pausing` while active processes finish, then `paused`. The usual `status`,
+questions and holes remain visible. You can answer a question or fill a hole
+without releasing the queue. An approved amendment inherits the pause.
+
+Use `workflow_resume({ run_id })` to continue a live queue in place.
+Disconnecting from the service preserves the pause. A paused quota retry
+also waits for manual resume. `workflow_stop` cancels active work and clears
+the pause. The viewer's display pause only freezes updates to that panel.
 
 ### Runtime settings
 
@@ -519,7 +534,7 @@ time leave the run stopped for manual recovery.
 ## The tool surface
 
 `workflow_plan` · `workflow_create` · `workflow_start` · `workflow_status` · `workflow_view` · `workflow_wait` ·
-`workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
+`workflow_pause` · `workflow_stop` · `workflow_resume` · `workflow_rerun` · `workflow_amend` · `workflow_fill_hole` ·
 `workflow_answer_question` · `workflow_eval_snippet` · `workflow_save` ·
 `workflow_list_saved` · `workflow_list_models` · `workflow_list_runs`
 

@@ -177,6 +177,8 @@ export class ScheduleStore {
             const previousId = schedule.lastOccurrence?.runId;
             if (previousId && previousId !== runId) {
                 const previous = this.findRun(previousId);
+                if (previous?.meta.pauseState)
+                    return { scheduleId: id, state: "busy", runId: previousId };
                 if (previous && previous.meta.status === "running") {
                     const state = executionState(previous.dir, previous.meta.status, previous.isLive(), previous.readOnly);
                     if (state !== "interrupted")

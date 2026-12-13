@@ -151,6 +151,31 @@ test("concurrent ticks run a pinned revision once and a lost cursor write does n
   assert.deepEqual((await cli(f, "schedule", "tick")).occurrences, []);
 });
 
+test("a paused occurrence parked at a hole defers the next tick across restarts", async t => {
+  const f = await fixture(t);
+  const client = await f.connect();
+  const { saved } = rpcBody(await client.call("workflow_save", {
+    workspace: f.workspace, name: "pause", description: "Scheduled gate", scope: "project",
+    script: workflowFixture('return await hole("gate", "hold");'),
+  }));
+  const input = {
+    workspace: f.workspace, ...select(saved), start_at: "2099-01-01T00:00:00Z", every_minutes: 60,
+  };
+  const { confirmation } = rpcBody(await client.call("workflow_schedule_saved", input));
+  rpcBody(await client.call("workflow_schedule_saved", { ...input, confirmation }));
+  const engine = new Engine(f.workspace, { runsRoot: path.join(f.data, "runs") });
+  const schedules = new ScheduleStore(engine);
+  const now = Date.parse(input.start_at);
+  const [first] = await schedules.tick(now);
+  assert.equal(first.status, "waiting_holes");
+  rpcBody(await client.call("workflow_pause", { run_id: first.runId }));
+  assert.equal((await cli(f, "list")).runs[0].pauseState, "paused");
+  const [later] = await schedules.tick(now + 3_600_000);
+  assert.equal(later.state, "busy");
+  assert.equal(later.runId, first.runId);
+  assert.equal(engine.listRuns().length, 1);
+});
+
 test("disabling a schedule survives CLI restarts and prevents a due launch", async (t) => {
   const f = await fixture(t);
   const client = await f.connect();

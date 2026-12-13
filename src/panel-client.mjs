@@ -48,11 +48,20 @@ export function startPanel(environment, mount) {
     if (s.status === 'waiting_holes' && s.execution === 'interrupted') return 'idle';
     return s.execution || (s.status === 'running' ? (s.monitor?.owned ? 'local' : 'unknown') : 'idle');
   }
+  function queueStatus(s, label) {
+    if (!s.pauseState) return label;
+    const queue = s.pauseState === 'pausing' ? 'Пауза очереди · Завершаются операции' : 'Очередь на паузе';
+    return label === statuses.running ? queue : label + ' · ' + queue;
+  }
   function runStatus(s) {
+    return queueStatus(s, executionStatus(s));
+  }
+  function executionStatus(s) {
     if (s.status !== 'running') return statuses[s.status] || s.status;
     const execution = visibleExecution(s);
     if (execution !== 'local') return executionNames[execution] || executionNames.unknown;
     if (!s.questions?.length) return statuses.running;
+    if (s.pauseState === 'paused') return 'Нужен ответ';
     return s.monitor?.agents?.some((item) => workingStates.has(item.state)) ? 'Выполняется · нужен ответ' : 'Нужен ответ';
   }
   function drawExecution(s) {
@@ -67,6 +76,8 @@ export function startPanel(environment, mount) {
     else if (execution === 'interrupted' || (s.status === 'stopped' && !s.stopReason?.startsWith('budget_exceeded'))) {
       message = 'В Codex можно возобновить этот запуск с сохранённых шагов.';
       prompt = 'Проверь состояние запуска ' + s.id + ' и дождись моего подтверждения перед workflow_resume.';
+    } else if (s.pauseState) {
+      message = 'Продолжить работу очереди можно в Codex.';
     } else if (s.status === 'awaiting_confirmation') {
       message = 'Подтвердите план запуска в Codex.';
       prompt = 'Покажи план запуска ' + s.id + ' и дождись моего подтверждения перед workflow_start.';
@@ -295,7 +306,7 @@ export function startPanel(environment, mount) {
     const counts = needle || kind !== 'all'
       ? 'Найдено ' + number(matching.length) + ' из ' + number(scoped.length) + ' сохранённых событий'
       : number(shown.length) + ' событий';
-    text('output-status',outputFailure||((paused?'Отображение на паузе. Исполнение не остановлено. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
+    text('output-status',outputFailure||((paused?'Отображение на паузе. ':'')+(outputTruncated?'Часть истории удалена или сокращена ограничением. ':'')+counts+(matching.length>1000?' · показаны последние 1000':'')+' · копируется текущий фильтр'));
   }
   async function loadOutput() {
     const epoch=outputEpoch,targetCursor=wantedCursor;
@@ -487,9 +498,9 @@ export function startPanel(environment, mount) {
       updateExportLinks();
       $('run-exports').hidden = false;
     }
-    const stamp=JSON.stringify([s.status,s.readOnly,s.result,s.reports,s.artifacts,s.artifactVersions]);if(resultStamp===stamp)return;resultStamp=stamp;
+    const stamp=JSON.stringify([s.status,s.pauseState,s.readOnly,s.result,s.reports,s.artifacts,s.artifactVersions]);if(resultStamp===stamp)return;resultStamp=stamp;
     text('result',s.result!==undefined?valueText(s.result):['completed','stopped','errored','superseded'].includes(s.status)?'Итог workflow в этой записи недоступен. Сохранённые ответы агентов — в консоли выше.':'Итог ещё не получен.');
-    text('result-state',s.readOnly?'История · только чтение':statuses[s.status]||s.status);
+    text('result-state',s.readOnly?'История · только чтение':queueStatus(s, statuses[s.status]||s.status));
     const artifacts=(s.artifacts||[]).map((item)=>{
       const card=el('article',undefined,'artifact-entry'+(item.primary?' primary':''));
       card.append(el('strong',(item.primary?'Основной материал · ':'')+(item.title||item.id)),el('code',item.path||'Путь не указан'),el('p',(item.kind||'Артефакт')+' · версия '+(item.version||1),'subtle'));
@@ -537,9 +548,9 @@ export function startPanel(environment, mount) {
     $('run-lineage').hidden = !(s.lineage?.predecessor || s.lineage?.successor);
   }
   function historyRow(item) {
-    return ui.row(item, item.id === run, runLink(item.id),
+    return ui.row(item, item.id === run, runLink(item.id), queueStatus(item,
       item.status === 'running' && item.execution && item.execution !== 'local'
-        ? executionNames[item.execution] : statuses[item.status] || item.status);
+        ? executionNames[item.execution] : statuses[item.status] || item.status));
   }
   async function loadHistory(more = false) {
     if (!run || !token) return;
@@ -693,7 +704,7 @@ export function startPanel(environment, mount) {
   }
   function render(s) {
     last=s; if(paused)return;
-    if (historyFilters && s.progress && (s.status !== displayed?.status || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
+    if (historyFilters && s.progress && (s.status !== displayed?.status || s.pauseState !== displayed?.pauseState || JSON.stringify(s.progress) !== JSON.stringify(displayed?.progress))) {
       const current = $('history-runs').querySelector('.current');
       if (current) {
         const focused = current.contains(document.activeElement);
@@ -770,7 +781,7 @@ export function startPanel(environment, mount) {
     if (target?.id === 'saved-section' && !savedAttempt) void loadSaved();
     target?.scrollIntoView();if(target?.id==='main'||target?.id==='output-title'||target?.id==='results-section'||target?.id==='history-section'||target?.id==='saved-section'){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   });
-  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе · исполнение продолжается':online?'Связь с панелью · SSE':'Нет соединения');});
+  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').setAttribute('aria-pressed',String(paused));text('pause',paused?'Продолжить отображение':'Пауза отображения');if(!paused&&last)render(last);drawOutput();text('connection',paused?'Просмотр на паузе':online?'Связь с панелью · SSE':'Нет соединения');});
   $('agent-search').addEventListener('input',()=>{linkedAgent='';if(displayed)drawAgents(displayed);});
   stateFilter.addEventListener('change',()=>{if(displayed)drawAgents(displayed);});
   $('agent-phase-clear').addEventListener('click',()=>ui.select());
