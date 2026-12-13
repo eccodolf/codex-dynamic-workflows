@@ -229364,11 +229364,12 @@ var init_journal = __esm({
     "use strict";
     CACHE_KINDS = /* @__PURE__ */ new Set(["ask", "run_started", "run", "glob", "read", "grep", "git", "inspection"]);
     IMPORTED_CACHE_FILE = "imported-cache.jsonl";
-    Journal = class {
+    Journal = class _Journal {
       readOnly;
       entries = [];
       cacheMap = /* @__PURE__ */ new Map();
       cacheRanks = /* @__PURE__ */ new Map();
+      writes = /* @__PURE__ */ new Map();
       fd;
       closed = false;
       diskBytes = 0;
@@ -229395,19 +229396,17 @@ var init_journal = __esm({
           this.fd = fs2.openSync(this.filePath, "a");
       }
       /** Finished work available to an amendment, including work inherited by its predecessor. */
-      static loadCache(runDir) {
-        return this.readCache(path2.join(runDir, "journal.jsonl"), this.loadImportedCache(runDir));
+      static loadCache(runDir, journal = new _Journal(runDir, true)) {
+        const map = this.loadImportedCache(runDir);
+        for (const [key, entry] of journal.cacheMap) {
+          map.delete(key);
+          map.set(key, entry);
+        }
+        return map;
       }
       static loadImportedCache(runDir) {
-        return this.readCache(path2.join(runDir, IMPORTED_CACHE_FILE));
-      }
-      static saveImportedCache(runDir, cache2) {
-        if (!cache2.size)
-          return;
-        const records = Array.from(cache2.values(), (entry) => JSON.stringify(entry));
-        fs2.writeFileSync(path2.join(runDir, IMPORTED_CACHE_FILE), records.join("\n") + "\n", { encoding: "utf8", mode: 384 });
-      }
-      static readCache(file, map = /* @__PURE__ */ new Map()) {
+        const file = path2.join(runDir, IMPORTED_CACHE_FILE);
+        const map = /* @__PURE__ */ new Map();
         if (!fs2.existsSync(file))
           return map;
         for (const line of fs2.readFileSync(file, "utf8").split("\n")) {
@@ -229425,6 +229424,12 @@ var init_journal = __esm({
         }
         return map;
       }
+      static saveImportedCache(runDir, cache2) {
+        if (!cache2.size)
+          return;
+        const records = Array.from(cache2.values(), (entry) => JSON.stringify(entry));
+        fs2.writeFileSync(path2.join(runDir, IMPORTED_CACHE_FILE), records.join("\n") + "\n", { encoding: "utf8", mode: 384 });
+      }
       append(entry) {
         if (this.readOnly)
           throw new Error("legacy journal is read-only");
@@ -229441,7 +229446,7 @@ var init_journal = __esm({
             offset += written;
             this.diskBytes += written;
           }
-          if (entry.k === "run_started" || entry.k === "hole_fill_started")
+          if (entry.k === "ask_started" || entry.k === "run_started" || entry.k === "hole_fill_started")
             fs2.fsyncSync(this.fd);
           this.needsSeparator = false;
           this.appendRaw(entry);
@@ -229463,6 +229468,12 @@ var init_journal = __esm({
       all() {
         return this.entries;
       }
+      get unfinishedWrite() {
+        for (const write of this.writes.values()) {
+          if (write.state === "open" || write.state === "interrupted")
+            return write;
+        }
+      }
       close() {
         this.closed = true;
         if (this.fd !== void 0) {
@@ -229471,8 +229482,32 @@ var init_journal = __esm({
         }
       }
       appendRaw(entry) {
+        if (entry.k === "ask_started") {
+          const previous = this.writes.get(entry.key);
+          if (previous?.executionId === entry.executionId && previous.attempt >= entry.attempt)
+            return;
+          this.writes.set(entry.key, { ...entry, state: "open" });
+        } else if (entry.k === "ask" || entry.k === "question" || entry.k === "ask_finished") {
+          const write = entry.key && this.writes.get(entry.key);
+          if (write || entry.executionId !== void 0) {
+            if (!write)
+              return;
+            if (write.state === "question" && entry.k === "ask" && entry.escalated && !entry.executionId) {
+              write.state = "finished";
+            } else {
+              if (write.state !== "open" || write.executionId !== entry.executionId || write.askId !== entry.askId || write.attempt !== entry.attempt)
+                return;
+              write.state = entry.k === "question" ? "question" : "finished";
+            }
+          }
+        } else if (entry.k === "outcome") {
+          for (const write of this.writes.values())
+            if (write.state === "open")
+              write.state = "interrupted";
+        }
         this.entries.push(entry);
         if (CACHE_KINDS.has(entry.k) && "key" in entry && entry.key !== void 0) {
+          this.cacheMap.delete(entry.key);
           this.cacheMap.set(entry.key, entry);
           this.cacheRanks.set(entry.key, this.entries.length - 1);
         }
@@ -234593,6 +234628,7 @@ var init_engine = __esm({
       currentPhase = "";
       /** Bumped per execution: an op left over from a stopped execution never journals. */
       execGeneration = 0;
+      executionId = "";
       phaseStats = /* @__PURE__ */ new Map();
       worldOccurrences = /* @__PURE__ */ new Map();
       worldState = "";
@@ -234672,10 +234708,21 @@ var init_engine = __esm({
         }
       }
       // ---------------------------------------------------------------- lifecycle
+      writeWarning() {
+        const write = this.journal.unfinishedWrite;
+        if (write)
+          return `The outcome of writable ask ${write.askId} (attempt ${write.attempt}) is unknown. Check the workspace diff and any external effects. If still running, use workflow_stop. Only after owner review, use workflow_rerun and approve a fresh start.`;
+      }
+      assertCanReplay() {
+        const warning = this.writeWarning();
+        if (warning)
+          throw new Error(this.isLive() ? "Wait for the active writable ask to finish before restarting the workflow." : warning);
+      }
       async startExecution() {
         return this.withOwnership(() => {
           if (this.executing)
             throw new Error(`run ${this.id} is already executing`);
+          this.assertCanReplay();
           this.onStart?.(this);
           return this.execute();
         });
@@ -234683,6 +234730,7 @@ var init_engine = __esm({
       async execute() {
         this.executing = true;
         const generation = ++this.execGeneration;
+        this.executionId = newId("exec");
         let context;
         try {
           this.activity.beginExecution();
@@ -234890,6 +234938,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             throw new Error("An unstarted rerun requires an approved draft.");
           if (this.executing)
             throw new Error(`run ${this.id} is executing in this process`);
+          this.assertCanReplay();
           if (this.meta.status !== "stopped" && this.meta.status !== "running" && this.meta.status !== "waiting_holes") {
             throw new Error(`run ${this.id} is ${this.meta.status}; only a stopped or interrupted run resumes (an errored run needs workflow_amend, a completed one another amendment)`);
           }
@@ -234900,7 +234949,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
       }
       canAutoResumeQuota() {
         const { sandbox, worldCommands, quotaAutoResumes, maxTokens } = this.meta;
-        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
+        return this.autoResumeQuota && sandbox === "read-only" && worldCommands === "deny" && !this.journal.unfinishedWrite && !quotaAutoResumes && (maxTokens === void 0 || this.spentTokens() < maxTokens);
       }
       async resumeAfterQuota(now, signal) {
         const { quotaResumeAt, quotaResumeContext, codexRuntime, status: status2, stopReason, modelFailure, scriptDigest, workspace: workspace2 } = this.meta;
@@ -234991,6 +235040,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
             }
           }
         }
+        if (!liveFill)
+          this.assertCanReplay();
         if (sha256(fs8.readFileSync(scriptPath, "utf8")) !== beforeDigest)
           return drift;
         const afterDigest = sha256(nextSource);
@@ -235203,13 +235254,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                       throw new Error("Run stopped before queued ask started.");
                     }
                     const context = !sessionId && history.length ? "\n\nEarlier completed turns (context only): " + JSON.stringify(history) : "";
-                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId);
+                    return this.dispatchAsk(agentName, task2 + context, rawReply ? void 0 : typeName, { system: opts?.system, model: askModel(), readOnly: opts?.readOnly }, sessionId, activityId, key);
                   });
                   let escalated;
                   let result;
                   let tokens;
                   let cachedTokens;
                   let pending = reopened;
+                  let write;
                   let task = prompt;
                   let corrections = 0;
                   for (; ; ) {
@@ -235226,10 +235278,11 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                       pending = void 0;
                     }
                     const reply = await send(task);
-                    if (generation !== this.execGeneration) {
+                    if (generation !== this.execGeneration || this.stopped) {
                       resolve12(reply.text);
                       return;
                     }
+                    write = reply.write;
                     sessionId = reply.sessionId ?? sessionId;
                     if (reply.tokens !== void 0)
                       tokens = (tokens ?? 0) + reply.tokens;
@@ -235237,7 +235290,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                       cachedTokens = (cachedTokens ?? 0) + reply.cachedTokens;
                     const esc2 = parseEscalation(reply.text);
                     if (esc2) {
-                      pending = this.openQuestion(key, agentName, esc2);
+                      pending = this.openQuestion(key, agentName, esc2, write);
+                      write = void 0;
                       continue;
                     }
                     result = contract && !rawReply ? extractJson(reply.text) : reply.text;
@@ -235246,6 +235300,8 @@ ${formatDiagnostics(compiled.diagnostics)}` });
                     const error2 = result === void 0 ? "$: expected valid JSON" : validateResult(result, contract.schema);
                     if (error2 === void 0)
                       break;
+                    if (write)
+                      this.journal.append({ k: "ask_finished", key, ...write });
                     if (corrections++)
                       throw new Error(`subagent "${agentName}" (ask #${askSeq}) never produced JSON matching type ${typeName}: ${error2}; last reply: ${truncate(reply.text, 800)}`);
                     this.activity.transition(activityId, "retrying", "retry: invalid typed response");
@@ -235254,13 +235310,14 @@ ${formatDiagnostics(compiled.diagnostics)}` });
 
 Your previous reply failed validation: ${truncate(error2, 200)}. Reply again with ONLY the JSON for the required type, no prose, no fences.`;
                   }
-                  if (generation !== this.execGeneration) {
+                  if (generation !== this.execGeneration || this.stopped) {
                     resolve12(result);
                     return;
                   }
                   this.journal.append({
                     k: "ask",
                     key,
+                    ...write,
                     phase,
                     agent: agentName,
                     seq: askSeq,
@@ -235290,7 +235347,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           }
         };
       }
-      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId) {
+      async dispatchAsk(agent, prompt, typeName, opts, sessionId, activityId, key) {
         const generation = this.execGeneration;
         const launch = () => this.sharedAskPool.run(async () => {
           const current = () => this.executing && !this.stopped && generation === this.execGeneration;
@@ -235317,7 +235374,11 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 throw new Error(reason);
               }
             }
-            const attemptId = this.activity.beginAttempt(activityId, runtime.version);
+            const attemptId = this.activity.beginAttempt(activityId, runtime.version) || this.journal.all().filter((e) => e.k === "ask_started" && e.key === key).length + 1;
+            const write = sandbox === "read-only" ? void 0 : { askId: activityId, attempt: attemptId, executionId: this.executionId };
+            if (write)
+              this.journal.append({ k: "ask_started", key, ...write });
+            let launched = false;
             const res = await codexAsk({
               runtime,
               cwd: this.meta.workspace,
@@ -235333,7 +235394,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 if (event.kind === "command" || event.kind === "file_change" || event.kind === "tool")
                   observedEffects = true;
                 if (event.kind === "usage") {
-                  this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, tokens: event.tokens, cachedTokens: event.cachedTokens });
+                  this.journal.append({ k: "usage", askId: activityId, attempt: attemptId, executionId: write?.executionId, tokens: event.tokens, cachedTokens: event.cachedTokens });
                 }
                 this.activity.observe(activityId, attemptId, event);
                 if (event.kind === "warning")
@@ -235341,6 +235402,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                 this.events.emit("activity");
               }
             }, (child) => {
+              launched = child.pid !== void 0;
               if (!current()) {
                 killProcessTree(child);
                 return;
@@ -235361,11 +235423,16 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
                   this.notify();
                 }
               });
+            }).catch((error2) => {
+              if (write && current() && (!launched || error2 instanceof ModelTurnError && !observedEffects)) {
+                this.journal.append({ k: "ask_finished", key, ...write });
+              }
+              throw error2;
             });
             if (current())
               for (const w of res.warnings)
                 this.recordWarning(w);
-            return res;
+            return { ...res, write };
           };
           for (let retries = 0; ; retries++) {
             try {
@@ -235374,7 +235441,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               const failure2 = error2 instanceof ModelTurnError ? error2.failure : void 0;
               const stalled = isAskTimeout(error2);
               const retryable = stalled || failure2?.category === "transient";
-              if (retries === 0 && retryable && current() && (sandbox === "read-only" || !observedEffects)) {
+              if (retries === 0 && retryable && current() && (sandbox === "read-only" || !stalled && !observedEffects)) {
                 const reason = stalled ? "Codex turn timed out" : "transient model connection";
                 this.live(`ask ${agent}: ${reason}; retrying once`);
                 this.activity.transition(activityId, "retrying", `retry: ${reason}`, { pid: void 0 });
@@ -235450,7 +235517,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           if (entry.k !== "usage")
             continue;
           trackedAsks.add(entry.askId);
-          attempts.set(`${entry.askId}:${entry.attempt}`, entry);
+          attempts.set(`${entry.executionId ?? ""}:${entry.askId}:${entry.attempt}`, entry);
         }
         const total = { tokens: 0, cachedTokens: 0 };
         for (const entry of attempts.values()) {
@@ -235484,11 +235551,11 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         stats[kind]++;
         this.phaseStats.set(phase, stats);
       }
-      openQuestion(key, agent, esc2) {
+      openQuestion(key, agent, esc2, write) {
         const id2 = `dwfq-${newId("q")}`;
         this.questionSeq++;
         const question = { id: id2, agent, key, ...esc2 };
-        this.journal.append({ k: "question", ...question });
+        this.journal.append({ k: "question", ...question, ...write });
         return question;
       }
       previousQuestion(key) {
@@ -235988,6 +236055,8 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
       }
       snapshot() {
         const entries = this.journal.all();
+        const execution = executionState(this.dir, this.meta.status, this.isLive(), this.readOnly);
+        const writeWarning = execution === "local" || execution === "other_session" ? void 0 : this.writeWarning();
         const latestStart = entries.findLastIndex((entry) => entry.k === "status" && entry.status === "running");
         const askEntries = entries.filter((e) => e.k === "ask");
         const { tokens, cachedTokens } = this.observedUsage();
@@ -236024,7 +236093,8 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           workspace: this.meta.workspace,
           readOnly: this.readOnly,
           permissions: { subagentSandbox: this.meta.sandbox, worldCommands: this.meta.worldCommands ?? "allow", historyReadOnly: this.readOnly },
-          execution: executionState(this.dir, this.meta.status, this.isLive(), this.readOnly),
+          execution,
+          writeOutcome: writeWarning ? "unknown" : void 0,
           codexRuntime: this.meta.codexRuntime,
           savedWorkflow: this.meta.savedWorkflow,
           phaseGraph: this.graphSnapshot(),
@@ -236048,7 +236118,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
           reports: this.reports.slice(-20),
           artifacts: this.artifacts,
           dashboards: this.dashboards.snapshots(),
-          warnings: [...this.warnings],
+          warnings: writeWarning ? [...this.warnings, writeWarning] : [...this.warnings],
           result: this.result,
           error: this.error,
           tokens,
@@ -236182,6 +236252,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
         return old.withOwnership(() => {
           if (old.meta.supersededBy)
             throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+          old.assertCanReplay();
           const id2 = newId("wf");
           const dir = path9.join(this.runsDir(), id2);
           fs8.mkdirSync(dir, { recursive: true });
@@ -236210,7 +236281,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
             supersedes: old.id,
             amendmentCandidate: true
           };
-          const imported = Journal.loadCache(old.dir);
+          const imported = Journal.loadCache(old.dir, old.journal);
           const workspaceChanged = meta2.workspaceFingerprint === null || old.meta.workspaceFingerprint === null || old.meta.workspaceFingerprint !== void 0 && meta2.workspaceFingerprint !== old.meta.workspaceFingerprint;
           for (const [key, entry] of imported) {
             if (entry.k === "run" || entry.k === "run_started")
@@ -240121,6 +240192,8 @@ function workflowAmend(ctx, args) {
       throw new Error("An unstarted rerun requires an approved draft.");
     if (old.meta.supersededBy)
       throw new Error(`run ${old.id} was superseded by ${old.meta.supersededBy}`);
+    if (!old.isLive())
+      old.assertCanReplay();
     const before = fs16.readFileSync(old.meta.scriptPath, "utf8");
     const script = oneOf(args, "script", "path", (value) => fs16.readFileSync(path17.resolve(old.meta.workspace, String(value)), "utf8"));
     if (script === before)
@@ -240518,7 +240591,7 @@ var init_tools = __esm({
       },
       {
         name: "workflow_status",
-        description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. Never waits. Terminal states: completed / errored (amend it) / stopped (resume it) / superseded (read the successor).",
+        description: "Instant snapshot of one run: status, phases, pending holes and questions, log tail, reported items, artifacts, final result or error. Never waits. Terminal states: completed / errored / stopped / superseded. If writeOutcome is unknown, check the workspace and external effects before a fresh run.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), workspace: historyWorkspaceField }, required: ["run_id"], additionalProperties: false }
       },
       {
@@ -240538,12 +240611,12 @@ var init_tools = __esm({
       },
       {
         name: "workflow_stop",
-        description: "Stop a running or waiting run. It becomes `stopped` and can be resumed with workflow_resume or revised with workflow_amend.",
+        description: "Stop a running or waiting run. Interrupting a writable ask may prevent resume and amendment.",
         inputSchema: { type: "object", properties: { run_id: str("Run id."), reason: str("Why it is being stopped, for the journal.") }, required: ["run_id"], additionalProperties: false }
       },
       {
         name: "workflow_resume",
-        description: "Resume a stopped run under the same id: settled steps replay from the journal without spending tokens, unfinished ones dispatch again.",
+        description: "Resume a stopped or interrupted run, replaying settled steps without spending tokens. An unknown write outcome blocks resume and amendment. Verify effects before approving a fresh workflow_rerun.",
         inputSchema: { type: "object", properties: { run_id: str("Run id.") }, required: ["run_id"], additionalProperties: false }
       },
       {

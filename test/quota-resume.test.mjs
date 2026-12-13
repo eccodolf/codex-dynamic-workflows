@@ -170,6 +170,18 @@ return { prefix, result };
   assert.equal(f.calls("FIXTURE_QUOTA_ONCE").length, 2);
 });
 
+test("an unresolved writable attempt blocks even an already scheduled quota resume", async (t) => {
+  const f = fixture(t);
+  const run = f.makeRun(f.engine(), "FIXTURE_QUOTA_ONCE");
+  await run.startExecution();
+  assert.equal(run.meta.quotaResumeAt, f.dueAt);
+  run.journal.append({ k: "ask_started", key: "write", askId: "writer", attempt: 1, executionId: "old" });
+  f.setAccount("fixture-account", true);
+  assert.deepEqual(await f.engine().resumeDueQuotaRuns(f.dueAt), []);
+  assert.equal(f.calls("FIXTURE_QUOTA_ONCE").length, 1);
+  assert.equal(f.probes().length, 3);
+});
+
 test("explicit stop cancels a quota resume that was already scheduled", async (t) => {
   const f = fixture(t);
   const run = f.makeRun(f.engine(), "FIXTURE_QUOTA_ALWAYS");

@@ -55,7 +55,7 @@ return "sent into the void";
   assert.match(run.snapshot().error.message, /never closed/);
 });
 
-test("stopping a run parked on a question ends it stopped, and resume replays", async () => {
+test("a parked question and its eventual text answer survive stops without redispatch", async () => {
   const run = engine.createRun({
     name: "stop-q",
     script: workflowFixture(`
@@ -65,12 +65,22 @@ return a;
   });
   void run.startExecution();
   await waitFor(() => run.questionsPending.size === 1);
+  const [id] = run.questionsPending.keys();
+  const calls = readStubCalls(ws).length;
   run.stop("user");
   await waitFor(() => run.meta.status === "stopped");
-  // resume: the escalated ask was never settled, so it dispatches again and re-parks
   run.resume();
-  await waitFor(() => run.questionsPending.size === 1 || run.meta.status === "completed");
-  assert.equal(run.questionsPending.size, 1);
+  await waitFor(() => run.questionsPending.has(id));
+  run.answerQuestion(id, "94");
+  run.stop("stop before the answer settles");
+  await waitFor(() => run.meta.status === "stopped");
+  const reopened = new Engine(ws).getRun(run.id);
+  assert.equal(reopened.snapshot().writeOutcome, undefined);
+  reopened.resume();
+  await waitFor(() => reopened.meta.status === "completed");
+  assert.equal(reopened.snapshot().result, "94");
+  assert.equal(reopened.snapshot().tokens, 1234);
+  assert.equal(readStubCalls(ws).length, calls);
 });
 
 test("stopping a run with a parked channel consumer wakes it and ends stopped", async () => {

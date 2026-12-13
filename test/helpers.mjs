@@ -13,6 +13,7 @@ export function workflowFixture(source) {
  *   BADJSON   -> reply with prose once; valid JSON on a corrective "Reply again" turn
  *   NOREPLY   -> exit without writing the final message
  *   SLOW      -> sleep 700ms first (for stop-mid-ask tests)
+ *   WRITE_THEN_WAIT -> append an edit, wait for the test to release the reply
  * plus the typed-JSON contract: when the ask carries a type instruction, reply with JSON.
  * Every invocation appends a line to $WF_STUB_LOG so tests can assert replay/cache behavior.
  */
@@ -40,6 +41,10 @@ if (stdin.includes("Reply with ONLY valid JSON")) {
 }
 if (/^ESCALATE/m.test(stdin) && !stdin.includes("Reply again")) reply = JSON.stringify({ escalate: true, question: "Threshold 94 or 96?", evidence: "gate capped at 95" });
 if (stdin.includes("SLOW")) await sleep(700);
+if (stdin.includes("WRITE_THEN_WAIT")) {
+  fs.appendFileSync("writes.txt", "edit\n");
+  for (let i = 0; i < 250 && !fs.existsSync("release-reply"); i++) await sleep(20);
+}
 emitUsage();
 if (outFile && !stdin.includes("NOREPLY")) fs.writeFileSync(outFile, reply, "utf8");
 }

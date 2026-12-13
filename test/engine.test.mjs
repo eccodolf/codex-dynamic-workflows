@@ -53,6 +53,22 @@ test("status distinguishes history access from the CLI sandbox", async () => {
   const run = await runScript('return await agent().ask("permissions");', { sandbox: "read-only", worldCommands: "deny" });
   assert.deepEqual(run.snapshot().permissions, { historyReadOnly: false, subagentSandbox: "read-only", worldCommands: "deny" });
   assert.ok(readStubCalls(ws).at(-1).args.includes("read-only"));
+  assert.ok(!run.journal.all().some((e) => e.k === "ask_started"));
+});
+
+test("a launch configuration error leaves no uncertain write", async () => {
+  const previous = process.env.CODEX_WF_MAX_TURN_MS;
+  process.env.CODEX_WF_MAX_TURN_MS = "-1";
+  try {
+    const calls = readStubCalls(ws).length;
+    const run = await runScript('return await agent("writer").ask("prelaunch");');
+    assert.match(run.snapshot().error.message, /CODEX_WF_MAX_TURN_MS/);
+    assert.equal(new Engine(ws).getRun(run.id).snapshot().writeOutcome, undefined);
+    assert.equal(readStubCalls(ws).length, calls);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_WF_MAX_TURN_MS;
+    else process.env.CODEX_WF_MAX_TURN_MS = previous;
+  }
 });
 
 test("untyped asks return the raw text", async () => {
@@ -88,6 +104,9 @@ return await agent("correction").ask<Verdict>("${prompt}");
   const restored = new Engine(ws).getRun(run.id);
   const snapshot = restored.snapshot();
   assert.deepEqual(snapshot.budget, { cap: 1500, spent: 2468 });
+  assert.equal(snapshot.writeOutcome, undefined);
+  assert.deepEqual(restored.journal.all().filter((e) => e.k.startsWith("ask")).map((e) => [e.k, e.attempt]),
+    [["ask_started", 1], ["ask_finished", 1], ["ask_started", 2], ["ask", 2]]);
   assert.equal(snapshot.tokens, 2468);
   assert.equal(snapshot.cachedTokens, 1000);
   assert.equal(restored.journal.all().filter((entry) => entry.k === "ask").length, 1);
@@ -334,12 +353,32 @@ return "done anyway";
   assert.equal(run.snapshot().error.name, "UnawaitedWork");
 });
 
-test("stop mid-ask then resume replays the settled prefix", async () => {
+test("stopping an active writer blocks replay even if a late answer reaches the journal", async () => {
+  const script = workflowFixture('return await agent("writer").ask("SLOW stopping-write");');
+  const run = engine.createRun({ name: "stopping-write", script, sandbox: "danger-full-access" });
+  const execution = run.startExecution();
+  await waitFor(() => readStubCalls(ws).some((c) => c.prompt.includes("stopping-write")));
+  assert.throws(() => engine.amendRun(run, {}), /active writable ask/);
+  run.stop("user");
+  await execution;
+  const marker = run.journal.all().find((e) => e.k === "ask_started");
+  assert.ok(marker?.executionId);
+  run.journal.append({ ...marker, k: "ask", agent: "writer", seq: 1, prompt: "SLOW stopping-write", result: "late" });
+  const restored = new Engine(ws).getRun(run.id);
+  assert.equal(restored.snapshot().writeOutcome, "unknown");
+  assert.equal(restored.journal.get(marker.key), undefined);
+  assert.throws(() => restored.resume(), /unknown/);
+  await assert.rejects(restored.startExecution(), /unknown/);
+  assert.throws(() => engine.amendRun(restored, { completedSteps: "recompute" }), /unknown/);
+  assert.equal(readStubCalls(ws).filter((c) => c.prompt.includes("stopping-write")).length, 1);
+});
+
+test("stop mid-read then resume replays the settled writable prefix", async () => {
   const run = engine.createRun({
     name: "stopme",
     script: workflowFixture(`
 await agent("s1").ask("stop-first");
-await agent("s2").ask("stop-second SLOW");
+await agent("s2", { readOnly: true }).ask("stop-second SLOW");
 return "done";
 `),
   });
@@ -349,6 +388,8 @@ return "done";
   await waitFor(() => run.meta.status === "stopped");
   assert.equal(run.meta.stopReason, "test");
   const callsAtStop = readStubCalls(ws).length;
+  assert.equal(run.journal.all().filter((e) => e.k === "ask_started").length, 1);
+  assert.equal(run.snapshot().writeOutcome, undefined);
   run.resume();
   await waitFor(() => run.meta.status === "completed");
   // first ask replayed from the journal; the killed second ask re-dispatched once

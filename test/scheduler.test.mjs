@@ -105,7 +105,7 @@ test("resizing a pool drains a queue without exceeding the new limit", async () 
 test("queued asks from the old execution cannot start after stop and resume", async () => {
   const run = engine.createRun({ name: "generation", maxConcurrency: 1, script: `
     return await Promise.all([
-      agent("generation-first").ask("SLOW first-generation"),
+      agent("generation-first", { readOnly: true }).ask("SLOW first-generation"),
       agent("generation-queued").ask("queued-generation")
     ]);
   ` });

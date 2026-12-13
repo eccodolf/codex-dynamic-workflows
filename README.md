@@ -45,7 +45,7 @@ return { conclusion: `Reviewed ${reviews.length} files.`, findings: reviews };
 | **Saved workflows** | `workflow_save` / `workflow_list_saved`, project scope shadows global |
 | **Snippet bench** | `workflow_eval_snippet` — test a glob, a parser, or a gate against the real repo before committing it to a run |
 | **Runtime hardening** | realm-local facade wrappers and cloned return values provide defense in depth; `node:vm` is not a security boundary and must not run untrusted workflow code |
-| **Stall-proof asks** | a subagent turn that produces nothing for 30 minutes is killed (process tree, not just the wrapper) and retried once before the run hears about it |
+| **Stalled asks** | a subagent turn that produces nothing for 30 minutes is killed along with its process tree. Read-only turns retry once |
 | **Cost visibility & caps** | per-subagent token breakdown (with cached share) and a per-phase timeline of asks/world.runs in every snapshot; `artifact.chart` publishes rendered charts; `max_tokens` caps a run's total spend — over budget it stops as `budget_exceeded`, and an amend with a higher cap continues from the journal |
 | **Model routing** | one typed table per script: `agent(n, { model: model(kind, ROUTES) })` — the key must exist in the table (compile error otherwise), ids are cross-checked against codex's own local model registry (read for free from `~/.codex/models_cache.json` via `workflow_list_models`), and each ask journals which model actually ran |
 
@@ -422,6 +422,16 @@ recovery through `workflow_resume`. An interrupted run or an amendment
 reconstructs shared turns from saved prompts and results in a fresh Codex
 session before new work. Live turns on the same agent continue with `exec resume`.
 For a process-bound server, run `node dist/index.js` without arguments.
+
+If a writable Codex turn was interrupted before its reply reached the journal,
+`workflow_status` reports `writeOutcome: "unknown"`. Resume, quota recovery
+and amendment are blocked to avoid repeating an edit. Check the workspace
+diff and any external effects, including work by a surviving child process.
+Use `workflow_stop` if the interrupted run still shows as running. After review,
+`workflow_rerun` prepares a fresh draft for explicit approval. It repeats
+the whole script, so remove any already applied work from a new draft if needed.
+Saved questions reopen under their original IDs. Runs created before writable
+attempts were recorded retain their previous replay behavior.
 
 Public progress refreshes the 30-minute idle timer. Set
 `CODEX_WF_MAX_TURN_MS` to impose a separate wall-clock deadline per turn

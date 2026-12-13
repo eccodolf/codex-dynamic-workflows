@@ -165,7 +165,7 @@ test("concurrent asks on one handle keep their captured sequence and stopped wor
   await run.startExecution();
   assert.deepEqual(run.journal.all().filter(entry=>entry.k==="ask").map(entry=>entry.seq).sort(),[1,2]);
   assert.deepEqual(entries(run).map(item=>item.seq).sort(),[1,2]);
-  const stopping=prepared(engine,'return await agent("slow").ask("LIVE SLOW");');
+  const stopping=prepared(engine,'return await agent("slow").ask("LIVE SLOW");',{sandbox:"read-only"});
   const abandoned=stopping.startExecution();await waitFor(()=>entries(stopping)[0]?.state==="running");
   stopping.stop("user");await abandoned;
   assert.equal(entries(stopping)[0].state,"stopped");
