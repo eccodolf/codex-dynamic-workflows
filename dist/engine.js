@@ -326,6 +326,7 @@ export class WfRun {
     sharedAskPool;
     writeQueue;
     writerPatches = new Map();
+    readerSlots = new AbortController();
     modelSlots;
     agentNames = new Set();
     anonCounter = 0;
@@ -597,7 +598,7 @@ export class WfRun {
         this.settled = true;
         // An orphaned Codex process must never settle a stopped execution's ask.
         this.execGeneration++;
-        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.cancelPendingDispatch();
         try {
             this.activity.finishPending("stopped", `run ${status}`);
             this.killChildren();
@@ -683,8 +684,13 @@ export class WfRun {
         if (!state)
             this.releaseDispatchGate();
         else
-            this.writeQueue.cancel(this, DISPATCH_PAUSED);
+            this.cancelPendingDispatch();
         this.notify();
+    }
+    cancelPendingDispatch() {
+        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.readerSlots.abort(DISPATCH_PAUSED);
+        this.readerSlots = new AbortController();
     }
     releaseDispatchGate() {
         this.dispatchGate?.resolve();
@@ -1399,7 +1405,7 @@ export class WfRun {
                     return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
                 }, signal);
             };
-            return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+            return sandbox === "read-only" || this.meta.isolation ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
     }
     prepareRuntime() {

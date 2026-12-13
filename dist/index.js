@@ -229032,7 +229032,7 @@ function compileWorkflow(scriptPath, source, mode) {
         const bindings = checker.getSymbolsInScope(node2, import_typescript3.default.SymbolFlags.Value).filter((symbol) => symbol.getName() !== "arguments" && symbol.declarations?.some((declaration2) => declaration2.getSourceFile() === checkedSource && declaration2.getStart(checkedSource) >= WRAP_PREFIX.length)).map((symbol) => symbol.getName());
         holeBindings[node2.getStart(checkedSource) - WRAP_PREFIX.length] = [...new Set(bindings)].sort();
       }
-      if (import_typescript3.default.isIdentifier(node2.expression) && node2.expression.text === "agent") {
+      if (import_typescript3.default.isFunctionDeclaration(declaration) && declaration.name?.text === "agent") {
         const persona = node2.arguments[1];
         if (persona && checker.getPropertyOfType(checker.getTypeAtLocation(persona), "budget")) {
           diag(persona, "Remove `budget.webSearch` from the agent options. Codex CLI exposes no per-ask web search limit.");
@@ -229041,7 +229041,7 @@ function compileWorkflow(scriptPath, source, mode) {
         if (prop) {
           const name = node2.arguments[0];
           const decl = prop.valueDeclaration;
-          const init = decl && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
+          const init = decl && decl.parent === persona && import_typescript3.default.isPropertyAssignment(decl) && decl.initializer;
           const elements = init && import_typescript3.default.isArrayLiteralExpression(init) ? [...init.elements] : void 0;
           const paths = elements?.every(import_typescript3.default.isStringLiteralLike) ? elements.map((p) => p.text) : null;
           writes.push({ agent: name && import_typescript3.default.isStringLiteralLike(name) ? name.text : "(dynamic)", paths });
@@ -235719,6 +235719,7 @@ var init_engine = __esm({
       sharedAskPool;
       writeQueue;
       writerPatches = /* @__PURE__ */ new Map();
+      readerSlots = new AbortController();
       modelSlots;
       agentNames = /* @__PURE__ */ new Set();
       anonCounter = 0;
@@ -235985,7 +235986,7 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         this.executing = false;
         this.settled = true;
         this.execGeneration++;
-        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.cancelPendingDispatch();
         try {
           this.activity.finishPending("stopped", `run ${status2}`);
           this.killChildren();
@@ -236063,8 +236064,13 @@ ${formatDiagnostics(compiled.diagnostics)}` });
         if (!state)
           this.releaseDispatchGate();
         else
-          this.writeQueue.cancel(this, DISPATCH_PAUSED);
+          this.cancelPendingDispatch();
         this.notify();
+      }
+      cancelPendingDispatch() {
+        this.writeQueue.cancel(this, DISPATCH_PAUSED);
+        this.readerSlots.abort(DISPATCH_PAUSED);
+        this.readerSlots = new AbortController();
       }
       releaseDispatchGate() {
         this.dispatchGate?.resolve();
@@ -236763,7 +236769,7 @@ Your previous reply failed validation: ${truncate(error2, 200)}. Reply again wit
               return this.modelSlots?.run(opts?.model || this.meta.model || "(default)", launch, signal) ?? launch();
             }, signal);
           };
-          return sandbox === "read-only" || this.meta.isolation ? slots() : this.scheduleWrite(opts?.writes, phase, visitId, slots);
+          return sandbox === "read-only" || this.meta.isolation ? slots(this.readerSlots.signal) : this.scheduleWrite(opts?.writes, phase, visitId, slots);
         });
       }
       prepareRuntime() {
@@ -242118,10 +242124,22 @@ async function evalSnippet(ctx, args) {
   if (compiled.commands.length && args.allow_commands !== true) {
     throw new Error("This snippet runs an external command. Show it to the user before calling with allow_commands: true.");
   }
+  const snippet = { ended: false };
   const logs = [];
   const bridge2 = {
     log: (...values) => logs.push(values.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ")),
-    worldRun: (cmd, cargs = [], o = {}) => args.allow_commands === true && compiled.commands.includes(cmd) ? runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o) : Promise.reject(new Error("This command is not approved. Review the snippet and allow_commands setting.")),
+    worldRun: async (cmd, cargs = [], o = {}) => {
+      if (snippet.ended)
+        throw new Error("Snippet already ended.");
+      if (args.allow_commands !== true || !compiled.commands.includes(cmd)) {
+        throw new Error("This command is not approved. Review the snippet and allow_commands setting.");
+      }
+      return ctx.engine.writeQueue.run({ owner: snippet, workspace: workspace2 }, () => {
+      }, (_, start) => {
+        start();
+        return runCommand(resolveWorkspaceCwd(workspace2, o.cwd ?? "."), cmd, cargs, o);
+      });
+    },
     filesGlob: (pattern) => globFiles(workspace2, pattern),
     filesRead: (file, o) => readFileCapped(workspace2, file, o?.maxBytes),
     filesGrep: (pattern, glob, o) => grepFiles(workspace2, pattern, glob, o?.maxResults),
@@ -242144,6 +242162,8 @@ async function evalSnippet(ctx, args) {
     result = await Promise.race([main2, timeout]);
   } finally {
     clearTimeout(timer);
+    snippet.ended = true;
+    ctx.engine.writeQueue.cancel(snippet, new Error("Snippet ended before the command could start."));
   }
   return { text: json({ compiled: true, logs, result }) };
 }
